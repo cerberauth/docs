@@ -1,0 +1,46 @@
+---
+title: "Firebase Hosting : Configuration /__/firebase/init.json exposée"
+description: "GET /__/firebase/init.json renvoie la configuration web Firebase. C'est standard et utile à la reconnaissance et à la configuration automatique ; signalé uniquement s'il expose plus que la configuration web publique standard (par exemple des champs de compte de service)."
+vulnerability:
+  finding: "hosting-init-json-leak"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.hosting.init_json_leak"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","hosting","information-disclosure"]
+---
+GET /__/firebase/init.json renvoie la configuration web Firebase. C'est standard et utile à la reconnaissance et à la configuration automatique ; signalé uniquement s'il expose plus que la configuration web publique standard (par exemple des champs de compte de service).
+
+## Exemple
+
+La réponse standard ne contient que la configuration web publique :
+
+```bash
+$ curl https://<project-id>.web.app/__/firebase/init.json
+{ "apiKey": "AIza...", "authDomain": "...", "projectId": "...", "storageBucket": "..." }
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Hosting :
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+La configuration est publique par conception, mais elle donne à un attaquant les identifiants nécessaires pour sonder chaque service. Si la réponse contient plus, comme un champ de compte de service, ces données fuient.
+
+## Comment corriger ?
+
+Ne comptez pas sur la dissimulation de la configuration. Protégez les services avec des règles et App Check, restreignez la clé d’API et assurez-vous qu’aucun secret ne se retrouve dans les fichiers hébergés ou les URL réservées.

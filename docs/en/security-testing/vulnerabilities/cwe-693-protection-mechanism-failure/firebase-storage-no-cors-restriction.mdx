@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Storage: No CORS Restriction"
+description: "A cross-origin preflight to a Storage object/list URL is answered with Access-Control-Allow-Origin: * (or the arbitrary origin reflected), so any site can read Storage responses from a victim's browser."
+vulnerability:
+  finding: "storage-no-cors-restriction"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.no_cors_restriction"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","cors"]
+---
+A cross-origin preflight to a Storage object/list URL is answered with Access-Control-Allow-Origin: * (or the arbitrary origin reflected), so any site can read Storage responses from a victim's browser.
+
+## Example
+
+The bucket answers a cross-origin preflight with a wildcard origin:
+
+```bash
+$ curl -si -X OPTIONS "https://firebasestorage.googleapis.com/v0/b/<bucket>/o" \
+    -H "Origin: https://evil.example" -H "Access-Control-Request-Method: GET"
+access-control-allow-origin: *
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+A malicious website can read from the bucket in a visitor’s browser. For public files the effect is limited, but with tokenised URLs or credentials it exposes private content.
+
+## How to remediate?
+
+Set a CORS configuration on the bucket with only your own origins and methods.
+
+```json
+[{ "origin": ["https://app.example.com"], "method": ["GET"], "maxAgeSeconds": 3600 }]
+
+# gsutil cors set cors.json gs://<bucket>
+```

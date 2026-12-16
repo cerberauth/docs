@@ -1,0 +1,111 @@
+---
+title: API reference
+description: Self-service REST API for managing client registrations — resource model, auth, capabilities, and the full OpenAPI reference.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Taco exposes a public, self-service REST API under `/api/v1` for managing client
+registrations and driving the approval workflow programmatically. It is a separate
+surface from the internal reviewer/admin UI — see the scope boundary below.
+
+<Aside type="note">
+  The full machine-readable spec is always served live at `GET
+  /api/v1/openapi.json` and mirrored at `public/openapi/v1.json` in the repo.
+</Aside>
+
+## Authentication
+
+The API is an OAuth2 **resource server** — it validates bearer tokens (JWT or opaque)
+issued by an authorization server you configure. Taco never issues its own API tokens.
+See the `API_AUTH_*` variables on the [Configuration](/docs/iam-administration/reference/configuration/) page.
+
+```
+Authorization: Bearer <access_token>
+```
+
+The token asserts _who_ is calling (`sub`) and _what_ they may do (`scope`). It never
+asserts _which organization_ — every request states that explicitly.
+
+## Organization scoping
+
+Every resource lives under an organization. There are two equivalent route trees:
+
+- **Explicit** (always available): `/api/v1/organizations/{organizationId}/registrations`
+- **Default-organization convenience** (opt-in via `API_DEFAULT_ORGANIZATION_ENABLED=true`):
+  `/api/v1/registrations` — resolves the organization from the caller's default-organization
+  mapping instead of a path segment.
+
+A token subject is granted access to specific organizations (and optionally marked as
+that organization's default) from **Settings → Organization → API Access**, by an org
+admin.
+
+`GET /api/v1/organizations` lists every organization the caller's token subject can act on.
+
+## Self-service only
+
+The public API intentionally does **not** expose reviewer decisions: approve, reject,
+request-changes, change-set approve/reject, or the review queue and comments. A token —
+however broadly scoped — cannot reach those transitions through this API; they remain
+reachable only through the internal reviewer UI. The public API can create, edit, submit, and
+withdraw a registration in an authorized organization, and propose change sets against an
+active client. With the separate `registrations:manage` scope it can also run the client's
+lifecycle: `POST .../registrations/{id}/actions/suspend` (JSON body `{"reason": "..."}`),
+`unsuspend` and `deprecate`. The `actions` of a registration list what the token may do now. Clients are read with
+`GET .../clients` (scope `clients:read`): the organization's own clients, by name, searchable
+by name or client ID with `?q=`, never with their secret. They are written with `clients:write`
+(see below). Only the subject that submitted a registration can withdraw it. A change set whose approval the
+identity provider refused has the status `failed` until a reviewer runs it again.
+
+## Managing clients
+
+With the `clients:write` scope a token creates, updates, deletes and rotates the secret of the clients **of the organization it acts for** (another organization's clients are reported as not found). Every call is audited under the token subject.
+
+- **Without the client workflow**: `POST .../clients` creates the client at the identity provider (`201`) and returns its secret, this once; `PATCH .../clients/{id}` updates it (`200`); `POST .../clients/{id}/actions/rotate-secret` returns a new secret, this once.
+- **With the client workflow on** (Business plan), policy and review still apply: `POST .../clients` creates and submits a registration (`202`, with the registration and the policy evaluation: an auto-approved registration becomes active, and its secret is then collected with `reveal-secret`), and `PATCH` on a client a registration manages submits a change set (`202`). The body is the same `{ "config": { … } }` as registrations and change sets; a `PATCH` only changes the fields it sends.
+- `DELETE .../clients/{id}` removes the client; the registration managing it, if any, is deprecated. A managed client's secret can only be rotated while its registration is active.
+
+## Discovering what's possible
+
+- `GET /api/v1/organizations/{organizationId}/capabilities` — plan gating, the caller's
+  granted scopes, available grant/application types per client type, visible policy
+  profile constraints, platform policy, templates, and rate limits.
+- Every registration/change-set response includes an `actions` array (e.g. `["edit",
+"submit", "delete"]`) naming exactly which self-service transitions are currently
+  allowed, so the UI never has to guess from status strings.
+
+## Errors
+
+Every non-2xx response uses a structured envelope:
+
+```json
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Request body failed validation.",
+    "fields": [{ "path": "config.redirectUris", "message": "Invalid url" }],
+    "requestId": "..."
+  }
+}
+```
+
+See the OpenAPI document for the full `code` enum.
+
+## Endpoint reference
+
+| Resource                    | Explicit path                                                                           |
+| --------------------------- | --------------------------------------------------------------------------------------- |
+| Registrations               | `GET/POST /api/v1/organizations/{organizationId}/registrations`                         |
+| Registration                | `GET/PATCH/DELETE .../registrations/{id}`                                               |
+| Lifecycle actions           | `POST .../registrations/{id}/actions/{submit\|withdraw\|suspend\|unsuspend\|deprecate}` |
+| Change sets                 | `GET/POST .../registrations/{id}/change-sets`                                           |
+| Change set                  | `GET .../change-sets/{id}`                                                              |
+| Policy profiles (read-only) | `GET .../policy-profiles[/{id}]`                                                        |
+| Templates (read-only)       | `GET .../templates[/{id}]`                                                              |
+| Capabilities                | `GET .../capabilities`                                                                  |
+| Clients                     | `GET .../clients[/{id}]` (scope `clients:read`)                                         |
+
+Each of the above also exists unprefixed (e.g. `POST /api/v1/registrations`) when
+`API_DEFAULT_ORGANIZATION_ENABLED=true`.

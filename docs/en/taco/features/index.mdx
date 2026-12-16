@@ -1,0 +1,60 @@
+---
+title: Features overview
+description: Every Taco feature, and which plan tier (Lite, Team, Business) it's available on.
+sidebar:
+  order: 1
+---
+
+Taco ships as three plan tiers — **Lite**, **Team**, and **Business** — baked into the Docker image at build time via `PLAN_TIER`. Higher tiers are strict supersets of lower ones.
+
+## Feature matrix
+
+| Feature                                                                        | Lite | Team | Business |
+| ------------------------------------------------------------------------------ | ---- | ---- | -------- |
+| [Client management](/docs/taco/features/client-management/)                                      | ✅   | ✅   | ✅       |
+| Multi-provider (Ory Hydra, Auth0, Entra ID, Okta, Keycloak, Cognito, RFC 7592) | ✅   | ✅   | ✅       |
+| [Organizations](/docs/iam-administration/platform/organizations/#organizations)                                | ❌   | ✅   | ✅       |
+| Onboarding wizard                                                              | ❌   | ✅   | ✅       |
+| [Analytics](/docs/taco/features/analytics/)                                                      | ❌   | ✅   | ✅       |
+| [Public API](/docs/taco/api/)                                                | ❌   | ✅   | ✅       |
+| [Teams](/docs/iam-administration/platform/organizations/#teams-business-plan)                                  | ❌   | ❌   | ✅       |
+| [White-label branding](/docs/iam-administration/platform/organizations/#branding-business-plan)                | ❌   | ❌   | ✅       |
+| [Client registration workflow](/docs/taco/features/workflow/)                                    | ❌   | ❌   | ✅       |
+
+## Feature details
+
+### Client management — all tiers
+
+Create, update, clone, and delete OAuth2/OIDC and SAML clients; manage resource servers and their scopes. See [Client Management](/docs/taco/features/client-management/).
+
+### Multi-provider — all tiers
+
+Connect to Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito, or any RFC 7592-compliant authorization server, switchable via `PROVIDER`. Provider-level capability (SAML support, native resource servers, cloning) varies — see each provider's page under [Providers](/docs/iam-administration/providers/hydra/).
+
+### Organizations — Team, Business
+
+Multi-tenant boundary with member roles (member, reviewer, org admin/owner). See [Organizations](/docs/iam-administration/platform/organizations/).
+
+### Onboarding wizard — Team, Business
+
+Guided first-run setup for connecting a provider and inviting the first organization members.
+
+### Analytics — Team, Business
+
+Aggregated client and user statistics computed on a schedule: applications, users, active users (7d/30d), and organization counts. See [Analytics](/docs/taco/features/analytics/).
+
+### Public API — Team, Business
+
+Bearer-token resource server at `/api/v1` for programmatic client/registration access. See [Public API](/docs/taco/api/).
+
+### Teams — Business
+
+Groups of members within an organization; the unit that policy profiles are assigned to. See [Teams](/docs/iam-administration/platform/organizations/#teams-business-plan).
+
+### White-label branding — Business
+
+Per-organization logo, colors, and domain, plus instance-wide defaults. See [Branding](/docs/iam-administration/platform/organizations/#branding-business-plan).
+
+### Client registration workflow — Business
+
+Three-tier policy engine (platform policy, team policy profiles, human review) gating OIDC/SAML client provisioning, with change sets and templates. See [Client Registration Workflow](/docs/taco/features/workflow/).

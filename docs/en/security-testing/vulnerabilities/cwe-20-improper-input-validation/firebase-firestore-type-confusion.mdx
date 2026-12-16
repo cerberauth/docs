@@ -1,0 +1,55 @@
+---
+title: "Firebase Firestore: Existence-Only Validation (Type Confusion)"
+description: "Writes documents whose fields carry unexpected types (a map/array where a scalar is expected, owner as an array containing the uid). Rules that only check a field exists, not its type, accept writes that should fail validation."
+vulnerability:
+  finding: "firestore-type-confusion"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-843: Access of Resource Using Incompatible Type ('Type Confusion')","href":"https://cwe.mitre.org/data/definitions/843.html"}]
+  capec: [{"text":"CAPEC-586: Object Injection","href":"https://capec.mitre.org/data/definitions/586.html"}]
+  checks: {"baasguard":["firebase.firestore.type_confusion"]}
+  cvss: {"score":"5.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","input-validation"]
+---
+Writes documents whose fields carry unexpected types (a map/array where a scalar is expected, owner as an array containing the uid). Rules that only check a field exists, not its type, accept writes that should fail validation.
+
+## Example
+
+The rule only checks that `ownerId` exists. Writing an array that contains the caller’s uid satisfies later `in` checks:
+
+```txt
+allow create: if request.resource.data.ownerId != null;   // no type check
+
+await setDoc(doc(db, 'items', 'x'), { ownerId: ['victim-uid', myUid] })
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Unexpected types slip through validation, which lets attackers shape documents so that other rules, queries and server code misbehave: forged ownership, broken queries or crashes in functions.
+
+## How to remediate?
+
+Validate the type and shape of every field in the rule, not just its presence.
+
+```txt
+allow create: if request.resource.data.ownerId is string
+              && request.resource.data.ownerId == request.auth.uid
+              && request.resource.data.keys().hasOnly(['ownerId', 'title']);
+```

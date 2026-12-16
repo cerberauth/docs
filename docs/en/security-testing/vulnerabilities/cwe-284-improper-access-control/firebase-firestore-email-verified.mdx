@@ -1,0 +1,50 @@
+---
+title: "Firebase Firestore: email_verified Not Enforced"
+description: "A freshly created, unverified account can read or write data that should require a verified email, indicating rules do not check request.auth.token.email_verified."
+vulnerability:
+  finding: "firestore-email-verified"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-285: Improper Authorization","href":"https://cwe.mitre.org/data/definitions/285.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.firestore.email_verified_not_enforced"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore"]
+---
+A freshly created, unverified account can read or write data that should require a verified email, indicating rules do not check request.auth.token.email_verified.
+
+## Example
+
+An attacker registers with an email address they do not own, and the rules still let the account through:
+
+```txt
+allow write: if request.auth != null;   // email_verified is never checked
+
+// Sign up as ceo@victim-company.com without confirming the address, then write
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Rules or business logic that trust the email claim (for example by company domain) can be abused to impersonate a person or join a tenant by registering with someone else’s address.
+
+## How to remediate?
+
+Require `request.auth.token.email_verified == true` wherever an email address grants access.
+
+```txt
+allow write: if request.auth != null
+              && request.auth.token.email_verified == true;
+```

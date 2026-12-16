@@ -1,0 +1,45 @@
+---
+title: "Firebase Remote Config : Récupération sans App Check"
+description: "Le point de terminaison firebase:fetch de Remote Config renvoie des paramètres de configuration à un client hors application qui n'envoie aucun jeton X-Firebase-AppCheck : App Check n'est pas appliqué sur Remote Config."
+vulnerability:
+  finding: "remoteconfig-fetch-no-appcheck"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.fetch_no_appcheck"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","remote-config","access-control"]
+---
+Le point de terminaison firebase:fetch de Remote Config renvoie des paramètres de configuration à un client hors application qui n'envoie aucun jeton X-Firebase-AppCheck : App Check n'est pas appliqué sur Remote Config.
+
+## Exemple
+
+Le point de terminaison de récupération répond à un script sans jeton App Check :
+
+```bash
+curl -X POST "https://firebaseremoteconfig.googleapis.com/v1/projects/<project-number>/namespaces/firebase:fetch?key=<api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<app-id>","appInstanceId":"x"}'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Remote Config :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Chacun peut lire les valeurs de configuration, y compris les drapeaux, points de terminaison et fonctionnalités non publiées, sans exécuter l’application.
+
+## Comment corriger ?
+
+Imposez App Check sur Remote Config, et gardez les secrets hors de Remote Config.

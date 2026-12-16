@@ -1,0 +1,44 @@
+---
+title: "Firebase Remote Config: Conditional Values Exposed to Anonymous Clients"
+description: "A Remote Config fetch with minimal/empty client context returns parameters, so values intended for specific audiences/conditions leak to an unconditioned caller."
+vulnerability:
+  finding: "remoteconfig-conditional-values-exposed"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-213: Exposure of Sensitive Information Due to Incompatible Policies","href":"https://cwe.mitre.org/data/definitions/213.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.conditional_values_exposed"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","remote-config","information-disclosure"]
+---
+A Remote Config fetch with minimal/empty client context returns parameters, so values intended for specific audiences/conditions leak to an unconditioned caller.
+
+## Example
+
+A value targeted at a group answers a request that sends no context:
+
+```txt
+condition "internal_testers"  → feature_beta_url = "https://beta.internal.example.com"
+fetch with an empty context     → the parameter is returned anyway
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Remote Config backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Targeting conditions are not an access control. Values meant for testers, a country or a user segment can be read by anyone who asks.
+
+## How to remediate?
+
+Do not store anything in Remote Config that must stay hidden from some users. Serve restricted values from an authenticated API.

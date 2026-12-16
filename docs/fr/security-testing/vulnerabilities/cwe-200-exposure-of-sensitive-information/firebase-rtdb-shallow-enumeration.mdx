@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database : Énumération de la structure via shallow=true"
+description: "Un GET non authentifié avec ?shallow=true renvoie les noms des clés de premier niveau, divulguant la structure de la base même lorsque les données sont protégées."
+vulnerability:
+  finding: "rtdb-shallow-enumeration"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.shallow_enumeration"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","enumeration","information-disclosure"]
+---
+Un GET non authentifié avec ?shallow=true renvoie les noms des clés de premier niveau, divulguant la structure de la base même lorsque les données sont protégées.
+
+## Exemple
+
+`shallow=true` ne renvoie que les clés d’un nœud. Il fonctionne sur tout chemin lisible au premier niveau et révèle la structure de la base :
+
+```bash
+$ curl "https://<project-id>-default-rtdb.firebaseio.com/.json?shallow=true"
+{ "users": true, "orders": true, "internal-config": true }
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Realtime Database :
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Connaître les noms des nœuds de premier niveau et leurs clés, comme les identifiants d’utilisateurs, permet de cibler les nœuds aux règles plus faibles et d’énumérer des comptes.
+
+## Comment corriger ?
+
+Supprimez l’autorisation de lecture à la racine pour que `shallow` n’ait rien à lister, et évitez les noms de clés prévisibles ou sensibles.
+
+```json
+{ "rules": { ".read": false } }
+```

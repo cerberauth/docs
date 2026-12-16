@@ -1,0 +1,54 @@
+---
+title: "Firebase Realtime Database : Joker $variable trop permissif"
+description: "Un utilisateur authentifié peut lire des nœuds voisins qui ne lui appartiennent pas sous un chemin à joker $ (par exemple users/$uid), signature d'une règle $uid qui ne contraint pas $uid == auth.uid."
+vulnerability:
+  finding: "rtdb-wildcard-overbroad"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.rtdb.wildcard_overbroad"]}
+  cvss: {"score":"5.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","access-control"]
+---
+Un utilisateur authentifié peut lire des nœuds voisins qui ne lui appartiennent pas sous un chemin à joker $ (par exemple users/$uid), signature d'une règle $uid qui ne contraint pas $uid == auth.uid.
+
+## Exemple
+
+La règle nomme le joker `$uid` mais ne le compare jamais à l’appelant, donc tout utilisateur connecté lit le nœud de n’importe quel utilisateur :
+
+```json
+"users": {
+  "$uid": { ".read": "auth != null" }      // missing: && auth.uid === $uid
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Realtime Database :
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+N’importe quel compte peut lire, et souvent écrire, les données de tous les autres utilisateurs en changeant la clé dans la requête.
+
+## Comment corriger ?
+
+Comparez le joker à `auth.uid` dans chaque règle limitée par utilisateur.
+
+```json
+"users": {
+  "$uid": {
+    ".read": "auth != null && auth.uid === $uid",
+    ".write": "auth != null && auth.uid === $uid"
+  }
+}
+```

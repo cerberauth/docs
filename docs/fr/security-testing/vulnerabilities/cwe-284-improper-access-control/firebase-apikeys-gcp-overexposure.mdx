@@ -1,0 +1,55 @@
+---
+title: "Firebase Project Configuration : Surexposition du projet GCP (IAM trop large)"
+description: "Des droits IAM trop larges au niveau du projet ne sont pas observables en boîte noire. Point à vérifier manuellement, sauf si un autre contrôle a démontré un privilège excessif en pratique."
+vulnerability:
+  finding: "apikeys-gcp-overexposure"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-732: Incorrect Permission Assignment for Critical Resource","href":"https://cwe.mitre.org/data/definitions/732.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.apikeys.gcp_overexposure"]}
+  tags: ["firebase","api-keys","information-disclosure","access-control"]
+---
+Des droits IAM trop larges au niveau du projet ne sont pas observables en boîte noire. Point à vérifier manuellement, sauf si un autre contrôle a démontré un privilège excessif en pratique.
+
+## Exemple
+
+Le compte de service par défaut de Functions ou App Engine garde souvent le rôle Éditeur, très large :
+
+```bash
+gcloud projects get-iam-policy <project-id> \
+  --flatten="bindings[].members" \
+  --filter="bindings.members:serviceAccount AND bindings.role:roles/editor"
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Clés d'API et configuration du projet :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+L’IAM n’est pas visible de l’extérieur : c’est un point de revue manuelle, sauf si un autre contrôle a montré ce privilège en action.
+
+## Quel est l'impact ?
+
+Une seule fonction vulnérable, comme une SSRF qui atteint le serveur de métadonnées, donne accès à toutes les ressources du projet : bases, buckets, secrets.
+
+## Comment corriger ?
+
+Créez un compte de service par fonction ou groupe de fonctions avec uniquement les rôles nécessaires, retirez `roles/editor` des comptes par défaut et relisez régulièrement les liaisons IAM.
+
+```bash
+gcloud iam service-accounts create orders-fn
+gcloud projects add-iam-policy-binding <project-id> \
+  --member="serviceAccount:orders-fn@<project-id>.iam.gserviceaccount.com" \
+  --role="roles/datastore.user"
+```

@@ -1,0 +1,109 @@
+---
+title: Your First Scan
+description: Run your first HTTP cache and CDN scan in under a minute using cache-detective scan.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+The fastest way to try Cache Detective is with `cache-detective scan --url`. Point it at a page served through your CDN or reverse proxy and it immediately starts analyzing how the response is cached.
+
+## Basic scan
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+That's it. Cache Detective sends a few requests to the URL, reads the caching headers and the live cache state, fingerprints the CDN and prints a report. None of the default checks write to the cache.
+
+## Scanning an authenticated page
+
+Per-user content must never be stored by a shared cache. Pass credentials so the requests hit the page the way a signed-in user would:
+
+```bash
+cache-detective scan --url https://example.com/account \
+  --bearer "$TOKEN" \
+  --cookie "session=abc123"
+```
+
+## Probing for cache poisoning and deception
+
+The cache poisoning and cache deception checks confirm a finding by planting content in the shared cache, so they only run with `--aggressive`:
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+<Aside type="caution">
+  Only run `--aggressive` scans against systems you own or have explicit written permission to test. See [Test for cache poisoning & deception](/docs/cache-detective/guides/test-cache-poisoning/).
+</Aside>
+
+## Reading the report
+
+After the scan completes, Cache Detective prints a report like this:
+
+```
+Cache Behavior Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://example.com/account
+  Tool:       cache-detective 0.3.0
+  Scan date:  2026-12-15T08:16:28Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  23 run, 0 skipped, 0 errored
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Authenticated response marked cacheable
+    URL:        https://example.com/account
+    CWE:        CWE-524
+    CVSS 4.0:   8.1  CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N
+    OWASP:      A01:2021-Broken Access Control
+    Status:     active
+    Tags:       cacheability, security, rfc9111, passive
+
+    Description
+      the request carried credentials (bearer token or cookie) and the
+      response is cacheable but carries none of the RFC 9111 §3.5 opt-in
+      directives (must-revalidate, public, s-maxage) — a shared cache/CDN in
+      front of the origin may store and serve it to other users
+```
+
+| Field | What it means |
+|--------|---------------|
+| **Title** | The issue found, grouped by risk level: Critical / High / Medium / Low / Info |
+| **URL** | The resource the finding is about |
+| **CWE** | The CWE weakness of the issue |
+| **CVSS** | Numeric score from 0.0 to 10.0, and its vector |
+| **OWASP** | The OWASP Top 10 category |
+| **Description** | A short description of the finding |
+
+<Aside type="tip">
+The summary at the top counts the findings by risk level. Start there to quickly assess whether the cache configuration has critical issues.
+</Aside>
+
+## No findings?
+
+A scan with no finding means Cache Detective found none of the issues it tests for. This is a good sign, but not a guarantee — Cache Detective tests for a specific set of [known vulnerabilities](/docs/cache-detective/vulnerabilities/): scan authenticated pages with credentials, and run `--aggressive` on a staging environment to cover cache poisoning and deception.
+
+`cache-detective scan` exits `0` even when it reports findings, and `1` when a check fails to run. See the [CLI reference](/docs/cache-detective/reference/cli/scan/#exit-codes).
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/docs/cache-detective/github-actions/" description="Automate scans on every pull request." />
+  <LinkCard title="Output Formats" href="/docs/cache-detective/reference/output-formats/" description="Export results as JSON, SARIF and more." />
+  <LinkCard title="CLI Reference" href="/docs/cache-detective/reference/cli/" description="All scan flags and their defaults." />
+  <LinkCard title="Vulnerabilities" href="/docs/cache-detective/vulnerabilities/" description="Every vulnerability Cache Detective checks for." />
+</CardGrid>

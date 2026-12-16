@@ -1,0 +1,59 @@
+---
+title: "JWT Expired"
+description: "A vulnerability occurs when a JSON Web Token (JWT) is accepted by the server even after its expiration time (`exp` claim) has passed."
+vulnerability:
+  finding: "jwt-expired"
+  severity: "High"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"},{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"vulnapi":["jwt.expired_accepted"],"jwtop":["jwt.expired_accepted"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","session-management"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+A vulnerability occurs when a JSON Web Token (JWT) is accepted by the server even after its expiration time (`exp` claim) has passed. JWTs are intended to be short-lived, and once they expire, they should no longer be considered valid for authentication or authorization.
+
+## Example
+
+A JWT contains an `exp` claim, which is a Unix timestamp indicating when the token expires:
+
+```json
+{
+  "sub": "1234567890",
+  "name": "John Doe",
+  "iat": 1516239022,
+  "exp": 1516242622
+}
+```
+
+If the current time is `1516243000` (which is after the `exp` time), the server should reject this token. If the server accepts it, it is vulnerable to using expired tokens.
+
+## How to detect it?
+
+To test if the server accepts expired tokens, you can obtain a valid token, wait for it to expire, and then try to use it. Alternatively, if you have the signing key, you can create a token that is already expired.
+
+VulnAPI runs three scans on the token under test: `jwt.missing_expiry` reports a token without `exp`, `jwt.long_lifetime` a token whose lifetime (`exp` minus `iat`) is above `--jwt-max-lifetime` (default `24h`), and `jwt.expired_accepted` sends the token when it is already expired and reports it when the server accepts it.
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [expired-token]" --jwt-max-lifetime 1h --scans "jwt.missing_expiry" --scans "jwt.long_lifetime" --scans "jwt.expired_accepted"
+```
+
+To test a token that is not expired yet, for HMAC-signed tokens, VulnAPI automates this test once the signing secret is known (cracked by the weak secret check or passed with `--jwt-secret`): see [JWT Timestamp Tampering](/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-timestamp-tampering/). For other algorithms, you can use tools like [jwtop](https://github.com/cerberauth/jwtop) to create expired tokens for manual testing.
+
+## What is the impact?
+
+The impact of accepting expired tokens includes:
+
+- **Prolonged Window of Opportunity**: Attackers can use stolen tokens for a longer period.
+- **Bypassing Revocation**: If a user is logged out or their access is revoked, an expired token might still grant access if the server doesn't check the expiration.
+- **Session Hijacking**: Increased risk of session hijacking if tokens are valid for too long or indefinitely.
+
+## How to remediate?
+
+- **Strict Expiration Check**: Ensure that your JWT library or implementation strictly verifies the `exp` claim.
+- **Short-Lived Tokens**: Use short expiration times for access tokens (e.g., 15-60 minutes).
+- **Use Refresh Tokens**: Implement refresh tokens to allow users to obtain new access tokens without re-authenticating, while keeping access tokens short-lived.
+- **Clock Skew Consideration**: Allow for a small, reasonable clock skew (e.g., a few minutes) when verifying expiration, but do not ignore it entirely.

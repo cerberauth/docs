@@ -1,0 +1,70 @@
+---
+title: scan
+description: Scan a reverse proxy or API gateway for security misconfigurations.
+---
+
+import { Aside } from '@/components/docs';
+
+Run every check against the target URL: TLS and transport, HTTP security headers, client-IP and header trust boundaries, information disclosure through exposed management interfaces, path and access control bypass, request smuggling, SSRF, rate limiting, caching behavior and WAF filtering.
+
+<Aside type="caution">
+  Use only against systems you own or have explicit written permission to test.
+</Aside>
+
+## Usage
+
+```sh
+proxyaudit scan <url> [flags]
+```
+
+## Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--aggressive` | `false` | Enable the checks that plant content in a shared cache to confirm cache poisoning and cache deception (`caching.cache_poisoning`, `caching.cache_deception`) |
+| `--engine <engine>` | | Hint the fronting proxy engine: `nginx`, `traefik`, `envoy`, `caddy` or `haproxy`. Overrides auto-detection |
+| `--format <format>` | `terminal` | Terminal display format |
+| `--no-color` | `false` | Disable ANSI colors in terminal output |
+| `--quiet` | `false` | Suppress terminal display of the report |
+| `--output <path>` | | File path to additionally write the report to |
+| `--output-format <format>` | `json` | Format for `--output` |
+| `--show-all-findings` | `false` | Show every finding on stdout, not just vulnerable ones. Other outputs (`--output`, `--report-url`) always include every finding |
+| `--report-url <url>` | | HTTP endpoint to POST the report to |
+| `--report-header <key=value>` | | Additional HTTP headers for the report transport (repeatable) |
+| `--report-format <format>` | `json` | Format for `--report-url` |
+
+Supported formats: `terminal`, `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`. See [output formats](/docs/proxyaudit/reference/output-formats/).
+
+Also accepts the [global flags](/docs/proxyaudit/reference/cli/#global-flags).
+
+## Examples
+
+**Scan a proxy**
+```sh
+proxyaudit scan https://proxy.example.com
+```
+
+**Hint the engine and write a JSON report**
+```sh
+proxyaudit scan https://proxy.example.com --engine traefik --output report.json
+```
+
+**Print JSON only**
+```sh
+proxyaudit scan https://proxy.example.com --format json
+```
+
+**Run the cache poisoning and cache deception checks**
+```sh
+proxyaudit scan https://staging.example.com --aggressive
+```
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | No findings |
+| `1` | Findings present |
+| `2` | Runtime or connection error (target unreachable, TLS handshake failure, reporting error) |
+
+This makes `proxyaudit scan` safe to use directly as a CI gate: a non-zero exit fails the step.

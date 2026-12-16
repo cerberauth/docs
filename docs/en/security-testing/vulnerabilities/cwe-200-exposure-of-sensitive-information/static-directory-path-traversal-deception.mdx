@@ -1,0 +1,58 @@
+---
+title: "Cache Deception via Static-Directory Path Traversal"
+description: "A path that starts under a static directory and climbs back out is cached because the cache matches its static rule on the raw path."
+vulnerability:
+  finding: "static-directory-path-traversal-deception"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.normalization_deception"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","path-traversal"]
+---
+import { Aside } from '@/components/docs'
+
+A cache that applies its “cache everything under `/static/`” rule to the raw path caches the origin’s dynamic response when the request is `/static/x/../../account`, while the origin resolves the traversal and serves the account page. Caches and origins disagree on when they decode, so three spellings are tried: plain, encoded (`..%2f`) and nested-encoded (`..%252f`).
+
+## Example
+
+The cache applies its "static" rule to the raw path, while the origin resolves the dots and serves a dynamic page:
+
+```bash
+curl "https://app.example.com/static/..%2faccount/profile" -H "Cookie: session=<alice>"
+# cache: path starts with /static/ → cacheable
+# origin: normalizes to /account/profile → personal page
+```
+
+## What is the impact?
+
+The dynamic response is cached under a URL anyone can request, which discloses its content. The finding is High when a cache `HIT` is observed on the traversal URL while the canonical URL is not cached, and Medium when no cache-status header is readable.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`. With the default `--max-aggressive-requests` of `10`, `/static` and `/assets` are covered for all three variants; raise the cap to reach the other directories (`/public`, `/images`, `/css`, `/js`, `/media`).
+</Aside>
+
+| Variant | Path probed | Catches |
+|---|---|---|
+| plain | `/static/x/../../account` | cache matches its directory rule before resolving `../` |
+| encoded | `/static/x/..%2f..%2faccount` | cache matches the rule before decoding `%2f` |
+| nested-encoded | `/static/x/..%252f..%252faccount` | cache decodes once, origin keeps decoding |
+
+To avoid false positives the check sends a control request with no traversal and gives up if the origin serves the resource for that too, skips resources whose canonical URL is already a cache `HIT`, and repeats the matching request to look for a cache `HIT`.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## How to remediate?
+
+Normalize the path, including percent-decoding, before applying cache rules, or make the origin reject traversal sequences. Do not cache by directory prefix alone, and send `Cache-Control: private, no-store` on dynamic responses.
+
+## References
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

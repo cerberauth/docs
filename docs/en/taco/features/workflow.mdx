@@ -1,0 +1,257 @@
+---
+title: Client registration workflow
+description: Policy-gated approval workflow for OIDC and SAML client registrations, with human review, change sets, and templates. Business plan only.
+sidebar:
+  order: 5
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+<Aside type="caution">Available on the **Business plan** only.</Aside>
+
+The client registration workflow gates OIDC and SAML client provisioning behind a three-tier policy engine with optional human review. Clients move through a defined lifecycle before they are written to the external provider (Ory Hydra, Auth0, Entra ID, RFC 7592).
+
+## Lifecycle states
+
+```
+Draft → Pending Review → Active
+                ↓               ↑
+        Changes Requested → (resubmit)
+                ↓
+            Rejected  (terminal — new submission required)
+
+Active → Suspended  (reversible, config preserved)
+Active → Deprecated (end-of-life signal, still functional)
+```
+
+| State                 | Who can act              | Notes                                                                                                               |
+| --------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| **Draft**             | Team member              | Private; not visible to reviewers                                                                                   |
+| **Pending Review**    | System / Reviewer        | Policy engine runs on submission                                                                                    |
+| **Changes Requested** | Reviewer                 | Team resubmits directly back to Pending Review                                                                      |
+| **Active**            | System / Reviewer        | External provider provisioned                                                                                       |
+| **Rejected**          | Reviewer / Policy engine | Hard-line violation; fresh submission required                                                                      |
+| **Suspended**         | Reviewer or Org Admin    | Reversible; live config preserved. Disabled in the identity provider when it supports it (Keycloak, Okta, Entra ID) |
+| **Deprecated**        | Reviewer or Org Admin    | Client still works; teams are warned to migrate                                                                     |
+
+## Policy model
+
+Three tiers, each a strict subset of the tier above.
+
+### Tier 1 — Platform Policy (global hard limits)
+
+Set by instance admins at **Settings → Instance → Platform Policy**.
+
+Violations cause **immediate rejection** — no human review.
+
+| Field                        | Type       | Effect                                                                |
+| ---------------------------- | ---------- | --------------------------------------------------------------------- |
+| `blockedGrantTypes`          | `string[]` | Any submission requesting these grant types is rejected               |
+| `reservedScopePrefixes`      | `string[]` | Scopes starting with these prefixes are rejected (e.g. `"platform:"`) |
+| `maxAccessTokenLifetimeSecs` | `number?`  | Ceiling on token lifetime for all teams                               |
+
+```json
+{
+  "blockedGrantTypes": ["implicit", "password"],
+  "reservedScopePrefixes": ["platform:", "internal:"],
+  "maxAccessTokenLifetimeSecs": 86400
+}
+```
+
+### Tier 2 — Team Policy Profile (per-team bounds)
+
+Created by org admins at **Settings → Organization → Policy Profiles**, then assigned to teams.
+
+Submissions outside these bounds route to **human review** (not auto-approved, not rejected).
+
+#### OIDC profile constraints
+
+```json
+{
+  "type": "oidc",
+  "allowedGrantTypes": ["authorization_code", "refresh_token"],
+  "approvedScopes": ["openid", "profile", "email", "offline_access"],
+  "redirectUriPatterns": [
+    "https://*.example.com/*",
+    "https://app.myco.io/callback"
+  ],
+  "requirePkce": true,
+  "maxAccessTokenLifetimeSecs": 3600,
+  "maxRefreshTokenLifetimeSecs": 2592000
+}
+```
+
+| Field                         | Description                                                                    |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `type`                        | Must be `"oidc"`                                                               |
+| `allowedGrantTypes`           | Allowed subset of grant types                                                  |
+| `approvedScopes`              | Allowed scope strings (exact match)                                            |
+| `redirectUriPatterns`         | Glob patterns; `*` matches within a path segment, `**` matches across segments |
+| `requirePkce`                 | If `true`, submissions without PKCE route to review                            |
+| `maxAccessTokenLifetimeSecs`  | Per-team ceiling (must be ≤ platform ceiling)                                  |
+| `maxRefreshTokenLifetimeSecs` | Per-team refresh token ceiling                                                 |
+
+#### SAML profile constraints
+
+```json
+{
+  "type": "saml",
+  "allowedAcsUrlPatterns": ["https://*.example.com/saml/acs"],
+  "allowedEntityIdPatterns": ["urn:example:*"],
+  "releasableAttributes": ["email", "name", "groups"],
+  "requiredSignatureAlgorithm": "rsa-sha256"
+}
+```
+
+| Field                        | Description                                              |
+| ---------------------------- | -------------------------------------------------------- |
+| `type`                       | Must be `"saml"`                                         |
+| `allowedAcsUrlPatterns`      | Glob patterns for allowed ACS URLs                       |
+| `allowedEntityIdPatterns`    | Glob patterns for allowed entity IDs (omit to allow all) |
+| `releasableAttributes`       | Attribute names the SP may request                       |
+| `requiredSignatureAlgorithm` | `"rsa-sha256"` or `"rsa-sha512"`                         |
+
+### Tier 3 — Client Configuration
+
+What the team submits. Auto-approved when it falls entirely within Tier 2 bounds. Routes to human review when it falls outside Tier 2 bounds. Rejected immediately on any Tier 1 violation.
+
+## Auto-approve vs human review
+
+```
+Submit config
+      │
+      ▼
+Platform policy check
+      │
+      ├─ violation → Rejected immediately (no review queue entry)
+      │
+      ▼
+Team profile check
+      │
+      ├─ no profile assigned → Needs review
+      ├─ config outside profile → Needs review (violations listed in review request)
+      │
+      └─ config within profile → Auto-approved → Active
+                                  (external provider provisioned immediately)
+```
+
+## Templates
+
+There are two distinct template types with different behaviors.
+
+### Framework templates (starting config)
+
+When creating a new registration, the form offers a **template picker** populated from the [cerberauth/nacho](https://github.com/cerberauth/nacho/tree/main/data/templates) registry — 67+ templates covering common frameworks and platforms (React, Next.js, Django, Spring Boot, Go, etc.).
+
+Selecting a framework template **pre-fills** the client configuration:
+
+- Grant types (e.g. `authorization_code + pkce` for SPAs)
+- Token endpoint auth method (e.g. `none` for public clients)
+- Requested scopes (e.g. `openid profile email`)
+
+Framework templates are **starting configurations only** — the registration is still created as a **Draft** and follows the normal review lifecycle. Redirect URIs and other app-specific fields must be filled in before submission.
+
+The template list is fetched from the nacho repository and cached for 24 hours.
+
+### Org / instance templates (fast path)
+
+Org and instance templates bypass policy evaluation entirely. A submission from one of these templates is **auto-approved immediately** without entering the review queue.
+
+These are created by:
+
+- **Instance admins** — global templates visible to all orgs (e.g. "SPA with PKCE", "M2M Client Credentials")
+- **Org admins** — org-scoped templates for their own teams
+
+Manage at **Settings → Organization → Templates** (org-scoped) or **Settings → Instance → Templates** (global).
+
+## Collecting the client secret
+
+A reviewer approves a registration, but the requester is the one who uses the client, so the secret the provider returns when the client is created is kept for the requester: encrypted, for 7 days. The requester shows it once from the registration page (**Show the client secret**), or with `POST /registrations/{id}/actions/reveal-secret` for API requesters. Collecting it is audited and deletes the stored value. After that, or once it has expired (or if the provider returned none), rotate the client secret.
+
+## Change sets
+
+Config updates on an **Active** client go through a parallel change set. The live config keeps working during review.
+
+1. Team member navigates to the client registration and clicks **Propose Change**.
+2. Policy engine runs on the new config.
+3. If auto-approved: provider updated atomically.
+4. If needs review: review request created; live config unchanged until reviewer approves.
+5. Approved → atomic swap in external provider. Rejected → live config unchanged.
+
+Only one open change set per client at a time. Submitting a new one supersedes any pending one.
+
+Editing a workflow-managed client from its **Applications** page does the same: the edit becomes a change set (applied right away only if the policy auto-approves it) instead of going straight to the provider. Suspended and deprecated clients can't be edited.
+
+The same rule holds for every other write to a workflow-managed client, whoever makes it (instance admins included):
+
+- **Clone** is refused: the copy would skip policy and review. Propose a new registration instead.
+- **Rotate secret** is only allowed while the registration is Active.
+- **Delete** removes the client and moves its registration to Deprecated in the same step, so it doesn't stay Active for a client that no longer exists.
+- **New client** (creating a client directly, without a registration) is turned off while the workflow is on, except for instance admins. Set `CLIENT_DIRECT_CREATION=true` to let organization owners and admins create clients directly again.
+
+## Configuration guide
+
+<Steps>
+
+1. **Set platform policy (instance admin)**
+
+   Go to **Settings → Instance → Platform Policy**. Add blocked grant types (e.g. `implicit`, `password`) and reserved scope prefixes (e.g. `platform:`, `admin:`). Save — takes effect on all future submissions immediately.
+
+2. **Create a policy profile (org admin)**
+
+   Go to **Settings → Organization → Policy Profiles → New Profile**. Choose client type (`oidc` or `saml`) and enter the JSON constraints (see format above). Save — version 1 is created.
+
+   To update constraints later, open the profile and click **New Version**. Existing active clients referencing the old version are unaffected; only new submissions use the new version.
+
+3. **Assign profile to a team (org admin)**
+
+   Go to **Settings → Organization → Teams → [team name] → Policy**. Select the profile for OAuth2/OIDC clients and/or for SAML clients. Save.
+
+   Teams without a profile assigned always route to human review.
+
+4. **Add reviewers (org admin)**
+
+   Go to **Settings → Organization → Members**. Find the member and change their role to **Reviewer**. Reviewers see the **Review Queue** in the sidebar.
+
+   Instance admins (`users.role = 'admin'`) can always review regardless of org membership.
+
+5. **Submit a client (team member)**
+
+   Go to **Registrations → New Registration**. Optionally pick a framework template (e.g. "React SPA", "Next.js App") to pre-fill grant types, auth method, and scopes, or skip for a blank config. Choose client type and enter a name, then click **Create Draft**.
+
+   Fill in app-specific fields (redirect URIs, audience, etc.) and click **Submit for Review**. If auto-approved: client is live immediately. If routed to review: status shows **Pending Review**.
+
+</Steps>
+
+## Review queue
+
+Reviewers access pending submissions at `/review` (**Open**; **All** for decided ones). A registration shows its full proposed configuration, a change set the fields it changes against the live client; both show the policy evaluation result (which fields triggered review and why) and a comment thread reviewers can add to. Rejecting or requesting changes needs a reason.
+
+| Action              | Result                                                   |
+| ------------------- | -------------------------------------------------------- |
+| **Approve**         | Client provisioned in external provider; status → Active |
+| **Request Changes** | Status → Changes Requested; reason sent to team          |
+| **Reject**          | Status → Rejected (terminal); reason recorded            |
+
+If the identity provider refuses an approved registration or change set, it stays in the queue as **failed** with the provider's error, and a reviewer can **Run again**. The registration stays Pending Review (or its live config unchanged) until it succeeds.
+
+Reviewers can't approve, reject or request changes on a registration or change set they submitted themselves: another reviewer has to. Policy auto-approvals are not affected.
+
+<Aside type="caution">
+  Suspending a client **disables it in the identity provider** with Keycloak
+  (client `enabled`), Okta (app deactivated) and Microsoft Entra ID (service
+  principal disabled), and unsuspending re-enables it. If the provider refuses,
+  the status doesn't change. Auth0, Ory Hydra, AWS Cognito and RFC 7592
+  servers have no way to disable a client: there, Suspended is recorded in Taco
+  only and the client keeps issuing tokens, so disable or delete it in the
+  provider to cut it off. **Deprecated** never disables the client.
+</Aside>
+
+## Roles reference
+
+| Role              | Can submit | Can review | Can manage profiles | Can set platform policy |
+| ----------------- | ---------- | ---------- | ------------------- | ----------------------- |
+| Member            | ✓          | —          | —                   | —                       |
+| Reviewer          | ✓          | ✓          | —                   | —                       |
+| Org Admin / Owner | ✓          | ✓          | ✓ (org-scoped)      | —                       |
+| Instance Admin    | ✓          | ✓          | ✓ (global + org)    | ✓                       |

@@ -1,0 +1,88 @@
+---
+title: CerberAuth Documentation
+description: Documentation for the CerberAuth security testing tools, IAM administration products and identity open source projects.
+template: splash
+hero:
+  tagline: Find security problems in your APIs and backends, administer your identity providers, and build on open source identity tooling.
+  actions:
+    - text: Security testing
+      link: /docs/security-testing/
+      icon: right-arrow
+      variant: primary
+    - text: IAM administration
+      link: /docs/iam-administration/
+      icon: right-arrow
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+## What do you want to do?
+
+<CardGrid>
+  <LinkCard
+    title="Scan an API for vulnerabilities"
+    description="Run VulnAPI against a REST or GraphQL API."
+    href="/docs/vulnapi/"
+  />
+  <LinkCard
+    title="Test how a service handles JWTs"
+    description="Decode, verify, crack and exploit tokens with JWTop."
+    href="/docs/jwtop/"
+  />
+  <LinkCard
+    title="Audit a Firebase backend"
+    description="Find Firestore, Auth, Storage and Functions misconfigurations with BaaSGuard."
+    href="/docs/baasguard/"
+  />
+  <LinkCard
+    title="Audit a reverse proxy or a cache"
+    description="Check gateways with ProxyAudit and CDNs with Cache Detective."
+    href="/docs/proxyaudit/"
+  />
+  <LinkCard
+    title="Look up a vulnerability"
+    description="Severity, classification, detection and remediation for every finding."
+    href="/docs/security-testing/vulnerabilities/"
+  />
+  <LinkCard
+    title="Manage users and OAuth clients"
+    description="Administer your identity provider with AUMS and Taco."
+    href="/docs/iam-administration/"
+  />
+</CardGrid>
+
+## Identity tools
+
+<CardGrid>
+  <LinkCard
+    title="StubIdP"
+    description="A mock OpenID Connect server for developers. Zero config, instant OIDC."
+    href="/docs/stubidp/"
+  />
+  <LinkCard
+    title="iamigrate"
+    description="Export identities into a canonical format, map, validate and import them into your target provider."
+    href="/docs/iamigrate/"
+  />
+  <LinkCard
+    title="SCIMply"
+    description="A standalone SCIM 2.0 server you configure with YAML, also available as a Go library."
+    href="/docs/scimply/"
+  />
+</CardGrid>
+
+## Libraries and open source
+
+<CardGrid>
+  <LinkCard
+    title="Libraries"
+    description="harnessx, reportx and scimply: Go libraries to build on."
+    href="/docs/libraries/"
+  />
+  <LinkCard
+    title="Open source"
+    description="Smaller projects: Baffao and openapi-oathkeeper."
+    href="/docs/open-source/"
+  />
+</CardGrid>

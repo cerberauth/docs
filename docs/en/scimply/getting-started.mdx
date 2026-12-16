@@ -1,0 +1,112 @@
+---
+title: Getting started
+description: Write a config file, start the SCIMply server and create your first user over SCIM in a few minutes.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+This walkthrough starts a SCIMply server with an in-memory store, which is ideal to learn the service and to test an integration. When you are ready for real data, continue to [Choose a store](/docs/scimply/guides/choose-a-store/).
+
+You need the `scimply` binary or the Docker image. See [Installation](/docs/scimply/installation/).
+
+<Steps>
+
+1. **Write a config file**
+
+   Create `scimply.yaml`:
+
+   ```yaml
+   server:
+     addr: ":8080"
+     base_path: "/scim/v2"
+
+   auth:
+     type: bearer_token
+     token_env:
+       - SCIM_TOKEN
+
+   store:
+     type: memory
+   ```
+
+   `base_path` is the URL prefix of every SCIM endpoint, and `/scim/v2` is also the default. `token_env` names the environment variable that holds the accepted bearer token, so the secret stays out of the file.
+
+2. **Start the server**
+
+   ```sh
+   SCIM_TOKEN=my-secret-token scimply serve
+   ```
+
+   By default `scimply serve` reads `scimply.yaml` in the current directory. Use `-c` for another path:
+
+   ```sh
+   scimply serve -c /etc/scimply/config.yaml
+   ```
+
+   The server logs JSON to stderr and shuts down cleanly on `SIGINT` or `SIGTERM`.
+
+   Prefer a container? The same config works with Docker, see [Deploy with Docker](/docs/scimply/deployment/docker/).
+
+3. **Check the capabilities it advertises**
+
+   ```sh
+   curl http://localhost:8080/scim/v2/ServiceProviderConfig \
+     -H "Authorization: Bearer my-secret-token"
+   ```
+
+   The response is what an identity provider reads first: it lists the supported features (PATCH, bulk, filter, sort, ETag) and the authentication scheme.
+
+4. **Create a user**
+
+   ```sh
+   curl -X POST http://localhost:8080/scim/v2/Users \
+     -H "Authorization: Bearer my-secret-token" \
+     -H "Content-Type: application/scim+json" \
+     -d '{
+       "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+       "userName": "bjensen",
+       "name": { "formatted": "Ms. Barbara J Jensen" },
+       "emails": [{ "value": "bjensen@example.com", "primary": true }],
+       "active": true
+     }'
+   ```
+
+5. **Query it**
+
+   ```sh
+   curl 'http://localhost:8080/scim/v2/Users?filter=userName%20eq%20%22bjensen%22' \
+     -H "Authorization: Bearer my-secret-token"
+   ```
+
+6. **Deactivate it with PATCH**
+
+   Take the `id` from the create response:
+
+   ```sh
+   curl -X PATCH http://localhost:8080/scim/v2/Users/<id> \
+     -H "Authorization: Bearer my-secret-token" \
+     -H "Content-Type: application/scim+json" \
+     -d '{
+       "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+       "Operations": [{ "op": "replace", "path": "active", "value": false }]
+     }'
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  The in-memory store loses everything when the process stops. Use PostgreSQL,
+  MySQL or MongoDB for anything you want to keep.
+</Aside>
+
+## What just happened
+
+The identity provider will do exactly these calls, just automatically: it reads the discovery endpoints, looks users up with a filter, creates the missing ones, and updates or deactivates them with PATCH. The full list of endpoints is in the [API endpoints](/docs/scimply/reference/api-endpoints/) reference.
+
+## Next steps
+
+- [Choose a store](/docs/scimply/guides/choose-a-store/): persist data in a database
+- [Connect an identity provider](/docs/scimply/guides/connect-an-identity-provider/): provision from Okta, Entra ID and others
+- [Deploy with Docker](/docs/scimply/deployment/docker/) or [Kubernetes](/docs/scimply/deployment/kubernetes/)

@@ -1,0 +1,54 @@
+---
+title: "Firebase Realtime Database : .validate manquant"
+description: "Quand les écritures sont ouvertes, des données de structure inattendue (tableau au lieu d'objet, chaîne surdimensionnée, mauvais types) sont acceptées, signe de règles .validate manquantes."
+vulnerability:
+  finding: "rtdb-missing-validate"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-20: Improper Input Validation","href":"https://cwe.mitre.org/data/definitions/20.html"}]
+  capec: [{"text":"CAPEC-153: Input Data Manipulation","href":"https://capec.mitre.org/data/definitions/153.html"}]
+  checks: {"baasguard":["firebase.rtdb.missing_validate"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","input-validation"]
+---
+Quand les écritures sont ouvertes, des données de structure inattendue (tableau au lieu d'objet, chaîne surdimensionnée, mauvais types) sont acceptées, signe de règles .validate manquantes.
+
+## Exemple
+
+Les règles accordent l’écriture mais rien ne décrit à quoi les données doivent ressembler, donc toute forme est stockée :
+
+```bash
+curl -X PUT "https://<project-id>-default-rtdb.firebaseio.com/users/alice.json?auth=<id-token>" \
+  -d '{"name":["array","instead","of","string"],"bio":"'$(head -c 5000000 /dev/zero | tr '\0' A)'"}'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Realtime Database :
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Des types et des tailles inattendus cassent les clients et le code serveur, permettent l’injection stockée et laissent les attaquants remplir la base de valeurs énormes.
+
+## Comment corriger ?
+
+Ajoutez des règles `.validate` pour le type, la longueur et les clés autorisées de chaque nœud écrit.
+
+```json
+"users": { "$uid": {
+  ".validate": "newData.hasChildren(['name'])",
+  "name": { ".validate": "newData.isString() && newData.val().length <= 100" },
+  "$other": { ".validate": false }
+} }
+```

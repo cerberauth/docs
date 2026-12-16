@@ -1,0 +1,62 @@
+---
+title: "Firebase Hosting : En-têtes de sécurité manquants"
+description: "La réponse Hosting n'a pas un ou plusieurs en-têtes de sécurité de base (Content-Security-Policy, X-Frame-Options/frame-ancestors, Strict-Transport-Security, X-Content-Type-Options)."
+vulnerability:
+  finding: "hosting-missing-security-headers"
+  severity: "Low"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.hosting.missing_security_headers"]}
+  cvss: {"score":"2.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","hosting","security-headers"]
+---
+La réponse Hosting n'a pas un ou plusieurs en-têtes de sécurité de base (Content-Security-Policy, X-Frame-Options/frame-ancestors, Strict-Transport-Security, X-Content-Type-Options).
+
+## Exemple
+
+Une réponse de Hosting sans les en-têtes de base :
+
+```bash
+$ curl -sI https://<project-id>.web.app/
+HTTP/2 200
+content-type: text/html
+# missing: content-security-policy, x-frame-options, x-content-type-options, strict-transport-security
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Hosting :
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Sans eux, les pages sont exposées au clickjacking, au MIME sniffing et à un impact plus fort du XSS, et les navigateurs peuvent encore être rétrogradés en HTTP lors d’une première visite.
+
+## Comment corriger ?
+
+Ajoutez les en-têtes dans `firebase.json`.
+
+```json
+{
+  "hosting": {
+    "headers": [{
+      "source": "**",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; frame-ancestors 'none'" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    }]
+  }
+}
+```

@@ -1,0 +1,56 @@
+---
+title: "Firebase Cloud Functions: Injection into Firestore Queries from Unsanitised Input"
+description: "Injection markers in parameters that drive queries produce error leakage or behaviour changes, indicating unsanitised query construction. Aggressive-only, benign payloads, no data extraction."
+vulnerability:
+  finding: "functions-query-injection"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-943: Improper Neutralization of Special Elements in Data Query Logic","href":"https://cwe.mitre.org/data/definitions/943.html"}]
+  capec: [{"text":"CAPEC-248: Command Injection","href":"https://capec.mitre.org/data/definitions/248.html"}]
+  checks: {"baasguard":["firebase.functions.query_injection"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","injection"]
+---
+Injection markers in parameters that drive queries produce error leakage or behaviour changes, indicating unsanitised query construction. Aggressive-only, benign payloads, no data extraction.
+
+## Example
+
+Input from the request is placed into a query without being checked:
+
+```js
+// vulnerable: the caller controls the field, the operator and the collection
+const { field, value } = req.body
+const snap = await db.collection('users').where(field, '==', value).get()
+// field = "isAdmin" returns privileged records; "../private" reaches another path
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+An attacker reads or changes data the function was not meant to expose, or learns the schema from the errors.
+
+## How to remediate?
+
+Never build collection paths, field names or operators from input. Use an allow-list for the fields, validate types and apply the caller’s identity to every query.
+
+```js
+const allowed = new Set(['displayName', 'city'])
+if (!allowed.has(field)) throw new HttpsError('invalid-argument', 'unsupported field')
+const snap = await db.collection('users').where(field, '==', String(value)).limit(20).get()
+```

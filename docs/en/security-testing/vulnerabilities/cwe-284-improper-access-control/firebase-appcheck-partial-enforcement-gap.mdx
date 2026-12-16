@@ -1,0 +1,45 @@
+---
+title: "Firebase App Check: Partial Enforcement Gap"
+description: "App Check is enforced on some services but not others (e.g. on Firestore but absent on Storage and Remote Config). The inconsistency leaves the unenforced services reachable by non-app clients."
+vulnerability:
+  finding: "appcheck-partial-enforcement-gap"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.appcheck.partial_enforcement_gap"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","app-check"]
+---
+App Check is enforced on some services but not others (e.g. on Firestore but absent on Storage and Remote Config). The inconsistency leaves the unenforced services reachable by non-app clients.
+
+## Example
+
+App Check is enforced on Firestore but not on the other services, which stay reachable from a script:
+
+```txt
+Firestore         enforced      → 403 without a token
+Cloud Storage     unenforced    → 200 without a token
+Remote Config     unenforced    → 200 without a token
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase App Check backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+An attacker uses the unprotected services to reach data or run up costs, and the team wrongly believes the project is covered.
+
+## How to remediate?
+
+Enforce App Check on every service your app uses. Check the Enforcement state of each product in the console, and keep the list in your release checklist.

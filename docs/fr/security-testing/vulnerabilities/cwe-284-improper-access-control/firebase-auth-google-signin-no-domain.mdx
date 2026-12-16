@@ -1,0 +1,55 @@
+---
+title: "Firebase Authentication : Connexion Google sans restriction de domaine"
+description: "La connexion Google est activée ; si une restriction de domaine hébergé est attendue (--expected-domain), n'importe quel compte Google peut s'inscrire. Résultat incertain sans indication de domaine."
+vulnerability:
+  finding: "auth-google-signin-no-domain"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-16: Dictionary-based Password Attack","href":"https://capec.mitre.org/data/definitions/16.html"}]
+  checks: {"baasguard":["firebase.auth.google_signin_no_domain"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+La connexion Google est activée ; si une restriction de domaine hébergé est attendue (--expected-domain), n'importe quel compte Google peut s'inscrire. Résultat incertain sans indication de domaine.
+
+## Exemple
+
+Google Sign-In est activé sans restriction de domaine hébergé : n’importe quel compte Google peut se connecter à un outil interne :
+
+```js
+const provider = new GoogleAuthProvider()
+// provider.setCustomParameters({ hd: 'acme.com' })   // missing, and only a UI hint
+await signInWithPopup(auth, provider)
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --expected-domain <domain>
+```
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Toute personne avec un compte Google obtient une session valide. Si les règles vérifient seulement qu’un utilisateur est connecté, elle accède aux données internes.
+
+## Comment corriger ?
+
+Appliquez le domaine côté serveur : fonction bloquante ou règle sur le domaine de l’e-mail vérifié. Le paramètre `hd` est une indication pour le sélecteur, pas un contrôle.
+
+```js
+exports.domainOnly = beforeUserSignedIn((event) => {
+  if (!event.data.email?.endsWith('@acme.com') || !event.data.emailVerified) {
+    throw new HttpsError('permission-denied', 'Unauthorized domain')
+  }
+})
+```

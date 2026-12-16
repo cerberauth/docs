@@ -1,0 +1,43 @@
+---
+title: "Host Header Value Trusted"
+description: "The application builds absolute URLs straight from the inbound Host header."
+vulnerability:
+  finding: "host-header-injection"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.host_header_injection"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust","injection"]
+---
+The application builds absolute URLs straight from the inbound Host header.
+
+## Example
+
+The password reset link is built from the `Host` header of the request:
+
+```bash
+curl -X POST https://app.example.com/forgot-password -H "Host: evil.example" -d "email=alice@example.com"
+# the email contains https://evil.example/reset?token=...
+```
+
+## What is the impact?
+
+An attacker who controls the Host header poisons password reset links, redirects and canonical links.
+
+## How to detect it?
+
+The check sends a distinctive, non-routable marker value in the header and looks for it in the response body or headers. A response with no reflection does not prove the header is handled safely, so treat the result as a signal to investigate.
+
+Sends a spoofed `Host` header — the request line itself, not `X-Forwarded-Host` — and checks for reflection, e.g. in a generated password-reset link, redirect `Location` header, or canonical link. This catches origins that build absolute URLs straight from `Host` without going through a proxy-supplied `X-Forwarded-Host` at all.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Build absolute URLs from a configured canonical hostname, never from the inbound `Host` header.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/host-header-injection/) for the impact and how it is detected by each tool.

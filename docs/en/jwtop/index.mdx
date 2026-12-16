@@ -1,0 +1,113 @@
+---
+title: Introduction
+description: JWTop is an Open Source JWT toolkit that decodes, verifies, creates and signs JSON Web Tokens, and tests services for JWT vulnerabilities.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Welcome to JWTop Documentation!
+
+## What is JWTop?
+
+JWTop is an Open Source command-line toolkit for JSON Web Tokens. It covers the whole JWT workflow, from inspecting a token to testing whether a service accepts forged ones, and reports every vulnerability found with its risk level, CVSS 4.0 score, CWE and OWASP category.
+
+JWTop offers three ways to work with tokens:
+* **Inspect**: find, decode, compare and verify tokens against an HMAC secret, a PEM key or a JWKS endpoint.
+* **Create**: generate signing keys, mint new tokens or re-sign existing ones with another algorithm or key.
+* **Test**: run every JWT attack against a token, offline or against a live server, or produce a single exploit token for manual testing.
+
+## Installation
+
+Before testing your first token with JWTop, you have to download and install it. Please follow the instructions on the [Installation](/docs/jwtop/installation/) page.
+
+<Aside type="tip">Ready to test? Follow the [First Scan](/docs/jwtop/first-scan/) guide.</Aside>
+
+## Usage
+
+### Inspecting a token
+
+To print the header and claims of a token, without verifying its signature, execute the following command:
+
+```bash
+jwtop decode [TOKEN]
+```
+
+To verify its signature and standard claims:
+
+```bash
+jwtop verify [TOKEN] --secret [HMAC_SECRET]
+jwtop verify [TOKEN] --jwks [JWKS_URL]
+```
+
+### Creating a token
+
+To mint a signed test token, execute the following command:
+
+```bash
+jwtop create --alg HS256 --secret [HMAC_SECRET] --sub user123 --exp 1h
+```
+
+### Testing a token
+
+To test a token offline, from the token alone, execute the following command:
+
+```bash
+jwtop crack [TOKEN]
+```
+
+To test how a server handles forged tokens, pass an endpoint that requires the token:
+
+```bash
+jwtop crack [TOKEN] --url [PROTECTED_URL]
+```
+
+Replace `[PROTECTED_URL]` with the URL of an endpoint that requires a valid token. To craft a single exploit token instead, use [`jwtop exploit`](/docs/jwtop/reference/cli/exploit/).
+
+## Output
+
+`jwtop crack` prints a report of every vulnerability detected. Below is a condensed example:
+
+```
+JWT Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     (offline)
+  Tool:       jwtop 0.10.1
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     1
+  HIGH         0
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+CRITICAL FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Weak Secret
+    CWE:        CWE-345 – Insufficient Data Authenticity
+    CVSS 4.0:   9.3  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API2:2023
+```
+
+See the [Output Formats](/docs/jwtop/reference/output-formats/) reference for the report fields, the JSON, SARIF and other formats, and CI/CD integration.
+
+## Vulnerabilities Detected
+
+All the vulnerabilities detected by the project are listed at this URL: [JWT Vulnerabilities Detected](/docs/jwtop/vulnerabilities/).
+
+> More vulnerabilities will be added in future releases. If you have any suggestions or requests for additional vulnerabilities to be included, please feel free to open an issue or submit a pull request.
+
+## Additional Options
+
+See the [CLI Reference](/docs/jwtop/reference/cli/) for complete command documentation.
+
+## Telemetry
+
+The CLI collects anonymous usage data to help improve the tool: which command ran, the names (never the values) of the flags used, how the command exited and how long it took, the CLI version, OS and architecture, and basic resource usage, how often a command was mistyped (never what you typed), whether it crashed (never the crash message), plus a few counts that never contain your input: the algorithms tokens and keys are made with (from a fixed list), which external cracking tool `crack` used and its outcome, the outcome of each check (passed, vulnerable, skipped or error, with the check's name and severity) and how many findings each scan reports by severity. Interactive runs also include a random install and session identifier, the shell and terminal emulator you run it in (from a fixed list) and whether its output is piped; runs in CI are fully anonymous. No tokens, keys, secrets, targets or other input are collected. You can opt out of telemetry by passing the `--sqa-opt-out` flag, or by setting `DO_NOT_TRACK=1` (or `ARGVIO_DISABLED=1`).
+
+## Disclaimer
+
+This tool is provided for educational and informational purposes only. It should not be used for malicious purposes or to attack any system without proper authorization. Always respect the security and privacy of others.

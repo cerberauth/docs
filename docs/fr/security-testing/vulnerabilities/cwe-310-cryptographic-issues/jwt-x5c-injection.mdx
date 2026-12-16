@@ -1,0 +1,131 @@
+---
+title: "Injection d'en-tête X5C JWT"
+description: "La vulnérabilité d'injection d'en-tête X5C survient lorsqu'un serveur fait confiance à un certificat auto-signé intégré dans l'en-tête x5c du token au lieu de le valider avec une AC épinglée ou un magasin de certificats."
+vulnerability:
+  finding: "jwt-x5c-injection"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-295: Improper Certificate Validation","href":"https://cwe.mitre.org/data/definitions/295.html"}]
+  capec: [{"text":"CAPEC-194: Fake the Source of Data","href":"https://capec.mitre.org/data/definitions/194.html"}]
+  checks: {"vulnapi":["jwt.x5c_injection"],"jwtop":["jwt.x5c_injection"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","injection","key-injection"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Exemple
+
+### VulnAPI
+
+1. L'attaquant génère une paire de clés et un certificat auto-signé.
+2. Il construit un token avec les revendications souhaitées et un en-tête `"x5c": ["<certificat de l'attaquant>"]`.
+3. Il le signe avec la clé privée correspondante.
+4. Le serveur extrait le certificat de `x5c`, utilise sa clé publique pour vérifier la signature et accepte le token.
+
+### JWTop
+
+Voici un JWT valide signé en RS256 avec la vraie clé du serveur :
+
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.<signature>
+```
+
+L'attaquant génère une nouvelle paire de clés RSA et un certificat auto-signé, intègre le certificat dans `x5c`, ajuste `kid` pour correspondre, et re-signe avec la clé privée :
+
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT",
+  "kid": "x5c-injection",
+  "x5c": ["MIIC5jCCAc6gAwIBAgIQ..."]
+}
+```
+
+Un serveur vulnérable décode le certificat depuis `x5c`, en extrait la clé publique, vérifie la signature avec elle (ce qui réussit — l'attaquant a signé avec la clé privée correspondante), et considère le token comme authentique — sans vérifier si le certificat remonte jusqu'à une AC en laquelle il a réellement confiance.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+La vulnérabilité « Injection d'en-tête X5C JWT » survient lorsqu'un serveur vérifie un token à l'aide de la chaîne de certificats X.509 fournie dans l'en-tête `x5c` du token lui-même, sans vérifier que le certificat remonte à une AC de confiance. Comme l'attaquant contrôle l'en-tête, il peut y intégrer un certificat auto-signé pour une paire de clés qu'il a générée et signer le token avec la clé privée correspondante.
+
+Si vous voulez tester uniquement la vulnérabilité « Injection d'en-tête X5C JWT », vous pouvez utiliser la commande suivante :
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.x5c_injection
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.x5c_injection --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.x5c_injection [url]
+```
+  </TabItem>
+</Tabs>
+
+Ce contrôle ne s'exécute que lorsque le token testé utilise un algorithme asymétrique et qu'un serveur en ligne est disponible.
+
+VulnAPI prend aussi en charge le scan d'autres types de [vulnérabilités](/fr/docs/vulnapi/vulnerabilities/).
+
+### Avec JWTop
+
+Le champ d'en-tête JWT `x5c` (RFC 7515 §4.1.6) permet à un token d'embarquer la chaîne de certificats X.509 correspondant à la clé utilisée pour le signer, encodée en base64 (pas en base64url). Il existe pour qu'un vérificateur puisse valider le certificat du signataire contre un magasin de confiance sans devoir faire une recherche séparée. Les serveurs qui extraient la clé publique depuis `x5c` et l'utilisent pour vérifier la signature — sans valider aussi la chaîne de certificats jusqu'à une racine de confiance épinglée — accepteront un certificat que l'attaquant a généré lui-même.
+
+Un attaquant qui exploite cette faille de confiance génère sa propre paire de clés et un certificat auto-signé jetable, intègre le certificat dans l'en-tête `x5c`, puis signe le token avec la clé privée correspondante. Comme le serveur extrait et utilise la clé publique du certificat fourni par l'attaquant pour vérifier la signature fournie par l'attaquant, la vérification réussit toujours — pour n'importe quels claims choisis par l'attaquant.
+
+C'est la même classe de défaillance de confiance que l'[injection d'en-tête JWK](/fr/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-jwk-injection/) (CVE-2018-0114) — la différence porte sur le format de la clé : un JWK brut contre un certificat X.509. C'est aussi étroitement lié à l'[injection d'en-tête X5U](/fr/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/jwt-x5u-injection/), qui récupère le certificat depuis une URL hébergée par l'attaquant au lieu de l'embarquer directement.
+
+Si vous voulez tester si votre serveur est vulnérable à la vulnérabilité « JWT X5C Header Injection », vous pouvez utiliser la commande `crack` :
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+Le contrôle ne s'exécute que sur les tokens RSA/ECDSA (`RS*`/`ES*`/`PS*`) — un serveur qui fait confiance à un certificat `x5c` embarqué n'a aucune raison de le faire pour des tokens signés en HMAC.
+
+Pour générer un token avec un certificat `x5c` auto-signé injecté, utilisez la commande `exploit x5cinjection` :
+
+<Tabs>
+  <TabItem label="Générer une nouvelle paire de clés">
+```bash
+jwtop exploit x5cinjection [token]
+```
+  </TabItem>
+  <TabItem label="Choisir l'algorithme">
+```bash
+jwtop exploit x5cinjection [token] --alg ES256
+```
+  </TabItem>
+  <TabItem label="Re-signer avec une clé existante">
+```bash
+jwtop exploit x5cinjection [token] --key /path/to/private.pem
+```
+  </TabItem>
+</Tabs>
+
+## Quel est l'impact ?
+
+- **Contournement total de l'authentification** : un attaquant peut falsifier des tokens pour n'importe quel utilisateur, y compris les comptes d'administration.
+- **Usurpation de compte** : se faire passer pour n'importe quel utilisateur du système.
+- **Accès non autorisé** : accès à des données sensibles et à des fonctionnalités privilégiées.
+
+## Comment corriger ?
+
+### VulnAPI
+
+- **Ignorer les certificats fournis dans le token** : ne résolvez jamais la clé de vérification à partir des en-têtes `x5c` ou `x5u`. Utilisez une clé ou un certificat configuré hors bande.
+- **Valider la chaîne** : si `x5c` doit être utilisé, vérifiez que le certificat remonte à une AC de confiance épinglée et correspond au sujet attendu.
+- **Application stricte de l'algorithme** : fixez toujours le ou les algorithmes attendus lors de la vérification d'un JWT.
+
+### JWTop
+
+- **Ne résolvez jamais la clé de vérification depuis le token lui-même.** Ignorez les champs d'en-tête `x5c` (ainsi que `jwk`, `jku`, `x5u`) lors de la vérification — recherchez la clé côté serveur via `kid` dans un jeu de clés ou un magasin de certificats épinglé.
+- **Si le support de `x5c` est incontournable**, validez la chaîne de certificats complète jusqu'à une AC racine de confiance épinglée — ne faites jamais confiance à un certificat simplement parce qu'il se parse correctement ou qu'il est cohérent en interne.
+- **Épinglez l'algorithme et la ou les clés attendus par émetteur** afin qu'un token ne puisse pas dicter quelle clé, quelle famille d'algorithme, ou quel certificat le vérifie.

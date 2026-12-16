@@ -1,0 +1,77 @@
+---
+title: Observability
+description: Application logs, the SCIM audit log, OpenTelemetry export and anonymous usage statistics in SCIMply, and how to opt out.
+sidebar:
+  order: 4
+---
+
+SCIMply gives you three separate streams, each with its own purpose.
+
+| Stream          | Answers                                         | Config      | Default       |
+| --------------- | ----------------------------------------------- | ----------- | ------------- |
+| Application log | Is the service healthy? What failed?            | `log`       | JSON, `info`, stderr |
+| Audit log       | Who did what to which resource, and when?       | `audit`     | Off           |
+| OpenTelemetry   | How does it perform? What does a request cost?  | `telemetry` | No endpoint   |
+
+## Application log
+
+```yaml
+log:
+  level: info    # debug | info | warn | error
+  format: json   # json | text
+```
+
+Logs go to stderr as structured records. Use `json` in production so your log pipeline can index the fields, and `text` on a terminal. The server logs its startup (address and base path), shutdown, and any panic with its stack trace while it answers the request with a `500`.
+
+## Audit log
+
+```yaml
+audit:
+  type: json       # none | json
+  output: stdout   # stdout | stderr | /path/to/file.ndjson
+```
+
+With `type: json`, each SCIM operation is written as one JSON object per line (NDJSON), separate from the application log. Ship it to your SIEM or log archive to answer who provisioned or deprovisioned an account.
+
+In containers, write the audit log to `stdout` and let the platform collect it. Writing to a file requires the file's directory to be writable by the process, and the distroless image runs as a non-root user.
+
+## OpenTelemetry
+
+```yaml
+telemetry:
+  endpoint: "https://otel-collector.example.com:4318"
+  headers:
+    authorization: "Bearer <collector-token>"
+```
+
+SCIMply exports over OTLP/HTTP: traces (every store operation is a span, so you can see time spent in the database or upstream), and logs through the OpenTelemetry log bridge. If `endpoint` is empty, the standard `OTEL_EXPORTER_OTLP_*` environment variables apply, so you can configure the exporter without touching the YAML.
+
+The service name is `scimply` and the resource carries the version and commit.
+
+## Anonymous usage statistics
+
+The `scimply` binary collects anonymous usage statistics and crash reports to help improve the tool. Nothing from your data is ever collected: no resources, IDs, filters, tokens, hostnames or request content.
+
+- **Every command**: which command ran, the names (never the values) of the flags used, how it exited and how long it took, the version, the operating system and architecture, and whether it crashed (never the crash message).
+- **`serve`, at start**: how many configuration options are set away from their defaults, the store backend, the authentication type, whether TLS is on, and how long startup took. A startup failure is reported as a fixed reason such as `config`, `store`, `auth` or `listen`, never the error message.
+- **`serve`, while running**: the number of SCIM requests, counted by endpoint (`Users`, `Groups`, and so on), HTTP method and status class, with their duration, and which list options clients use (`filter`, sort, pagination, `attributes`), never their values.
+- **`serve`, at shutdown**: how long it ran and how many requests it served.
+
+Programs that embed the Go library send nothing.
+
+### Opt out
+
+Pass the flag, or set an environment variable. Either one is enough:
+
+```sh
+scimply serve --sqa-opt-out
+DO_NOT_TRACK=1 scimply serve
+```
+
+In a container:
+
+```sh
+docker run --rm -e DO_NOT_TRACK=1 ghcr.io/cerberauth/scimply serve -c /etc/scimply/config.yaml
+```
+
+`ARGVIO_DISABLED=1` has the same effect as `DO_NOT_TRACK=1`.

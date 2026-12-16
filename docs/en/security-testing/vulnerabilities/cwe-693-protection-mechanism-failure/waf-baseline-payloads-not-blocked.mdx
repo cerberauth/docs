@@ -1,0 +1,42 @@
+---
+title: "Baseline Attack Payloads Not Blocked"
+description: "No WAF or filtering layer blocks textbook SQL injection, cross-site scripting and path traversal payloads."
+vulnerability:
+  finding: "waf-baseline-payloads-not-blocked"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  checks: {"proxyaudit":["proxy.waf.baseline_payloads"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["waf"]
+---
+No WAF or filtering layer blocks textbook SQL injection, cross-site scripting and path traversal payloads.
+
+## Example
+
+Textbook payloads reach the application, and none is answered with a block page:
+
+```bash
+curl "https://app.example.com/search?q=' OR 1=1--"                        # 200
+curl "https://app.example.com/search?q=<script>alert(1)</script>"          # 200
+curl "https://app.example.com/download?f=../../etc/passwd"                 # 200
+```
+
+## What is the impact?
+
+The backend is the only line of defense against common injection attacks, so a single vulnerable endpoint is directly exploitable.
+
+## How to detect it?
+
+Sends the most textbook payload of each class — SQL injection (`' OR 1=1--`, `1 UNION SELECT NULL,NULL,NULL--`), cross-site scripting (`<script>alert(1)</script>`), and path traversal (`../../../../etc/passwd`) — and reports each class with a payload that was passed through. The finding states whether other classes were blocked (incomplete coverage) or none were (no filtering appears to be in place). Skipped if the benign control request fails or is itself rejected.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Deploy a WAF or filtering module (e.g. ModSecurity with the OWASP Core Rule Set, a cloud WAF) in blocking rather than detection-only mode, with the SQLi, XSS, and path-traversal rule groups enabled.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/waf-baseline-payloads-not-blocked/) for the impact and how it is detected by each tool.

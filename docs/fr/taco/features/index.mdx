@@ -1,0 +1,60 @@
+---
+title: Vue d'ensemble des fonctionnalités
+description: Toutes les fonctionnalités de Taco, et le plan (Lite, Team, Business) sur lequel elles sont disponibles.
+sidebar:
+  order: 1
+---
+
+Taco est distribué en trois niveaux de plan — **Lite**, **Team** et **Business** — intégrés à l'image Docker au moment du build via `PLAN_TIER`. Les plans supérieurs sont des sur-ensembles stricts des plans inférieurs.
+
+## Matrice des fonctionnalités
+
+| Fonctionnalité                                                                    | Lite | Team | Business |
+| --------------------------------------------------------------------------------- | ---- | ---- | -------- |
+| [Gestion des clients](/fr/docs/taco/features/client-management/)                                       | ✅   | ✅   | ✅       |
+| Multi-fournisseur (Ory Hydra, Auth0, Entra ID, Okta, Keycloak, Cognito, RFC 7592) | ✅   | ✅   | ✅       |
+| [Organisations](/fr/docs/iam-administration/platform/organizations/#organisations)                                   | ❌   | ✅   | ✅       |
+| Assistant d'onboarding                                                            | ❌   | ✅   | ✅       |
+| [Analytique](/fr/docs/taco/features/analytics/)                                                        | ❌   | ✅   | ✅       |
+| [API publique](/fr/docs/taco/api/)                                                 | ❌   | ✅   | ✅       |
+| [Équipes](/fr/docs/iam-administration/platform/organizations/#équipes-plan-business)                                 | ❌   | ❌   | ✅       |
+| [Image de marque personnalisée](/fr/docs/iam-administration/platform/organizations/#image-de-marque-plan-business)   | ❌   | ❌   | ✅       |
+| [Workflow d'enregistrement des clients](/fr/docs/taco/features/workflow/)                              | ❌   | ❌   | ✅       |
+
+## Détail des fonctionnalités
+
+### Gestion des clients — tous les plans
+
+Créez, modifiez, clonez et supprimez des clients OAuth2/OIDC et SAML ; gérez les resource servers et leurs scopes. Voir [Gestion des clients](/fr/docs/taco/features/client-management/).
+
+### Multi-fournisseur — tous les plans
+
+Connectez-vous à Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito ou tout serveur d'autorisation compatible RFC 7592, sélectionnable via `PROVIDER`. Les capacités varient selon le fournisseur (support SAML, resource servers natifs, clonage) — voir la page de chaque fournisseur dans [Fournisseurs](/fr/docs/iam-administration/providers/hydra/).
+
+### Organisations — Team, Business
+
+Frontière multi-tenant avec rôles des membres (membre, réviseur, admin/propriétaire d'org). Voir [Organisations](/fr/docs/iam-administration/platform/organizations/).
+
+### Assistant d'onboarding — Team, Business
+
+Configuration initiale guidée pour connecter un fournisseur et inviter les premiers membres de l'organisation.
+
+### Analytique — Team, Business
+
+Statistiques agrégées sur les clients et les utilisateurs, calculées sur un calendrier : applications, utilisateurs, utilisateurs actifs (7j/30j) et nombre d'organisations. Voir [Analytique](/fr/docs/taco/features/analytics/).
+
+### API publique — Team, Business
+
+Resource server à jeton porteur sur `/api/v1` pour un accès programmatique aux clients/enregistrements. Voir [API publique](/fr/docs/taco/api/).
+
+### Équipes — Business
+
+Groupes de membres au sein d'une organisation ; l'unité à laquelle sont assignés les profils de politique. Voir [Équipes](/fr/docs/iam-administration/platform/organizations/#équipes-plan-business).
+
+### Image de marque personnalisée — Business
+
+Logo, couleurs et domaine par organisation, ainsi que des valeurs par défaut à l'échelle de l'instance. Voir [Image de marque](/fr/docs/iam-administration/platform/organizations/#image-de-marque-plan-business).
+
+### Workflow d'enregistrement des clients — Business
+
+Moteur de politique à trois niveaux (politique de plateforme, profils de politique d'équipe, revue humaine) encadrant le provisionnement des clients OIDC/SAML, avec changesets et templates. Voir [Workflow d'enregistrement des clients](/fr/docs/taco/features/workflow/).

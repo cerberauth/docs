@@ -1,0 +1,53 @@
+---
+title: "Firebase Firestore : Joker récursif trop permissif"
+description: "L'accès à une collection parente s'étend aux sous-collections imbriquées, signature d'une règle à joker récursif trop large match /{document=**}."
+vulnerability:
+  finding: "firestore-recursive-wildcard"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.recursive_wildcard"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","access-control"]
+---
+L'accès à une collection parente s'étend aux sous-collections imbriquées, signature d'une règle à joker récursif trop large match /\{document=**\}.
+
+## Exemple
+
+Un joker récursif applique la règle à la collection et à toutes les sous-collections en dessous, y compris celles ajoutées plus tard :
+
+```txt
+match /teams/{teamId}/{document=**} {
+  allow read: if request.auth != null;
+}
+// teams/t1/members/m1, teams/t1/billing/invoice-42 ... are all readable
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Firestore :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les sous-collections censées être privées héritent de la règle permissive. Les données ajoutées plus tard à l’arborescence sont exposées sans que personne ne modifie les règles.
+
+## Comment corriger ?
+
+Évitez `{document=**}` en dehors d’un refus général. Écrivez un `match` par collection, avec sa propre règle.
+
+```txt
+match /teams/{teamId} {
+  allow read: if isMember(teamId);
+  match /billing/{doc} { allow read: if isOwner(teamId); }
+}
+```

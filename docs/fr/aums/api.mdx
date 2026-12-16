@@ -1,0 +1,103 @@
+---
+title: Référence API
+description: Gérez les utilisateurs depuis des scripts et d'autres services grâce à une API REST (niveau Business).
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+AUMS expose les utilisateurs de votre fournisseur d'identité via une API REST sous `/api/v1`, au niveau **Business**. Les appelants s'authentifient avec des jetons bearer émis par **votre propre serveur d'autorisation** ; AUMS n'émet jamais de jetons d'API.
+
+## Mise en place
+
+1. Configurez la validation des jetons :
+
+   ```bash
+   # Jetons d'accès JWT, vérifiés avec les clés de l'émetteur
+   API_AUTH_MODE=jwt
+   API_AUTH_ISSUER=https://auth.example.com/
+   API_AUTH_AUDIENCE=https://api.aums.example.com
+   API_AUTH_JWKS_URI=https://auth.example.com/.well-known/jwks.json
+
+   # ou jetons opaques, vérifiés par introspection (RFC 7662)
+   API_AUTH_MODE=opaque
+   API_AUTH_ISSUER=https://auth.example.com/
+   API_AUTH_INTROSPECTION_URL=https://auth.example.com/oauth2/introspect
+   API_AUTH_INTROSPECTION_CLIENT_ID=aums
+   API_AUTH_INTROSPECTION_CLIENT_SECRET=...
+   ```
+
+2. Dans **Paramètres → Accès API**, un administrateur de l'organisation donne accès à un sujet de jeton (son `sub`, ou son `client_id` en client credentials). Un sujet peut avoir accès à plusieurs organisations, dont une **par défaut**.
+
+3. Donnez au jeton les scopes nécessaires : `user:read`, `user:create`, `user:write`, `user:delete`, `user:support`, `user:credentials`.
+
+   Les scopes d'écriture suivent les [permissions de la console d'administration](/fr/docs/aums/features/delegated-administration/) : un jeton peut recevoir uniquement `user:support` pour envoyer des réinitialisations de mot de passe, déconnecter des utilisateurs et renvoyer des e-mails de vérification, sans pouvoir modifier ni supprimer personne. `user:write` est accepté partout où `user:create`, `user:support` ou `user:credentials` est demandé, les jetons émis avant la séparation continuent donc de fonctionner ; la modification d'un utilisateur (`PATCH`) demande `user:write` lui-même.
+
+## Routes
+
+Le document OpenAPI 3.1 de ces routes est servi sur `GET /api/v1/openapi.json` (sans jeton). Il liste ce que le fournisseur d'identité actif prend en charge : ses filtres, champs de tri et actions.
+
+| Méthode  | Route                                                                | Scope                                |
+| -------- | -------------------------------------------------------------------- | ------------------------------------ |
+| `GET`    | `/api/v1/organizations/{organizationId}/users`                       | `user:read`                          |
+| `POST`   | `/api/v1/organizations/{organizationId}/users`                       | `user:create`                        |
+| `GET`    | `/api/v1/organizations/{organizationId}/users/{id}`                  | `user:read`                          |
+| `PATCH`  | `/api/v1/organizations/{organizationId}/users/{id}`                  | `user:write`                         |
+| `DELETE` | `/api/v1/organizations/{organizationId}/users/{id}`                  | `user:delete`                        |
+| `POST`   | `/api/v1/organizations/{organizationId}/users/{id}/actions/{action}` | `user:support` or `user:credentials` |
+
+Les rôles, sessions, appareils et métadonnées d'un utilisateur, et les organisations du fournisseur, ont leurs propres routes (chacune aussi sous `/organizations/{organizationId}/`, et sans préfixe pour l'organisation par défaut) :
+
+| Méthode                  | Route                                             | Scope                                             |
+| ------------------------ | ------------------------------------------------- | ------------------------------------------------- |
+| `GET`                    | `/api/v1/users/{id}/roles`                        | `user:read`                                       |
+| `PUT`                    | `/api/v1/users/{id}/roles`                        | `user:roles`                                      |
+| `GET`                    | `/api/v1/users/{id}/sessions`                     | `user:read`                                       |
+| `GET`                    | `/api/v1/users/{id}/devices`                      | `user:read`                                       |
+| `DELETE`                 | `/api/v1/users/{id}/sessions`                     | `user:support`                                    |
+| `PUT`                    | `/api/v1/users/{id}/metadata/{bucket}`            | `user:metadata`                                   |
+| `GET`, `POST`            | `/api/v1/idp-organizations`                       | `idp-organization:read`, `idp-organization:write` |
+| `GET`, `PATCH`, `DELETE` | `/api/v1/idp-organizations/{id}`                  | `idp-organization:read`, `:write`, `:delete`      |
+| `GET`, `POST`            | `/api/v1/idp-organizations/{id}/members`          | `idp-organization:read`, `idp-organization:write` |
+| `DELETE`                 | `/api/v1/idp-organizations/{id}/members/{userId}` | `idp-organization:write`                          |
+
+`PUT .../roles` prend `{ "roleIds": [...] }` et fait de ces rôles exactement les rôles attribuables de l'utilisateur ; les rôles hors des listes de l'instance et de l'organisation sont conservés. `PUT .../metadata/{bucket}` prend l'objet JSON du compartiment et le remplace (`appMetadata`, `userMetadata` ou `customClaims`, selon le fournisseur ; la politique de l'organisation peut en restreindre l'accès). `user:write` est accepté partout où `user:roles`, `user:support` ou `user:metadata` est demandé.
+
+Les organisations du fournisseur suivent les règles de la console : une organisation AUMS [liée à une organisation IdP](/fr/docs/aums/features/delegated-administration/) ne voit que celle-là et ne peut ni créer, ni renommer, ni supprimer d'organisations ; tant que plusieurs organisations AUMS partagent un annuaire non cloisonné, les modifications sont refusées (`403`) et les lectures répondent vide. Avec les [approbations](/fr/docs/aums/features/approvals/), `DELETE` répond `202` avec une demande de changement, comme pour les utilisateurs. Chaque modification est consignée sous `api:<sujet>` avec les mêmes actions que la console, et le document OpenAPI décrit toutes ces routes.
+
+Avec `API_DEFAULT_ORGANIZATION_ENABLED=true`, les mêmes routes répondent aussi sans `/organizations/{organizationId}` (par exemple `GET /api/v1/users`), pour l'organisation par défaut du sujet.
+
+Les actions sont `revokeSessions`, `sendPasswordReset` et `sendVerificationEmail` (scope `user:support`) et `resetMfa` (scope `user:credentials`), quand votre fournisseur les prend en charge ; sinon l'API répond `501 not_supported`.
+
+### Liste
+
+`GET .../users` accepte `limit` (jusqu'à 100), `cursor` (le `pagination.nextCursor` de la page précédente) et, si votre fournisseur les prend en charge, `q` (recherche), `sortBy` + `sortOrder`, et les filtres `blocked`, `emailVerified`, `phoneVerified` (`true`/`false`). Un paramètre que le fournisseur ne sait pas appliquer est refusé avec `400` plutôt qu'ignoré.
+
+```json
+{
+  "data": [
+    { "id": "…", "email": "ada@example.com", "blocked": false, "…": "…" }
+  ],
+  "pagination": {
+    "nextCursor": "eyJwYWdlIjoxfQ",
+    "hasMore": true,
+    "limit": 20,
+    "total": 42
+  }
+}
+```
+
+## Règles
+
+- Chaque modification figure dans le [journal d'audit](/fr/docs/aums/features/audit-logs/), par `api:<sujet>`, avec le nom des champs modifiés (jamais leurs valeurs).
+- Un fournisseur incapable de séparer les utilisateurs par organisation ne les montre à aucun jeton API tant que plusieurs organisations existent (les lectures répondent vide ou `404`, les écritures sont refusées), comme pour les rôles d'organisation dans l'interface.
+- Avec les [approbations de suppression](/fr/docs/aums/features/approvals/), `DELETE` répond `202 Accepted` avec une **demande de modification** qui attend un administrateur sous **Approbations**. Suivez-la avec `GET /api/v1/change-requests/{id}` (ou listez les vôtres avec `GET /api/v1/change-requests?status=pending`) ; son `status` devient `applied`, `failed`, `rejected` ou `expired`.
+- Les requêtes sont limitées par sujet (120 par minute) et par adresse IP.
+
+Les erreurs ont toutes la même forme : `{ "error": { "code", "message", "fields"?, "requestId" } }`.
+
+<Aside type="note">
+  `API_AUTH_ALLOW_INSECURE_REQUESTS=true` autorise des URL `http://` pour un
+  serveur d'autorisation local. Ne l'activez jamais en production.
+</Aside>

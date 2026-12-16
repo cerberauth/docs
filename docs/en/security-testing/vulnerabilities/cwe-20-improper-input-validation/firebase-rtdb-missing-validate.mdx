@@ -1,0 +1,54 @@
+---
+title: "Firebase Realtime Database: Missing .validate"
+description: "When writes are open, structurally unexpected data (an array where an object is expected, an oversized string, wrong types) is accepted, indicating missing .validate rules."
+vulnerability:
+  finding: "rtdb-missing-validate"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-20: Improper Input Validation","href":"https://cwe.mitre.org/data/definitions/20.html"}]
+  capec: [{"text":"CAPEC-153: Input Data Manipulation","href":"https://capec.mitre.org/data/definitions/153.html"}]
+  checks: {"baasguard":["firebase.rtdb.missing_validate"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","input-validation"]
+---
+When writes are open, structurally unexpected data (an array where an object is expected, an oversized string, wrong types) is accepted, indicating missing .validate rules.
+
+## Example
+
+The rules grant write access but nothing describes what the data must look like, so any shape is stored:
+
+```bash
+curl -X PUT "https://<project-id>-default-rtdb.firebaseio.com/users/alice.json?auth=<id-token>" \
+  -d '{"name":["array","instead","of","string"],"bio":"'$(head -c 5000000 /dev/zero | tr '\0' A)'"}'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Unexpected types and sizes break clients and server code, enable stored injection, and let attackers fill the database with huge values.
+
+## How to remediate?
+
+Add `.validate` rules for the type, length and allowed keys of every written node.
+
+```json
+"users": { "$uid": {
+  ".validate": "newData.hasChildren(['name'])",
+  "name": { ".validate": "newData.isString() && newData.val().length <= 100" },
+  "$other": { ".validate": false }
+} }
+```

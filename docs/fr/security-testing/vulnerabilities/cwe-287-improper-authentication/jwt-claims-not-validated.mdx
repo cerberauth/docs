@@ -1,0 +1,81 @@
+---
+title: "Claims JWT non validés"
+description: "Une vulnérabilité où le serveur accepte un JWT correctement signé dont les claims enregistrés, de scope ou de rôle ont été supprimés."
+vulnerability:
+  finding: "jwt-claims-not-validated"
+  severity: "High"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"},{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"},{"text":"CWE-285: Improper Authorization","href":"https://cwe.mitre.org/data/definitions/285.html"}]
+  capec: [{"text":"CAPEC-633: Token Impersonation","href":"https://capec.mitre.org/data/definitions/633.html"},{"text":"CAPEC-196: Session Credential Falsification through Forging","href":"https://capec.mitre.org/data/definitions/196.html"}]
+  checks: {"vulnapi":["jwt.claim_removal","jwt.issuer_not_validated","jwt.scope_not_validated"],"jwtop":["jwt.claim_removal","jwt.issuer_not_validated","jwt.scope_not_validated"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","token-claims","input-validation"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+Une signature valide prouve seulement qui a signé le token. L'API doit aussi exiger les claims sur lesquels elle s'appuie : l'émetteur (`iss`), l'audience (`aud`), le sujet (`sub`), la période de validité (`exp`, `nbf`, `iat`) et le scope ou le rôle donnant accès à l'opération.
+
+## Exemple
+
+Un token portant un scope :
+
+```json
+{
+  "iss": "https://idp.example.com",
+  "aud": "api",
+  "sub": "1234567890",
+  "scope": "orders:write",
+  "exp": 1516242622
+}
+```
+
+Le même token re-signé sans `aud` ni `scope` doit être rejeté. Si l'API l'accepte, elle ne valide pas ces claims.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+`jwt.claim_removal` re-signe le token sans `iss`, `aud`, `sub`, `exp`, `nbf` et `iat`, un par un puis tous ensemble. `jwt.scope_not_validated` le re-signe sans ses claims `scope`, `scp`, `roles`, `role`, `groups`, `permissions` et `authorities`. Les deux nécessitent le secret de signature, cassé par `jwt.weak_secret` ou passé avec `--jwt-secret`, et sont ignorés sinon.
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer eyJhbGciOiJIUzI1NiI..." --jwt-secret [secret] --scans "jwt.claim_removal" --scans "jwt.scope_not_validated"
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "eyJhbGciOiJIUzI1NiI..." | vulnapi scan openapi [OpenAPI_Path_Or_URL] --token-stdin --jwt-secret [secret] --scans "jwt.claim_removal" --scans "jwt.scope_not_validated"
+```
+  </TabItem>
+</Tabs>
+
+### Avec JWTop
+
+```bash
+jwtop crack [token] --url [url] --secret [secret-connu]
+jwtop crack [token] --url [url] --signing-key private.pem --other-issuer-token [token-d-un-autre-emetteur]
+```
+
+## Quel est l'impact ?
+
+Une API qui ignore ces claims accepte des tokens émis pour une autre API ou un autre tenant, des tokens sans sujet ni expiration, et des tokens privés de leurs permissions, ce qui mène à l'usurpation d'identité et à l'élévation de privilèges.
+
+## Comment corriger ?
+
+- Configurez la bibliothèque JWT pour exiger `iss`, `aud`, `sub` et `exp`, avec les valeurs d'émetteur et d'audience attendues.
+- Rejetez les tokens auxquels il manque un claim requis au lieu de le traiter comme optionnel.
+- Autorisez chaque opération selon les claims de scope ou de rôle, et refusez l'accès quand ils sont absents.
+
+## Vérifications
+
+| Vérification | Ce qui est envoyé | Prérequis |
+|--------------|-------------------|-----------|
+| `jwt.issuer_not_validated` | Le token fourni avec `--other-issuer-token`, ou le token re-signé avec un autre `iss` | Le token d'un autre émetteur, ou la clé de signature |
+| `jwt.claim_removal` | Le token re-signé sans `iss`, `aud`, `sub`, `exp`, `nbf` et `iat`, un par un puis tous ensemble | La clé de signature |
+| `jwt.scope_not_validated` | Le token re-signé sans ses claims `scope`, `scp`, `roles`, `role`, `groups`, `permissions` et `authorities` | La clé de signature |
+
+Le token pour une autre audience est couvert par [`jwt.audience_not_validated`](/fr/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/jwt-cross-service-relay-attack/).
+
+La clé de signature est le secret HMAC cassé par la vérification de secret faible (ajoutez-le avec `--secret` si vous le connaissez), ou la clé privée fournie avec `--signing-key`. Sans elle, ces vérifications sont ignorées avec une raison.

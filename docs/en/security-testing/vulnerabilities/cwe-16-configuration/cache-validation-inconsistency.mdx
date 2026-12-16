@@ -1,0 +1,47 @@
+---
+title: "Conditional Request and Redirect Caching Inconsistencies"
+description: "Conditional requests are not answered with 304, ETags are unstable, or redirects are cached with only a heuristic lifetime."
+vulnerability:
+  finding: "cache-validation-inconsistency"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.consistency"]}
+  tags: ["caching","input-validation"]
+---
+A resource’s caching-adjacent behavior has to be internally consistent: validators must match, conditional requests must revalidate, and redirects need an explicit lifetime.
+
+## Example
+
+The client revalidates with the validator it was given, and the server answers 200 with the full body instead of 304:
+
+```http
+GET /app.js HTTP/1.1
+If-None-Match: "a1b2c3"
+
+HTTP/1.1 200 OK            # expected: 304 Not Modified
+ETag: "d4e5f6"             # a different ETag on every request
+```
+
+## What is the impact?
+
+Full re-transfers instead of `304` responses, and redirects that outlive their intended lifetime in caches that apply their own heuristic.
+
+## How to detect it?
+
+### With Cache Detective
+
+| Finding | Severity |
+|---|---|
+| Conditional request not honored: a request matching the resource’s own `ETag` or `Last-Modified` gets something other than `304 Not Modified` | Low |
+| Unstable ETag validator: two consecutive requests return identical bodies but different ETags | Low |
+| Redirect cached with only heuristic freshness: no explicit `max-age`, `s-maxage` or `Expires` | Low |
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## How to remediate?
+
+Generate ETags from the content, not from the server instance, honor `If-None-Match` and `If-Modified-Since`, and give every cacheable redirect an explicit lifetime.

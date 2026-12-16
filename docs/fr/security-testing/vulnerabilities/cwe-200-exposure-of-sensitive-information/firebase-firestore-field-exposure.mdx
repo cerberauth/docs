@@ -1,0 +1,60 @@
+---
+title: "Firebase Firestore : Exposition de champs"
+description: "Un document lisible renvoie des champs dont les noms semblent sensibles (email, phone, token, isAdmin, stripe*), ce qui suggère l'absence de contrôle d'accès par champ là où seul un sous-ensemble devrait être visible."
+vulnerability:
+  finding: "firestore-field-exposure"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-213: Exposure of Sensitive Information Due to Incompatible Policies","href":"https://cwe.mitre.org/data/definitions/213.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.field_exposure"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","information-disclosure"]
+---
+Un document lisible renvoie des champs dont les noms semblent sensibles (email, phone, token, isAdmin, stripe*), ce qui suggère l'absence de contrôle d'accès par champ là où seul un sous-ensemble devrait être visible.
+
+## Exemple
+
+Un document lisible par tout utilisateur connecté contient aussi des champs que seuls son propriétaire ou un administrateur devraient voir :
+
+```json
+{
+  "displayName": "Alice",
+  "email": "alice@example.com",
+  "phone": "+33612345678",
+  "isAdmin": false,
+  "stripeCustomerId": "cus_Nf3..."
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Firestore :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les règles Firestore s’appliquent aux documents entiers, pas aux champs. Toute personne autorisée à lire le document lit tous les champs, y compris les données personnelles et les identifiants internes qui facilitent d’autres attaques.
+
+## Comment corriger ?
+
+Séparez les champs privés dans un document, ou une sous-collection, avec des règles plus strictes. Les données de profil public et les données privées ne doivent pas partager un document.
+
+```txt
+match /users/{userId} {                 // public profile
+  allow read: if request.auth != null;
+}
+match /users/{userId}/private/{doc} {    // email, phone, billing
+  allow read, write: if request.auth.uid == userId;
+}
+```

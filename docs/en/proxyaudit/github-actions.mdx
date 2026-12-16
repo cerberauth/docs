@@ -1,0 +1,99 @@
+---
+title: GitHub Actions
+description: Run ProxyAudit in GitHub Actions to catch reverse proxy and API gateway misconfigurations before they reach production.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs';
+
+Run `proxyaudit` in your GitHub Actions workflows to catch reverse proxy and API gateway misconfigurations before they reach production.
+
+There is no `cerberauth/proxyaudit-action` action yet: install the CLI in a workflow step, with `go install` or the Docker image.
+
+## Using the CLI directly
+
+```yaml
+- name: Install proxyaudit
+  run: go install github.com/cerberauth/proxyaudit@latest
+
+- name: Scan proxy configuration
+  run: proxyaudit scan https://staging.example.com
+```
+
+Or use the Docker image to avoid needing Go:
+
+```yaml
+- name: Scan proxy configuration
+  run: docker run --rm ghcr.io/cerberauth/proxyaudit scan https://staging.example.com
+```
+
+`proxyaudit scan` exits `1` when findings are present and `2` on a runtime or connection error, so a non-zero exit fails the step with no extra scripting.
+
+### Example: scan on pull request
+
+```yaml
+name: Proxy security scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proxyaudit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan for proxy misconfigurations
+        run: docker run --rm ghcr.io/cerberauth/proxyaudit scan ${{ vars.STAGING_URL }}
+```
+
+### Example: upload SARIF to code scanning
+
+```yaml
+- name: Install proxyaudit
+  run: go install github.com/cerberauth/proxyaudit@latest
+
+- name: Scan proxy configuration
+  continue-on-error: true
+  run: proxyaudit scan ${{ vars.STAGING_URL }} --output proxyaudit.sarif --output-format sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: proxyaudit.sarif
+```
+
+<Aside type="caution">
+  Only run `proxyaudit scan` against systems you own or have explicit written permission to test. Store target URLs in [encrypted secrets](https://docs.github.com/en/actions/security-guides/encrypted-secrets) or [variables](https://docs.github.com/en/actions/learn-github-actions/variables) rather than plain workflow files when they're not meant to be public.
+</Aside>
+
+## Common use cases
+
+### Upload the report as a build artifact
+
+Use `--output`/`--output-format` to also write a machine-readable report (JSON by default) alongside the terminal output, and upload it as a build artifact:
+
+```yaml
+- name: Scan proxy configuration
+  run: proxyaudit scan ${{ vars.STAGING_URL }} --output report.json
+
+- name: Upload report
+  if: always()
+  uses: actions/upload-artifact@v4
+  with:
+    name: proxyaudit-report
+    path: report.json
+```
+
+### Send the report to an endpoint
+
+`--report-url` posts the report directly to an HTTP endpoint (e.g. a dashboard or ticketing webhook) instead of, or in addition to, a file:
+
+```yaml
+- name: Scan and report
+  run: |
+    proxyaudit scan ${{ vars.STAGING_URL }} \
+      --report-url ${{ secrets.REPORT_ENDPOINT }} \
+      --report-header "Authorization=Bearer ${{ secrets.REPORT_TOKEN }}"
+```

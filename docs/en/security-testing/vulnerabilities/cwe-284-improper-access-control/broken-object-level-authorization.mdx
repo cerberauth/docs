@@ -1,0 +1,39 @@
+---
+title: "Broken Object Level Authorization (BOLA)"
+description: "An API exposes object identifiers and fails to check that the caller is allowed to access the object behind each one."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"},{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {}
+  tags: ["access-control"]
+---
+Broken Object Level Authorization, also known as IDOR, happens when an endpoint takes an object identifier from the request (a path segment, query parameter, header or body field) and returns or modifies the object without verifying that the authenticated user owns it or is allowed to act on it.
+
+## Example
+
+Alice reads the order of Bob by changing the identifier:
+
+```bash
+curl https://api.example.com/orders/1001 -H "Authorization: Bearer <alice-token>"   # her order
+curl https://api.example.com/orders/1002 -H "Authorization: Bearer <alice-token>"   # Bob's order, 200
+```
+
+## What is the impact?
+
+An attacker who is authenticated, or sometimes not even that, enumerates or guesses identifiers and reads, modifies or deletes other users’ data. It is the most common serious API flaw and often leads to a full data breach.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI lists Broken Object Level Authorization in its [API vulnerabilities](/docs/vulnapi/vulnerabilities/) but has no automated scan for it yet. Test for it manually.
+
+### Manually
+
+Authenticate as two different users, take an identifier that belongs to the first one and request it with the second one’s credentials. Repeat for every operation that takes an identifier, including write operations. Any success is a finding.
+
+## How to remediate?
+
+Enforce an authorization check on every request that accesses an object, in the code that loads the object, not in the client. Compare the object’s owner with the authenticated principal, prefer unpredictable identifiers (UUIDs) as defense in depth, and never rely on the identifier being secret.

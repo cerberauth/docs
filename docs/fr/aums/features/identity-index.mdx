@@ -1,0 +1,90 @@
+---
+title: Index des identités
+description: Une copie des utilisateurs, organisations et sessions de votre annuaire, tenue à jour, pour que filtres et statistiques fonctionnent de la même façon avec chaque fournisseur CIAM. Offre Business.
+sidebar:
+  order: 9
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="note">
+  L'index des identités fait partie de l'offre **Business** et nécessite une
+  base de données (`DATABASE_URL`).
+</Aside>
+
+La plupart des fournisseurs ne savent pas filtrer leurs utilisateurs sur tout ce qu'un administrateur demande. Ory, par exemple, ne permet pas de lister les identités qui ont activé la MFA : sa liste d'utilisateurs n'indique même pas quels identifiants une identité possède. L'index des identités recopie l'annuaire dans la base de données d'AUMS, petit à petit, et répond lui-même à ces questions.
+
+## Ce qu'il lit
+
+Toutes les 15 minutes, dans un budget de temps, AUMS :
+
+1. **Lit les utilisateurs.** L'annuaire entier de temps en temps (toutes les heures, ou tous les jours pour les fournisseurs qui savent lister les modifications), et entre-temps seulement les utilisateurs modifiés quand le fournisseur le permet. Un utilisateur inchangé ne coûte aucune écriture : AUMS garde une empreinte de chaque utilisateur et la compare. Une longue lecture qui ne tient pas dans une exécution reprend à la suivante.
+2. **Lit ce que la liste des utilisateurs omet**, comme les identifiants et les seconds facteurs, un appel par utilisateur : d'abord pour les nouveaux utilisateurs et ceux qui ont changé, puis pour les autres une fois par semaine.
+3. **Lit les sessions** des utilisateurs qui se sont connectés depuis la dernière lecture, et celles des autres une fois par jour.
+4. **Lit les organisations** toutes les heures, et les membres des nouvelles organisations ou de celles qui ont changé (toutes une fois par jour).
+
+Les utilisateurs qu'une lecture complète ne trouve plus sont marqués supprimés, après vérification. Chaque différence trouvée est conservée dans un journal des modifications (180 jours), champ par champ : la base des signaux d'activité, de risque et de fraude (un email changé puis la MFA retirée, un compte dormant qui se reconnecte, une nouvelle session depuis une adresse inconnue).
+
+Les modifications faites depuis AUMS sont écrites dans l'index immédiatement.
+
+## Ce qu'il apporte
+
+- Des **filtres** dans la liste des utilisateurs que le fournisseur ne sait pas appliquer lui-même, sur tout l'annuaire au lieu des 2 000 premiers utilisateurs : MFA activée ou non, second facteur enregistré, méthode de connexion, et deux auxquels seul l'index répond : **session active** et **membre d'une organisation** (`organizationId` dans l'API et l'URL).
+- De nouvelles vues : **Sans MFA** et **Connectés en ce moment**.
+- Les chiffres utilisateurs du **tableau de bord** sont calculés sur tous les utilisateurs au lieu d'un échantillon, et une carte **Sessions actives** : combien de sessions sont ouvertes chez combien d'utilisateurs, les plus récentes, et la date de leur dernière lecture. Les sessions sont lues au plus une fois par jour et par utilisateur (et de nouveau après une action sur l'utilisateur) : la carte est une image récente, pas en direct. Elle s'affiche pour les fournisseurs listés sous _Sessions actives_ plus bas, et seulement pour les personnes qui voient tout l'annuaire.
+- **Paramètres → Index des identités** (administrateurs de l'instance) : sa dernière exécution, ce qu'il a lu, l'adoption de la MFA, les méthodes de connexion et ce qui a changé ces 7 derniers jours. **Synchroniser** le lance immédiatement.
+
+Les listes filtrées viennent de l'index pour les administrateurs de l'instance et pour les organisations qui voient tout l'annuaire. Une organisation limitée à une partie de l'annuaire (une connexion, un tenant) garde les filtres du fournisseur.
+
+## Gérer la tâche
+
+**Paramètres → Index des identités** (administrateurs de l'instance) présente la tâche :
+
+- **État** : en cours, inactive, en pause, ou _Dernière exécution en échec_ avec la raison, le dernier succès et le dernier échec, et l'heure de la prochaine exécution planifiée.
+- **Exécution en cours** : son étape (utilisateurs, méthodes de connexion et MFA, sessions, organisations), l'avancement de la lecture complète de l'annuaire et ce que l'exécution a fait jusque-là. La page la suit en direct.
+- **Couverture** : combien d'utilisateurs sont indexés sur l'annuaire, combien ont leur MFA, leurs méthodes de connexion et leurs sessions lues, avec le nombre d'exécutions restantes aux budgets actuels.
+- **Exécutions** : toutes les exécutions des 90 derniers jours : quand, comment elles ont été lancées (planifiée, ou manuelle et par qui), leur durée, ce qu'elles ont lu et leur issue. _Réussie_ ; _Terminée avec des erreurs_ (certains utilisateurs n'ont pas pu être lus, par exemple sur une limite de débit : l'exécution suivante les relit) ; _Échec_ (l'exécution s'est arrêtée sur une erreur, par exemple des identifiants refusés par le fournisseur) ; _Annulée_ ; _Interrompue_ (le serveur s'est arrêté pendant l'exécution). Ouvrez une exécution pour voir ses erreurs.
+
+Ses actions, chacune consignée dans le journal d'audit des paramètres :
+
+- **Lancer** démarre une exécution immédiatement, et **Annuler** arrête celle en cours en quelques secondes. Ce qu'elle a lu est conservé, la suivante reprend à partir de là.
+- **Pause** saute les exécutions planifiées jusqu'à **Reprendre**.
+- **Relancer la lecture complète** relit tous les utilisateurs depuis le début, en abandonnant une lecture complète en cours.
+- **Relire la MFA et les sessions** relit les méthodes de connexion, seconds facteurs et sessions de chaque utilisateur, dans le budget de chaque exécution.
+- **Réinitialiser l'index** supprime tout ce que l'index contient pour le fournisseur (pas l'historique des exécutions). Les listes reviennent au fournisseur jusqu'à la fin de la lecture complète suivante.
+
+Sur un serveur Node, une exécution manuelle continue après la fermeture de la page. Sur un déploiement serverless, elle peut s'arrêter avec la requête ; les exécutions planifiées reprennent alors là où elle s'est arrêtée.
+
+## Prise en charge par fournisseur
+
+| Fournisseur | Utilisateurs modifiés seulement | Méthodes de connexion | MFA | Sessions actives |     Organisations et membres      |
+| ----------- | :-----------------------------: | :-------------------: | :-: | :--------------: | :-------------------------------: |
+| Auth0       |               ✅                |          ✅           | ✅  |        ✅        |                ✅                 |
+| Keycloak    |                —                |          ✅           | ✅  |        ✅        |                ✅                 |
+| Ory         |                —                |          ✅           | ✅  |        ✅        |         ✅ (Ory Network)          |
+| Cognito     |                —                |           —           |  —  |        —         |                 —                 |
+| Firebase    |                —                |          ✅           | ✅  |        —         |                ✅                 |
+| Entra ID    |                —                |           —           |  —  |        —         |                ✅                 |
+| SCIM        |                —                |           —           |  —  |        —         |                ✅                 |
+| SuperTokens |                —                |          ✅           |  —  |        —         |                ✅                 |
+| Better Auth |                —                |           —           |  —  |        ✅        | ✅ (les siennes, voir ci-dessous) |
+
+- **Utilisateurs modifiés seulement** : la recherche d'utilisateurs d'Auth0 accepte une date de mise à jour. Les autres fournisseurs n'ont pas de telle requête : leur annuaire est relu en entier toutes les heures (une lecture qui n'écrit rien quand rien n'a changé).
+- **Méthodes de connexion et MFA** : AUMS lit les méthodes d'authentification enregistrées de chaque utilisateur Auth0 (la liste ne donne que les connexions), les identifiants et connexions fédérées de Keycloak, les identifiants d'Ory (sa liste d'identités n'en contient aucun). Firebase et SuperTokens les donnent dans la liste des utilisateurs. Cognito, Entra ID, SCIM et Better Auth ne les donnent pas d'une façon qu'AUMS lit pour l'instant.
+- **Sessions actives** : les fournisseurs qui permettent à AUMS de lister les sessions d'un utilisateur.
+- Les **organisations Better Auth** sont celles dont son compte de service est membre, et nécessitent `BETTERAUTH_ORGANIZATIONS=true` (voir la [configuration de Better Auth](/fr/docs/iam-administration/providers/betterauth/)).
+- Les **organisations Ory** nécessitent une clé d'API Ory Network (`ORY_API_KEY`) ; Kratos auto-hébergé n'en a pas.
+
+## Paramètres
+
+| Variable                               | Défaut | Rôle                                                                   |
+| -------------------------------------- | ------ | ---------------------------------------------------------------------- |
+| `IDENTITY_INDEX`                       | activé | `off` désactive l'index.                                               |
+| `IDENTITY_INDEX_RUN_MINUTES`           | 4      | Durée de travail maximale d'une exécution.                             |
+| `IDENTITY_INDEX_FULL_INTERVAL_MINUTES` | 60     | Fréquence de relecture complète (sans liste des modifications).        |
+| `IDENTITY_INDEX_DETAIL_CALLS`          | 300    | Lectures de détails par utilisateur par exécution (identifiants, MFA). |
+| `IDENTITY_INDEX_SESSION_CALLS`         | 200    | Lectures de sessions par exécution.                                    |
+| `IDENTITY_INDEX_MEMBER_CALLS`          | 100    | Listes de membres d'organisation lues par exécution.                   |
+| `IDENTITY_INDEX_CHANGES_DAYS`          | 180    | Durée de conservation du journal des modifications.                    |
+
+Les budgets par exécution maintiennent l'index dans les limites de débit du fournisseur : avec les valeurs par défaut, 10 000 identités Ory demandent environ 34 exécutions (8 heures) pour la première lecture de leurs identifiants, après quoi seules les identités modifiées sont relues. Augmentez `IDENTITY_INDEX_DETAIL_CALLS` si votre fournisseur le permet. Les filtres sur la MFA et les méthodes de connexion répondent dès la première lecture complète des utilisateurs ; d'ici là, ils affichent un message.

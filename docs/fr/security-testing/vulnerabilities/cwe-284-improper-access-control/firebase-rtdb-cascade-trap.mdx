@@ -1,0 +1,59 @@
+---
+title: "Firebase Realtime Database : Piège de cascade"
+description: "Un nœud enfant profond est lisible exactement comme son parent, signe qu'aucune règle enfant ne restreint un parent permissif : le piège de la cascade des règles RTDB."
+vulnerability:
+  finding: "rtdb-cascade-trap"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.cascade_trap"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","access-control"]
+---
+Un nœud enfant profond est lisible exactement comme son parent, signe qu'aucune règle enfant ne restreint un parent permissif : le piège de la cascade des règles RTDB.
+
+## Exemple
+
+Une règle parent permissive ne peut pas être restreinte par un enfant. La règle enfant ci-dessous n’est jamais consultée :
+
+```json
+{
+  "rules": {
+    "profiles": {
+      ".read": true,                                    // grants every child
+      "$uid": { "private": { ".read": "auth.uid === $uid" } }   // no effect
+    }
+  }
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Realtime Database :
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les développeurs croient qu’un nœud imbriqué est protégé alors qu’il ne l’est pas, et les données privées restent lisibles par quiconque a accès au parent.
+
+## Comment corriger ?
+
+Descendez l’autorisation : donnez à chaque nœud la règle la plus étroite possible, et ne placez jamais `.read` ni `.write` sur un parent dont les enfants ont des publics différents.
+
+```json
+"profiles": {
+  "$uid": {
+    "public": { ".read": "auth != null" },
+    "private": { ".read": "auth.uid === $uid" }
+  }
+}
+```

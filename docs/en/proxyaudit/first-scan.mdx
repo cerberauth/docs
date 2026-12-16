@@ -1,0 +1,107 @@
+---
+title: Your First Scan
+description: Run your first reverse proxy security scan in under a minute using proxyaudit scan.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+The fastest way to try ProxyAudit is with `proxyaudit scan`. Point it at the URL served by your reverse proxy or API gateway and it immediately starts testing its configuration.
+
+<Aside type="caution">
+  Only scan systems you own or have explicit written permission to test.
+</Aside>
+
+## Basic scan
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+That's it. ProxyAudit sends a few requests per check, reads the TLS handshake and the responses, and prints a report. Every check is read-only: no brute-forcing and no state change.
+
+## Hinting the proxy engine
+
+ProxyAudit detects the engine in front of the target. When it can't, or to test the rules of a specific one, pass `--engine`:
+
+```bash
+proxyaudit scan https://proxy.example.com --engine nginx
+```
+
+## Running the aggressive checks
+
+The cache poisoning and cache deception checks confirm a finding by planting content in the shared cache, so they only run with `--aggressive`:
+
+```bash
+proxyaudit scan https://staging.example.com --aggressive
+```
+
+## Reading the report
+
+After the scan completes, ProxyAudit prints a report like this:
+
+```
+Reverse Proxy Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://proxy.example.com/
+  Tool:       proxyaudit 0.4.0
+  Scan date:  2026-12-15T07:59:03Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         0
+  MEDIUM       0
+  LOW          1
+  INFO         0
+──────────────────────────────
+  Total        1
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  31 run, 14 skipped, 0 errored
+
+LOW FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Server header discloses software name and version
+    CWE:        CWE-200 – Exposure of Sensitive Information
+    CVSS 4.0:   3.1  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N
+    OWASP:      API7:2023
+    Status:     active
+    Tags:       headers, disclosure
+    Evidence:   evidence=Server: nginx/1.25.3
+
+    Description
+      The Server response header identifies the fronting software and its
+      version, helping an attacker target known vulnerabilities.
+```
+
+| Field | What it means |
+|--------|---------------|
+| **Title** | The misconfiguration found, grouped by risk level: Critical / High / Medium / Low / Info |
+| **CWE** | The CWE weakness of the misconfiguration |
+| **CVSS 4.0** | Numeric score from 0.0 to 10.0, and its vector |
+| **OWASP** | The OWASP API Security Top 10 category |
+| **Evidence** | What ProxyAudit observed in the response |
+| **Description** | A short description of the finding |
+
+<Aside type="tip">
+The summary at the top counts the findings by risk level. Start there to quickly assess whether the proxy has critical issues.
+</Aside>
+
+## No findings?
+
+A scan with no finding means ProxyAudit found none of the misconfigurations it tests for. This is a good sign, but not a guarantee — ProxyAudit tests for a specific set of [known vulnerabilities](/docs/proxyaudit/vulnerabilities/), and the coverage line shows how many checks were skipped: some only apply to HTTPS targets, to a given engine, or with `--aggressive`.
+
+`proxyaudit scan` exits `0` without findings, `1` with findings and `2` on a runtime error. See the [CLI reference](/docs/proxyaudit/reference/cli/scan/#exit-codes).
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/docs/proxyaudit/github-actions/" description="Automate scans on every pull request." />
+  <LinkCard title="Output Formats" href="/docs/proxyaudit/reference/output-formats/" description="Export results as JSON, SARIF and more." />
+  <LinkCard title="CLI Reference" href="/docs/proxyaudit/reference/cli/" description="All scan flags and their defaults." />
+  <LinkCard title="Vulnerabilities" href="/docs/proxyaudit/vulnerabilities/" description="Every vulnerability ProxyAudit checks for." />
+</CardGrid>

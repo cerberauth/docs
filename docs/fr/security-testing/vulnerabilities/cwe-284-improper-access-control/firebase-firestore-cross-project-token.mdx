@@ -1,0 +1,51 @@
+---
+title: "Firebase Firestore : Règle auth != null trop large"
+description: "Firestore accepte un jeton qui ne prouve aucune propriété (jeton d'un autre projet, ou tout utilisateur authentifié ou anonyme), signe de règles trop larges qui ne vérifient que auth != null au lieu de la propriété."
+vulnerability:
+  finding: "firestore-cross-project-token"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.firestore.cross_project_token"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","access-control"]
+---
+Firestore accepte un jeton qui ne prouve aucune propriété (jeton d'un autre projet, ou tout utilisateur authentifié ou anonyme), signe de règles trop larges qui ne vérifient que auth != null au lieu de la propriété.
+
+## Exemple
+
+Une règle qui vérifie seulement `auth != null` accepte tout jeton d’identité Firebase valide, y compris celui d’un autre projet ou d’une session anonyme :
+
+```txt
+match /documents/{id} {
+  allow read, write: if request.auth != null;
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Firestore :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --foreign-token <token>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+La condition prouve que quelqu’un est connecté, pas qui il est ni qu’il appartient à votre application. N’importe quel attaquant peut créer un compte et accéder à toutes les données couvertes par la règle.
+
+## Comment corriger ?
+
+Liez l’accès à l’identité et au rôle de l’appelant : contrôles de propriété, claims personnalisés ou documents d’appartenance.
+
+```txt
+allow read: if request.auth != null
+            && request.auth.token.sign_in_provider != 'anonymous'
+            && resource.data.ownerId == request.auth.uid;
+```

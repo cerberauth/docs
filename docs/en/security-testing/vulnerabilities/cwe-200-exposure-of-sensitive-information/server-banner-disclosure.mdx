@@ -1,0 +1,50 @@
+---
+title: "Server Banner Discloses Software or Version"
+description: "The Server or X-Powered-By response headers reveal the software, and sometimes the version, that serves the API."
+vulnerability:
+  finding: "server-banner-disclosure"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.server_signature"],"proxyaudit":["proxy.headers.server_banner"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N"}
+  tags: ["security-headers","information-disclosure"]
+---
+Headers such as `Server` and `X-Powered-By` announce the web server, framework and sometimes the exact version running behind the API.
+
+## Example
+
+Response headers announce the software and its version:
+
+```http
+HTTP/1.1 200 OK
+Server: Apache/2.4.49 (Ubuntu)
+X-Powered-By: PHP/7.4.3
+```
+
+## What is the impact?
+
+The banner lets an attacker select exploits for known vulnerabilities of that version. VulnAPI reports it as Info (Server Signature Leak) and ProxyAudit scores it 6.9.
+
+## How to detect it?
+
+### With VulnAPI
+
+The `misconfiguration.http_headers` scan reports `Server Signature Leak`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### With ProxyAudit
+
+Checks the `Server` and `X-Powered-By` response headers for software, and worse, version disclosure.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Strip or generalize the `Server` header at the proxy, and remove `X-Powered-By` entirely.

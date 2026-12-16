@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Storage : Contrôle de propriété manquant"
+description: "Un utilisateur authentifié peut écraser l'objet d'un autre utilisateur (envoi vers users/{autreUid}/...), signe que les règles Storage n'imposent pas la propriété sur le chemin de l'objet."
+vulnerability:
+  finding: "storage-missing-ownership"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.storage.missing_ownership"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","access-control"]
+---
+Un utilisateur authentifié peut écraser l'objet d'un autre utilisateur (envoi vers users/\{autreUid\}/...), signe que les règles Storage n'imposent pas la propriété sur le chemin de l'objet.
+
+## Exemple
+
+La règle vérifie la connexion, pas à qui appartient le dossier : Alice téléverse dans le dossier de Bob :
+
+```txt
+match /users/{userId}/{file=**} {
+  allow write: if request.auth != null;      // missing: request.auth.uid == userId
+}
+
+await uploadBytes(ref(storage, 'users/bob/avatar.png'), evilImage)
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+N’importe quel compte peut remplacer les fichiers d’autres utilisateurs, par exemple un avatar ou un document, ou déposer des fichiers dans leur espace.
+
+## Comment corriger ?
+
+Comparez la variable du chemin à `request.auth.uid` pour chaque chemin propre à un utilisateur.
+
+```txt
+allow read, write: if request.auth != null && request.auth.uid == userId;
+```

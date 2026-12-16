@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database : Point de terminaison REST sans authentification"
+description: "L'interface REST firebaseio.com/.json répond sans jeton, à l'image de l'accès par SDK. Les équipes oublient souvent que REST reflète le SDK, d'où un signalement distinct du point de terminaison .json ouvert."
+vulnerability:
+  finding: "rtdb-unauth-rest-endpoint"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.unauth_rest_endpoint"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","public-access"]
+---
+L'interface REST firebaseio.com/.json répond sans jeton, à l'image de l'accès par SDK. Les équipes oublient souvent que REST reflète le SDK, d'où un signalement distinct du point de terminaison .json ouvert.
+
+## Exemple
+
+Chaque Realtime Database expose un point de terminaison REST qui reproduit le SDK et ne demande aucun jeton quand les règles l’autorisent :
+
+```bash
+curl "https://<project-id>-default-rtdb.firebaseio.com/.json?print=pretty"
+curl "https://<project-id>-default-rtdb.firebaseio.com/users/alice.json"
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Realtime Database :
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un script peut lire ou écrire la base sans l’application, donc un contrôle d’accès situé dans le client n’existe pas pour un attaquant. Les limites de débit et App Check ne s’appliquent pas aux règles ouvertes.
+
+## Comment corriger ?
+
+Écrivez les règles en pensant à l’API REST autant qu’au SDK, car ce sont les mêmes règles. Exigez au minimum `auth != null`, puis limitez aux propriétaires.
+
+```json
+{ "rules": { ".read": "auth != null", ".write": "auth != null" } }
+```

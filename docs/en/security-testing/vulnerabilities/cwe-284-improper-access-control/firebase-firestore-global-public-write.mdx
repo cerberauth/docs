@@ -1,0 +1,58 @@
+---
+title: "Firebase Firestore: Global Public Write"
+description: "Tests whether Cloud Firestore accepts document writes without authentication, letting anyone create or modify stored data."
+vulnerability:
+  finding: "firestore-global-public-write"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.global_public_write"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","public-access"]
+---
+Tests whether Cloud Firestore accepts document writes without authentication, letting anyone create or modify stored data.
+
+## Example
+
+A rule that allows writes for everyone lets an unauthenticated caller create or overwrite documents:
+
+```txt
+match /{document=**} {
+  allow write: if true;
+}
+
+$ curl -X PATCH "https://firestore.googleapis.com/v1/projects/<project-id>/databases/(default)/documents/posts/pwned" \
+    -H "Content-Type: application/json" \
+    -d '{"fields":{"title":{"stringValue":"defaced"}}}'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Attackers can deface content, plant malicious data that the app trusts, delete records or fill the database to inflate the bill. When other users’ clients render the written data, this becomes a stored injection vector.
+
+## How to remediate?
+
+Require authentication, restrict writes to the document owner and validate the shape of the data.
+
+```txt
+match /posts/{postId} {
+  allow create: if request.auth != null
+                && request.resource.data.authorId == request.auth.uid;
+  allow update, delete: if request.auth != null
+                && resource.data.authorId == request.auth.uid;
+}
+```

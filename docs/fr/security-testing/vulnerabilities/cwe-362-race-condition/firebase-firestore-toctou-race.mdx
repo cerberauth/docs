@@ -1,0 +1,51 @@
+---
+title: "Firebase Firestore : Condition de course TOCTOU basée sur get()"
+description: "Des règles qui conditionnent l'accès à un get() sur un autre document peuvent être contournées par une course, mais l'exploiter réellement est destructif et peu fiable en boîte noire. Point à vérifier manuellement uniquement."
+vulnerability:
+  finding: "firestore-toctou-race"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition","href":"https://cwe.mitre.org/data/definitions/367.html"}]
+  capec: [{"text":"CAPEC-29: Leveraging Time-of-Check and Time-of-Use (TOCTOU) Race Conditions","href":"https://capec.mitre.org/data/definitions/29.html"}]
+  checks: {"baasguard":["firebase.firestore.toctou_race"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","race-condition"]
+---
+Des règles qui conditionnent l'accès à un get() sur un autre document peuvent être contournées par une course, mais l'exploiter réellement est destructif et peu fiable en boîte noire. Point à vérifier manuellement uniquement.
+
+## Exemple
+
+Une règle qui dépend d’un `get()` sur un autre document est évaluée au moment de l’écriture, mais ce document peut changer lors d’une écriture concurrente :
+
+```txt
+match /projects/{projectId}/files/{fileId} {
+  allow write: if get(/databases/$(database)/documents/projects/$(projectId))
+                    .data.members[request.auth.uid] == true;
+}
+// The member is removed in one request while their write is in flight in another
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Firestore :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+C’est un point de revue manuelle : une condition de course ne peut pas être exploitée sans danger sur un backend en production. Relisez chaque règle qui s’appuie sur `get()` ou `exists()` sur un document que d’autres écritures peuvent modifier.
+
+## Quel est l'impact ?
+
+Un utilisateur dont l’accès vient d’être révoqué peut encore terminer une écriture déjà autorisée, ou deux requêtes peuvent contourner ensemble une limite que la règle devait faire respecter. L’impact est faible et dépend de la règle.
+
+## Comment corriger ?
+
+Gardez les données d’autorisation près des données qu’elles protègent, dans des claims personnalisés par exemple, et utilisez des transactions ou des écritures groupées quand plusieurs documents doivent changer ensemble.

@@ -1,0 +1,44 @@
+---
+title: "Mass Assignment"
+description: "An API binds client-supplied fields directly to internal objects, letting a caller set properties they should not control."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes","href":"https://cwe.mitre.org/data/definitions/915.html"}]
+  checks: {}
+  tags: ["mass-assignment"]
+---
+Mass assignment happens when a framework automatically binds the fields of a request body to an internal model, and the endpoint does not restrict which fields a client may set. A caller adds fields such as `role`, `isAdmin`, `balance` or `ownerId` to an ordinary request and the server stores them.
+
+## Example
+
+The client adds a field the form never sends, and the server stores it:
+
+```bash
+curl -X PATCH https://api.example.com/users/me -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"displayName":"Alice","role":"admin","emailVerified":true}'
+```
+
+## What is the impact?
+
+Privilege escalation, tampering with prices or balances, and taking over objects that belong to other users.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI lists Mass Assignment in its [API vulnerabilities](/docs/vulnapi/vulnerabilities/) but has no automated scan for it yet. Test for it manually.
+
+### Manually
+
+Read the response of a `GET` on an object to learn its property names, then send those properties, in particular privileged ones, in a `POST`, `PUT` or `PATCH` request that does not document them. If the value is stored, the endpoint is vulnerable.
+
+## How to remediate?
+
+Bind requests to dedicated input types that only declare the fields a client may set (an allowlist), never to the persistence model. Reject unknown fields, and enforce authorization on each property that changes.
+
+## References
+
+- [OWASP Mass Assignment Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html)

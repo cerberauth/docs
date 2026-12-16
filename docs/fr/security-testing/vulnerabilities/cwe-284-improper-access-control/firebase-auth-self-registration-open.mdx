@@ -1,0 +1,54 @@
+---
+title: "Firebase Authentication : Inscription libre"
+description: "accounts:signUp avec e-mail et mot de passe réussit : n'importe qui peut s'inscrire. C'est une vulnérabilité sur une application réservée aux invités ou aux administrateurs (--closed-signup) ; sinon c'est signalé pour confirmation."
+vulnerability:
+  finding: "auth-self-registration-open"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-16: Dictionary-based Password Attack","href":"https://capec.mitre.org/data/definitions/16.html"}]
+  checks: {"baasguard":["firebase.auth.self_registration_open"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+accounts:signUp avec e-mail et mot de passe réussit : n'importe qui peut s'inscrire. C'est une vulnérabilité sur une application réservée aux invités ou aux administrateurs (--closed-signup) ; sinon c'est signalé pour confirmation.
+
+## Exemple
+
+N’importe qui peut créer un compte avec un e-mail et un mot de passe alors que l’application est réservée aux invités :
+
+```bash
+curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=<api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"attacker@example.com","password":"Str0ng!pass","returnSecureToken":true}'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --closed-signup --allow-account-creation
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un attaquant obtient une identité légitime dans un système privé, et toutes les règles qui font confiance à « connecté » s’appliquent à lui.
+
+## Comment corriger ?
+
+Si l’inscription doit être fermée, désactivez la création de comptes dans les paramètres Authentication (ou utilisez des fonctions bloquantes pour refuser les e-mails inconnus) et créez les comptes avec l’Admin SDK. Les règles ne doivent pas faire confiance à tout utilisateur authentifié.
+
+```js
+// beforeUserCreated blocking function
+exports.restrictSignUp = beforeUserCreated((event) => {
+  if (!allowedEmails.has(event.data.email)) {
+    throw new HttpsError('permission-denied', 'Sign-up is by invitation only')
+  }
+})
+```

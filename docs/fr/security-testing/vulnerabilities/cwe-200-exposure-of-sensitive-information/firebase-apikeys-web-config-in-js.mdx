@@ -1,0 +1,52 @@
+---
+title: "Firebase Project Configuration : Configuration web intégrée au JavaScript client"
+description: "La configuration web Firebase intégrée au JavaScript client est attendue et sert à la reconnaissance. Ce contrôle ne signale que les cas où la configuration servie divulgue en plus des éléments inattendus, comme des champs de compte de service."
+vulnerability:
+  finding: "apikeys-web-config-in-js"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.apikeys.web_config_in_js"]}
+  tags: ["firebase","api-keys","information-disclosure"]
+---
+La configuration web Firebase intégrée au JavaScript client est attendue et sert à la reconnaissance. Ce contrôle ne signale que les cas où la configuration servie divulgue en plus des éléments inattendus, comme des champs de compte de service.
+
+## Exemple
+
+La configuration web dans le JavaScript client est normale. Elle devient un problème quand elle contient plus que les champs publics :
+
+```js
+const firebaseConfig = {
+  apiKey: "AIza...",            // public
+  authDomain: "app.firebaseapp.com",
+  projectId: "app",
+  storageBucket: "app.appspot.com",
+  // should never appear here:
+  private_key: "-----BEGIN PRIVATE KEY-----...",
+  client_email: "firebase-adminsdk-...@app.iam.gserviceaccount.com",
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Clés d'API et configuration du projet :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les champs standard donnent à un attaquant les points d’entrée du projet : la sécurité doit donc reposer sur les règles et App Check. Des champs de compte de service dans un bundle donnent un accès privilégié complet.
+
+## Comment corriger ?
+
+Ne gardez que la configuration web publique côté client, restreignez la clé d’API, imposez App Check et écrivez des règles strictes. Retirez tout secret du bundle et renouvelez-le.

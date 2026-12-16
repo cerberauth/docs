@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Storage : Règles du mode test encore actives"
+description: "Un listage ou un envoi non authentifié qui réussit est la signature concrète de règles Storage du mode test laissées en place (if request.time < ...). Résultat incertain quant au texte des règles ; dérivé du contrôle de lecture et d'écriture publiques sur Storage."
+vulnerability:
+  finding: "storage-test-mode-rules"
+  severity: "Critical"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.test_mode_rules"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","insecure-defaults"]
+---
+Un listage ou un envoi non authentifié qui réussit est la signature concrète de règles Storage du mode test laissées en place (if request.time &lt; ...). Résultat incertain quant au texte des règles ; dérivé du contrôle de lecture et d'écriture publiques sur Storage.
+
+## Exemple
+
+Les règles générées en mode test ouvrent le bucket jusqu’à une date. Quand cette date est repoussée ou oubliée, le bucket reste ouvert :
+
+```txt
+match /{allPaths=**} {
+  allow read, write: if request.time < timestamp.date(2030, 1, 1);
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Le même impact que des règles de lecture et d’écriture publiques : les fichiers peuvent être listés, téléchargés, téléversés et écrasés par n’importe qui.
+
+## Comment corriger ?
+
+Remplacez la règle basée sur la date par des règles explicites par chemin avant le lancement, et bloquez les règles ouvertes basées sur une date en revue de code.
+
+```txt
+match /{allPaths=**} {
+  allow read, write: if false;
+}
+```

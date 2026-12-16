@@ -1,0 +1,126 @@
+---
+title: "JWT X5U Header Injection"
+description: "The JWT X5U Header Injection vulnerability occurs when a server fetches the token's x5u header URL and trusts whatever certificate it returns, instead of validating it against a pinned CA."
+vulnerability:
+  finding: "jwt-x5u-injection"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-295: Improper Certificate Validation","href":"https://cwe.mitre.org/data/definitions/295.html"}]
+  capec: [{"text":"CAPEC-194: Fake the Source of Data","href":"https://capec.mitre.org/data/definitions/194.html"}]
+  checks: {"vulnapi":["jwt.x5u_injection"],"jwtop":["jwt.x5u_injection"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","injection","key-injection"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Example
+
+### VulnAPI
+
+1. The attacker hosts a self-signed certificate for a key pair they generated.
+2. They build a token with the desired claims and a header `"x5u": "https://attacker.example/cert.pem"`.
+3. They sign it with the matching private key.
+4. The server fetches the attacker's certificate, verifies the signature against it, and accepts the token.
+
+### JWTop
+
+Here is a valid JWT signed with RS256 by the server's real key:
+
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.<signature>
+```
+
+The attacker generates a fresh RSA key pair, hosts a self-signed certificate at a URL they control, sets `x5u` (and `kid` to match), and re-signs with the private half:
+
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT",
+  "kid": "x5u-injection",
+  "x5u": "https://attacker.example/cert.pem"
+}
+```
+
+A vulnerable server fetches `https://attacker.example/cert.pem`, extracts the public key out of it, verifies the signature against it (which succeeds — the attacker signed with the matching private key), and treats the token as authentic. Restricting `x5u` to `https` or requiring it to match the token's issuer host does not help if the attacker can host content on a permitted domain (e.g. via an open redirect, a shared CDN, or a subdomain takeover).
+
+## How to detect it?
+
+### With VulnAPI
+
+The "JWT X5U Header Injection" vulnerability occurs when a server reads the `x5u` (X.509 URL) header from an incoming token, fetches the certificate at that URL, and uses it to verify the signature without checking that it chains to a trusted CA. Because the attacker controls the header, they can point `x5u` at a server they own that serves an attacker-generated certificate. This is also a Server-Side Request Forgery primitive.
+
+If you want to test only the "JWT X5U Header Injection" vulnerability, you can use the following command:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.x5u_injection
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.x5u_injection --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.x5u_injection [url]
+```
+  </TabItem>
+</Tabs>
+
+This check requires a live target that can reach a callback server run by the scanner, so it only runs when the token uses an asymmetric algorithm and a reachable callback address has been configured.
+
+VulnAPI supports scanning against various types of other [vulnerabilities](/docs/vulnapi/vulnerabilities/) as well.
+
+### With JWTop
+
+The `x5u` JWT header field (RFC 7515 §4.1.5) tells the verifier where to fetch the X.509 certificate (or certificate chain) corresponding to the key used to sign the token. It exists so a verifier can dynamically resolve a signer's certificate by URL instead of storing it ahead of time. Servers that dereference `x5u` and use the fetched certificate's public key to verify the signature — without validating the certificate chain against a pinned, trusted root, and without restricting `x5u` to a known set of hosts — will fetch and trust a certificate from *any* URL an attacker supplies, including one the attacker controls.
+
+An attacker who controls this trust gap generates their own key pair and a throwaway self-signed certificate, hosts the certificate at a URL they control, points the token's `x5u` header at that URL, and signs the token with the matching private key. Since the server fetches and uses the attacker-supplied certificate to verify the attacker-supplied signature, the check always passes — for any claims the attacker chooses.
+
+This is the same class of trust failure as [JKU header injection](/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-jku-injection/) — the difference is what's fetched: a JWKS document versus an X.509 certificate. It's also closely related to [X5C header injection](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/jwt-x5c-injection/), which embeds the certificate directly in the token instead of fetching it from a URL.
+
+If you want to test if your server is vulnerable to the "JWT X5U Header Injection" vulnerability, use the `crack` command with `--x5u-server-addr` set to a bind address reachable by the target — jwtop spins up a throwaway local certificate server, points the forged token's `x5u` header at it, and probes the target:
+
+```bash
+jwtop crack [token] --url [url] --x5u-server-addr 0.0.0.0:8090
+```
+
+The bind address must be reachable by the server under test — use a public interface/port (or a tunnel such as `ngrok`) when testing a remote target rather than a loopback address. The check is skipped when `--x5u-server-addr` is omitted, and only runs against RSA/ECDSA (`RS*`/`ES*`/`PS*`) tokens — a server that trusts a fetched `x5u` certificate has no reason to do so for HMAC-signed tokens.
+
+To generate a standalone token with an `x5u` header pointed at a certificate URL you already control, use the `exploit x5uinjection` command:
+
+<Tabs>
+  <TabItem label="Generate a new key pair">
+```bash
+jwtop exploit x5uinjection [token] --url https://attacker.example/cert.pem
+```
+  </TabItem>
+  <TabItem label="Choose the algorithm">
+```bash
+jwtop exploit x5uinjection [token] --alg ES256 --url https://attacker.example/cert.pem
+```
+  </TabItem>
+  <TabItem label="Re-sign with an existing key">
+```bash
+jwtop exploit x5uinjection [token] --key /path/to/private.pem --url https://attacker.example/cert.pem
+```
+  </TabItem>
+</Tabs>
+
+`exploit x5uinjection` only sets the header and signs the token — it does not host the certificate itself, since `--url` may point at infrastructure you already control. The `crack` command's `--x5u-server-addr` flag is the one that also serves the certificate.
+
+## What is the impact?
+
+- **Full Authentication Bypass**: An attacker can forge tokens for any user, including administrative accounts.
+- **Server-Side Request Forgery**: The target can be coerced into making outbound requests to attacker-chosen URLs.
+- **Account Takeover**: Impersonating any user in the system.
+
+## How to remediate?
+
+- **Never resolve the verification key from the token itself.** Ignore the `x5u` (and `jwk`, `jku`, `x5c`) header fields when verifying, and use a certificate configured out of band. Look up the key server-side by `kid` against a pinned key set or certificate store.
+- **If `x5u` support is unavoidable**, restrict it to a strict allowlist of trusted, fully-qualified certificate URLs, never a pattern match on the domain suffix alone, and never follow redirects when fetching it. Validate the fetched certificate's chain up to a pinned, trusted root CA.
+- **Pin the expected algorithm and key(s) per issuer** so a token cannot dictate which key or algorithm family verifies it.
+- **Treat the `x5u` fetch as an outbound request to an untrusted destination**: block internal and private IP ranges to prevent it being used as an SSRF vector against internal services.

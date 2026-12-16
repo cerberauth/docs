@@ -1,0 +1,50 @@
+---
+title: "Firebase Authentication : SMS pumping via l'authentification par téléphone"
+description: "L'authentification par téléphone sans limite d'envoi permet le SMS pumping (fraude aux surtaxes). BaaSGuard ne déclenche jamais de vrai SMS ; il signale l'exposition de l'authentification par téléphone pour vérification manuelle."
+vulnerability:
+  finding: "auth-sms-pumping"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.auth.sms_pumping"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","rate-limiting"]
+---
+L'authentification par téléphone sans limite d'envoi permet le SMS pumping (fraude aux surtaxes). BaaSGuard ne déclenche jamais de vrai SMS ; il signale l'exposition de l'authentification par téléphone pour vérification manuelle.
+
+## Exemple
+
+La connexion par téléphone envoie un SMS par requête. Sans limite, un script demande des codes vers des numéros surtaxés qu’il contrôle :
+
+```bash
+for n in $PREMIUM_NUMBERS; do
+  curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:sendVerificationCode?key=<api-key>" \
+    -H "Content-Type: application/json" -d "{\"phoneNumber\":\"$n\"}"
+done
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+BaaSGuard n’envoie jamais de SMS. Il signale que l’authentification par téléphone est activée et demande une revue manuelle des limites SMS.
+
+## Quel est l'impact ?
+
+L’attaquant touche une part des frais pendant que votre projet paie chaque message. Les factures atteignent des milliers d’euros en quelques heures.
+
+## Comment corriger ?
+
+Imposez App Check sur Authentication, activez reCAPTCHA Enterprise pour la connexion par téléphone, limitez les SMS aux régions desservies, définissez un budget de facturation avec alertes et désactivez l’authentification par téléphone si vous ne l’utilisez pas.

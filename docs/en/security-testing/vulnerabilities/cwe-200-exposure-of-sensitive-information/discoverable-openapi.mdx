@@ -1,0 +1,42 @@
+---
+title: "Discoverable OpenAPI Definition"
+description: "The API publishes its OpenAPI (Swagger) definition at a well-known path that anyone can fetch."
+vulnerability:
+  finding: "discoverable-openapi"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.discoverable_openapi"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["openapi","information-disclosure"]
+---
+An OpenAPI definition served at a path such as `/openapi.json` or `/swagger.json` documents every operation, parameter and schema of the API. That is useful for consumers, but on an API that is not meant to be public it hands an attacker a complete map of the attack surface.
+
+## Example
+
+The definition is published at a path every scanner tries:
+
+```bash
+$ curl -s https://api.example.com/openapi.json | head
+{ "openapi": "3.0.3", "paths": { "/admin/users": { "delete": { ... } } } }
+# also tried: /swagger.json, /v3/api-docs, /api-docs, /swagger-ui/
+```
+
+## What is the impact?
+
+Reconnaissance becomes trivial: hidden or internal operations, parameter names and data models are listed in one file.
+
+## How to detect it?
+
+### With VulnAPI
+
+The `discover.well_known_paths` discovery scan checks for OpenAPI definitions and other common paths. It runs with `vulnapi discover` and can be included on scan commands.
+
+```bash
+vulnapi discover api [url]
+```
+
+## How to remediate?
+
+Publish the definition only when the API is meant to be documented publicly. Otherwise remove it from production or require authentication, and make sure undocumented operations are protected like any other.

@@ -1,0 +1,55 @@
+---
+title: "Firebase Authentication: Session Not Invalidated After Password Change"
+description: "After an account's password is changed via accounts:update, a refresh token minted before the change still exchanges for new ID tokens at the Secure Token service, so existing sessions are not invalidated."
+vulnerability:
+  finding: "auth-session-not-invalidated"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"baasguard":["firebase.auth.session_not_invalidated"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","session-management","input-validation"]
+---
+After an account's password is changed via accounts:update, a refresh token minted before the change still exchanges for new ID tokens at the Secure Token service, so existing sessions are not invalidated.
+
+## Example
+
+A refresh token captured before a password change still works after it:
+
+```bash
+# 1. change the password
+# 2. exchange the old refresh token
+curl -X POST "https://securetoken.googleapis.com/v1/token?key=<api-key>" \
+  -d "grant_type=refresh_token&refresh_token=<old-refresh-token>"
+# → a new ID token is returned
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+A stolen session survives the password change that the victim made to recover their account, so the attacker keeps access.
+
+## How to remediate?
+
+Revoke the user’s refresh tokens after a password change or a suspected compromise, and check revocation on sensitive operations.
+
+```js
+await getAuth().revokeRefreshTokens(uid)
+// on the server, for sensitive requests
+const decoded = await getAuth().verifyIdToken(idToken, /* checkRevoked */ true)
+```

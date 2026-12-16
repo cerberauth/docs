@@ -1,0 +1,50 @@
+---
+title: "Firebase Authentication: Anonymous Authentication Enabled"
+description: "accounts:signUp with no credentials returns an ID token, so anonymous authentication is enabled and ungated. This is low risk alone but escalates when the anonymous token unlocks protected data."
+vulnerability:
+  finding: "auth-anonymous-enabled"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.auth.anonymous_auth_enabled"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+accounts:signUp with no credentials returns an ID token, so anonymous authentication is enabled and ungated. This is low risk alone but escalates when the anonymous token unlocks protected data.
+
+## Example
+
+A call without credentials returns a valid ID token:
+
+```bash
+$ curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=<api-key>" \
+    -H "Content-Type: application/json" -d '{"returnSecureToken":true}'
+{ "idToken": "eyJhbGciOi...", "refreshToken": "...", "localId": "x9Q..." }
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The token satisfies every `request.auth != null` rule, so anonymous sessions reach all the data protected by that condition. Anyone can mint thousands of accounts for free to abuse quotas.
+
+## How to remediate?
+
+Disable anonymous sign-in if the app does not use it. If it does, treat anonymous users as untrusted in rules and block them from sensitive data.
+
+```txt
+allow read: if request.auth != null
+            && request.auth.token.firebase.sign_in_provider != 'anonymous';
+```

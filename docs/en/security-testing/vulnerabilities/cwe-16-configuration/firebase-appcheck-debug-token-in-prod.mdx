@@ -1,0 +1,48 @@
+---
+title: "Firebase App Check: Debug Token Left in Production"
+description: "An App Check debug token/provider left enabled in a production build bypasses App Check, but this is not observable black-box. Manual-review item."
+vulnerability:
+  finding: "appcheck-debug-token-in-prod"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-489: Active Debug Code","href":"https://cwe.mitre.org/data/definitions/489.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.appcheck.debug_token_in_prod"]}
+  tags: ["firebase","app-check"]
+---
+An App Check debug token/provider left enabled in a production build bypasses App Check, but this is not observable black-box. Manual-review item.
+
+## Example
+
+A debug provider left in a release build accepts a token that anyone can register or extract:
+
+```js
+// shipped in production
+initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(key) })
+self.FIREBASE_APPCHECK_DEBUG_TOKEN = 'A1B2C3D4-....'   // debug token committed in the app
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase App Check backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+This cannot be observed from the outside. Search the code and the built bundles for `FIREBASE_APPCHECK_DEBUG_TOKEN`, `AppCheckDebugProviderFactory` and `DebugAppCheckProviderFactory`, and review the debug tokens registered in the console.
+
+## What is the impact?
+
+The token passes App Check on every service where it is enforced, so the attestation protection is bypassed by anyone who obtains it.
+
+## How to remediate?
+
+Use the debug provider in development builds only, keep debug tokens out of source control, delete unused tokens from the console and rotate any token that was committed.

@@ -1,0 +1,51 @@
+---
+title: "Certificat TLS non approuvé"
+description: "Le certificat est auto-signé ou ne remonte pas jusqu'à une autorité de certification de confiance : les clients ne peuvent pas authentifier le serveur."
+vulnerability:
+  finding: "tls-certificate-untrusted"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-295: Improper Certificate Validation","href":"https://cwe.mitre.org/data/definitions/295.html"}]
+  checks: {"vulnapi":["tls.certificate_untrusted"],"proxyaudit":["proxy.tls.certificate"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+Le certificat est auto-signé ou ne remonte pas jusqu'à une autorité de certification de confiance : les clients ne peuvent pas authentifier le serveur.
+
+## Exemple
+
+Le certificat est auto-signé, ou sa chaîne n’atteint aucune autorité de confiance :
+
+```bash
+$ curl https://api.example.com/
+curl: (60) SSL certificate problem: self-signed certificate
+$ echo | openssl s_client -connect api.example.com:443 2>&1 | grep -E "verify error|Verify return"
+verify error:num=18:self-signed certificate
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans tls.certificate_untrusted
+```
+
+### Avec ProxyAudit
+
+Analysez le reverse proxy ou la passerelle d'API :
+
+```bash
+proxyaudit scan [url]
+```
+
+## Quel est l'impact ?
+
+Les clients refusent la connexion ou prennent l'habitude d'ignorer les erreurs de certificat, ce qui permet à un attaquant intercalé de présenter son propre certificat et de lire le trafic.
+
+## Comment corriger ?
+
+Utilisez un certificat délivré par une autorité de certification de confiance, comme [Let's Encrypt](https://letsencrypt.org/), et servez la chaîne intermédiaire complète.

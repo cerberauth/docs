@@ -1,0 +1,50 @@
+---
+title: "Firebase Realtime Database : Écriture publique de la racine"
+description: "Teste si la Realtime Database accepte des écritures sans authentification, en écrivant un canari dans un nœud isolé (jamais la racine) puis en le supprimant."
+vulnerability:
+  finding: "rtdb-root-public-write"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.root_public_write"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","public-access"]
+---
+Teste si la Realtime Database accepte des écritures sans authentification, en écrivant un canari dans un nœud isolé (jamais la racine) puis en le supprimant.
+
+## Exemple
+
+Un `.write` permissif à la racine permet à n’importe quel appelant de stocker, modifier ou supprimer des données partout dans l’arbre :
+
+```txt
+{ "rules": { ".read": "auth != null", ".write": true } }
+
+$ curl -X PUT "https://<project-id>-default-rtdb.firebaseio.com/pwned.json" -d '"hello"'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Realtime Database :
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+N’importe qui peut effacer ou corrompre la base, y planter des données auxquelles l’application fait confiance, ou la remplir pour faire monter la facture.
+
+## Comment corriger ?
+
+N’accordez jamais `.write` à la racine. Accordez-le par chemin, au propriétaire des données, et ajoutez des règles `.validate`.
+
+```json
+{ "rules": { ".read": false, ".write": false,
+  "posts": { "$id": { ".write": "auth != null && newData.child('authorId').val() === auth.uid" } } } }
+```

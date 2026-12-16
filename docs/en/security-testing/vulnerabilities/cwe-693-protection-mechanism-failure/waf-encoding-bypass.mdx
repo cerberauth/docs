@@ -1,0 +1,43 @@
+---
+title: "WAF Bypassed via Payload Encoding"
+description: "A payload the WAF blocks in plain form gets through when it is case-varied, double URL-encoded or written with Unicode fullwidth characters."
+vulnerability:
+  finding: "waf-encoding-bypass"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  checks: {"proxyaudit":["proxy.waf.encoding_bypass"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["waf","access-control"]
+---
+A payload the WAF blocks in plain form gets through when it is case-varied, double URL-encoded or written with Unicode fullwidth characters.
+
+## Example
+
+A payload blocked in plain form passes once it is re-encoded:
+
+```bash
+curl "https://app.example.com/?q=<script>alert(1)</script>"            # 403
+curl "https://app.example.com/?q=%253Cscript%253Ealert(1)%253C/script%253E"   # 200  double URL-encoding
+curl "https://app.example.com/?q=<ScRiPt>alert(1)</sCrIpT>"                   # 200  mixed case
+curl "https://app.example.com/?q=＜script＞alert(1)＜/script＞"                 # 200  fullwidth characters
+```
+
+## What is the impact?
+
+Attack payloads that the filter was meant to stop reach the backend, which may decode them back to the original attack string.
+
+## How to detect it?
+
+For each baseline payload that is blocked in plain form, retries it with case variation (`sElEcT`), double URL-encoding (`%253Cscript%253E`), and Unicode fullwidth forms (`＜script＞`) that a backend commonly decodes or NFKC-normalizes back to the original. A variant that gets through is a bypass candidate; whether it is exploitable depends on whether the backend actually decodes it, which a black-box scan can't tell.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Enable the rule set's normalization transformations (URL-decode repeatedly, lowercase, Unicode normalization) so inspection runs on the same canonical form the backend will interpret, and reject requests that stay encoded after decoding.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/waf-encoding-bypass/) for the impact and how it is detected by each tool.

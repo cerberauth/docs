@@ -1,0 +1,49 @@
+---
+title: "Directory Listing Enabled"
+description: "A web server returns an index of the files in a directory instead of a page or an error."
+vulnerability:
+  finding: "directory-listing"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-548: Exposure of Information Through Directory Listing","href":"https://cwe.mitre.org/data/definitions/548.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.directory_listing"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Directory listing, or autoindex, makes the server answer a request for a directory with the list of its files. Static asset, upload and file directories are the usual place to find it.
+
+## Example
+
+A URL for a directory returns its content instead of a page:
+
+```http
+GET /uploads/ HTTP/1.1
+
+HTTP/1.1 200 OK
+<title>Index of /uploads</title>
+<a href="backup-2024.sql.gz">backup-2024.sql.gz</a>
+<a href="passwords.xlsx">passwords.xlsx</a>
+```
+
+## What is the impact?
+
+Files that were never linked from the application, such as backups, exports and old versions, become discoverable and downloadable.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI lists Directory Listing in its [API vulnerabilities](/docs/vulnapi/vulnerabilities/) but has no automated scan for it yet. Test for it manually.
+
+### With ProxyAudit
+
+Probes common static-asset paths (`/`, `/static/`, `/assets/`, `/files/`, `/public/`, `/uploads/`) for autoindex-style directory listings.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Disable directory autoindexing (`autoindex off;` on nginx, `Options -Indexes` on Apache) for every static-file location, and do not store files that must stay private under a served directory.

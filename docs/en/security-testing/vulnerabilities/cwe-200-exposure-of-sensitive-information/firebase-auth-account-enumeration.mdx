@@ -1,0 +1,47 @@
+---
+title: "Firebase Authentication: Account Enumeration via Distinct Errors"
+description: "Authentication endpoints distinguish registered from unregistered emails (EMAIL_NOT_FOUND vs INVALID_PASSWORD, or a createAuthUri 'registered' flag), letting an attacker enumerate accounts. Probed only with random/throwaway identifiers."
+vulnerability:
+  finding: "auth-account-enumeration"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-204: Observable Response Discrepancy","href":"https://cwe.mitre.org/data/definitions/204.html"}]
+  capec: [{"text":"CAPEC-580: System Footprinting","href":"https://capec.mitre.org/data/definitions/580.html"}]
+  checks: {"baasguard":["firebase.auth.account_enumeration"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","enumeration"]
+---
+Authentication endpoints distinguish registered from unregistered emails (EMAIL_NOT_FOUND vs INVALID_PASSWORD, or a createAuthUri 'registered' flag), letting an attacker enumerate accounts. Probed only with random/throwaway identifiers.
+
+## Example
+
+The error code tells a registered address from an unknown one:
+
+```bash
+$ curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=<api-key>" \
+    -H "Content-Type: application/json" \
+    -d '{"email":"alice@example.com","password":"x","returnSecureToken":true}'
+{ "error": { "message": "INVALID_PASSWORD" } }      # the account exists
+{ "error": { "message": "EMAIL_NOT_FOUND" } }       # it does not
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Attackers build lists of valid accounts to target with credential stuffing, phishing and password reset abuse, and can confirm that a given person uses the service.
+
+## How to remediate?
+
+Enable email enumeration protection in the Authentication settings, so that the endpoints return the same generic error whether or not the account exists. Rate limit sign-in and sign-up on your own flows.

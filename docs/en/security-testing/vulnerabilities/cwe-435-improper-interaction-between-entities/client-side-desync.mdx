@@ -1,0 +1,52 @@
+---
+title: "Client-Side Desync (CSD) Precondition"
+description: "A kept-alive redirect response sends more bytes on the wire than its declared Content-Length."
+vulnerability:
+  finding: "client-side-desync"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-33: HTTP Request Smuggling","href":"https://capec.mitre.org/data/definitions/33.html"}]
+  checks: {"cache-detective":["cache.smuggling_desync"]}
+  tags: ["request-smuggling"]
+---
+import { Aside } from '@/components/docs'
+
+Client-side desync is fundamentally client-side: a victim’s browser reuses a connection for its next same-origin request and prepends a server’s leftover response bytes onto it. A server-side scanner cannot trigger it, but it can observe the precondition: a kept-alive redirect response whose bytes on the wire exceed its declared `Content-Length`, the shape an application framework’s “short HTML body in case the client does not follow the redirect” bug produces. See [Browser-Powered Desync Attacks](https://portswigger.net/research/browser-powered-desync-attacks).
+
+## Example
+
+A redirect says it has no body but the server sends one. The leftover bytes are read by the browser as the start of the next response on the same connection:
+
+```http
+HTTP/1.1 301 Moved Permanently
+Location: /home/
+Content-Length: 0            # but extra bytes follow on the wire
+
+GET /attacker-controlled HTTP/1.1     <- leftover, parsed as the next response
+```
+
+## What is the impact?
+
+It is an advisory lead for manual testing and never a confirmed finding.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This module runs only with `--aggressive` and `--enable-smuggling` together.
+</Aside>
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive --enable-smuggling
+```
+
+## How to remediate?
+
+Make sure the response body of a redirect matches its `Content-Length` exactly, or close the connection after sending it.
+
+## References
+
+- [Browser-Powered Desync Attacks](https://portswigger.net/research/browser-powered-desync-attacks)

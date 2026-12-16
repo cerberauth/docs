@@ -1,0 +1,53 @@
+---
+title: "Cache Poisoning via Fat GET and Parameter Cloaking"
+description: "The origin reads a GET request body, or a parameter hidden behind a semicolon, that the cache ignores when it builds its key."
+vulnerability:
+  finding: "fat-get-parameter-cloaking"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-436: Interpretation Conflict","href":"https://cwe.mitre.org/data/definitions/436.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.cache_entanglement"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning"]
+---
+import { Aside } from '@/components/docs'
+
+Two ways an origin can read an input the cache key ignores, from [Web Cache Entanglement: Novel Pathways to Poisoning](https://portswigger.net/research/web-cache-entanglement). A **fat GET** is a `GET` request carrying a body: caches key on the URL and do not expect the body to change the response, but some origins let it override a query parameter. **Parameter cloaking** appends `;name=value` to the query string: a cache that stops reading the query at the first `;` keys the request like the plain URL, while an origin that treats `;` as a parameter separator, as Rails and some Java stacks do, still reads the cloaked parameter.
+
+## Example
+
+The cache keys on the query string. The origin also reads a parameter from the body of a GET, or after a semicolon:
+
+```bash
+curl -X GET "https://app.example.com/search?q=cats" -d "q=<script>alert(1)</script>"
+curl "https://app.example.com/search?q=cats;q=<script>alert(1)</script>"
+# cache key: q=cats    response: built from the injected value
+```
+
+## What is the impact?
+
+An attacker poisons the entry that ordinary visitors request with attacker-controlled content.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Both techniques use the marker-and-confirm method on a cache-buster-isolated URL. The fat GET sends the marker as a raw body, then as form-encoded and JSON bodies keyed by the resource’s own query parameter names (or `q`), and is skipped when the scan method is not `GET`. Parameter cloaking tries the resource’s own parameters, then `name`, `q`, `search`, `query`, `callback`, `redirect`, `url`, `lang` and any `--unkeyed-wordlist` entries. The check has its own `--max-aggressive-requests` budget.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## How to remediate?
+
+Make the cache and the origin parse requests the same way: ignore or reject bodies on `GET` requests, and normalize or reject `;` in query strings before they reach the origin. Include any input the origin reads in the cache key.
+
+## References
+
+- [Web Cache Entanglement: Novel Pathways to Poisoning](https://portswigger.net/research/web-cache-entanglement)

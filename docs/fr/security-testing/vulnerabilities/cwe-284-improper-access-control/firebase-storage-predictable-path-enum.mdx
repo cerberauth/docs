@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Storage : Énumération de chemins prévisibles"
+description: "Des objets à des chemins prévisibles (profile.jpg, users/1/avatar.png) sont récupérables sans authentification : des fichiers privés peuvent être énumérés en devinant les chemins. Mode agressif uniquement ; récupère les métadonnées, pas le contenu, avec un plafond strict de requêtes."
+vulnerability:
+  finding: "storage-predictable-path-enum"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-127: Directory Indexing","href":"https://capec.mitre.org/data/definitions/127.html"}]
+  checks: {"baasguard":["firebase.storage.predictable_path_enum"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage"]
+---
+Des objets à des chemins prévisibles (profile.jpg, users/1/avatar.png) sont récupérables sans authentification : des fichiers privés peuvent être énumérés en devinant les chemins. Mode agressif uniquement ; récupère les métadonnées, pas le contenu, avec un plafond strict de requêtes.
+
+## Exemple
+
+Les fichiers dont le nom est devinable peuvent être récupérés sans aucun identifiant :
+
+```bash
+for id in 1 2 3 4 5; do
+  curl -sI "https://firebasestorage.googleapis.com/v0/b/<bucket>/o/users%2F$id%2Favatar.png?alt=media" | head -1
+done
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Des identifiants séquentiels et des noms standard permettent aux attaquants d’énumérer et de télécharger des fichiers privés, comme des documents ou des photos, par tentatives successives.
+
+## Comment corriger ?
+
+Ne comptez pas sur des chemins obscurs. Exigez l’authentification et la propriété dans les règles pour chaque fichier privé, et utilisez en plus des identifiants aléatoires.
+
+```txt
+match /users/{userId}/{file=**} {
+  allow read: if request.auth.uid == userId;
+}
+```

@@ -1,0 +1,213 @@
+---
+title: "Keycloak"
+description: "Connecter AUMS et Taco à Keycloak."
+sidebar:
+  order: 4
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+Les deux produits peuvent se connecter à Keycloak. AUMS gère les utilisateurs et les organisations, Taco gère les clients OAuth et les API. Chaque section ci-dessous décrit la configuration pour un produit.
+
+## AUMS
+
+### Disponibilité des fonctionnalités
+
+| Fonctionnalité       | Support                                                             |
+| -------------------- | ------------------------------------------------------------------- |
+| Gestion utilisateurs | ✅ Complet                                                          |
+| Organisations        | ✅ Natif (nécessite Keycloak 26.6+ avec les Organisations activées) |
+| Journaux d'audit     | ✅ Basique (nécessite les événements activés)                       |
+
+### Configuration
+
+<Steps>
+
+1. **Créez ou choisissez un realm**
+
+   Dans la [console d'administration Keycloak](https://www.keycloak.org/docs/latest/server_admin/), créez un realm dédié aux utilisateurs de votre application (ex. `my-app`) ou utilisez un realm existant.
+
+   Notez le nom du realm — vous en aurez besoin comme valeur de `KEYCLOAK_REALM`.
+
+2. **Créez un client de compte de service**
+
+   Dans votre realm : **Clients → Créer un client**.
+   - **Type de client** : OpenID Connect
+   - **Client ID** : `aums-management` (ou tout autre nom)
+   - **Authentification client** : Activée (confidentiel)
+   - **Rôles de comptes de service** : Activé
+   - **Flux standard / Accès direct** : Désactivé (non nécessaire)
+
+3. **Accordez les permissions de gestion du realm**
+
+   Allez dans le client → onglet **Rôles de comptes de service** → **Assigner un rôle**.
+
+   Filtrez par client **realm-management** et assignez :
+   - `manage-users` — créer, mettre à jour, supprimer, désactiver des utilisateurs
+   - `view-users` — lister et lire des utilisateurs
+   - `query-users` — requis pour la recherche
+
+   Pour l'accès aux journaux d'audit, assignez également :
+   - `view-events` — lire les événements du realm
+
+   Pour la gestion des organisations, assignez également :
+   - `manage-organizations` — créer, modifier, supprimer des organisations et gérer les membres
+
+4. **Copiez le secret du client**
+
+   Allez dans le client → onglet **Identifiants**. Copiez le **Secret client**.
+
+5. **Définissez les variables d'environnement**
+
+   ```bash
+   PROVIDER=keycloak
+   KEYCLOAK_BASE_URL=https://keycloak.example.com
+   KEYCLOAK_REALM=my-app
+   KEYCLOAK_CLIENT_ID=aums-management
+   KEYCLOAK_CLIENT_SECRET=your-client-secret
+   ```
+
+</Steps>
+
+<Aside type="tip">
+  `KEYCLOAK_BASE_URL` est l'URL racine de votre serveur Keycloak, sans barre
+  oblique finale (ex. `https://auth.example.com`). AUMS appliquera
+  automatiquement toutes les requêtes au realm configuré.
+</Aside>
+
+### Organisations
+
+Les Organisations Keycloak (introduites en 26.0, stables en 26.6+) sont prises en charge nativement. AUMS mappe les organisations Keycloak comme suit :
+
+| Champ AUMS    | Champ Keycloak |
+| ------------- | -------------- |
+| `id`          | `id`           |
+| `name`        | `alias`        |
+| `displayName` | `name`         |
+| `description` | `description`  |
+
+<Aside type="caution">
+  Avant AUMS 0.3.0, `name` était envoyé au `name` de Keycloak et `displayName` à
+  son `alias`. Les organisations créées par les versions précédentes affichent
+  leur alias comme nom AUMS et leur nom Keycloak comme nom d'affichage. Rien ne
+  change dans Keycloak ; renommez-les dans la console d'administration Keycloak
+  si besoin.
+</Aside>
+
+**Prérequis :**
+
+1. Keycloak version **26.6.0 ou supérieure**.
+2. Fonctionnalité Organisations activée dans le realm : **Paramètres du realm → Général → Organisations → Activé**.
+3. Le compte de service dispose du rôle `manage-organizations` (voir étape 3 de la configuration).
+
+<Aside type="note">
+  Les rôles des membres d'une organisation sont gérés au niveau du realm dans
+  Keycloak, pas au niveau de l'organisation. Les membres affichés dans AUMS
+  n'auront pas de rôles spécifiques à l'organisation ; utilisez la console
+  d'administration Keycloak pour assigner des rôles du realm.
+</Aside>
+
+**Les invitations** sont envoyées par e-mail via le flux d'invitation natif de Keycloak. Assurez-vous que votre realm dispose d'un fournisseur de messagerie configuré (**Paramètres du realm → E-mail**) avant d'utiliser la fonctionnalité d'invitation.
+
+### Actions de support, attributs et rôles
+
+AUMS liste les sessions d'un utilisateur et les ferme, réinitialise ses seconds facteurs (OTP, WebAuthn, codes de récupération), dissocie les identités fédérées, modifie ses **attributs** et attribue des **rôles du realm**. Les rôles que Keycloak donne à tout le monde (`default-roles-*`, `offline_access`, `uma_authorization`) ne sont pas proposés.
+
+- Les **e-mails** (réinitialisation, vérification) passent par les paramètres e-mail du realm (Paramètres du realm, E-mail) : configurez d'abord un serveur SMTP, sinon l'envoi échoue.
+- Les **attributs** ne sont conservés que si le profil utilisateur du realm accepte ceux qu'il ne déclare pas : activez **Attributs non gérés** (Paramètres du realm, Général). Sans cela, Keycloak accepte la modification et supprime les attributs ; AUMS le signale au lieu d'annoncer un succès.
+- Le compte de service a besoin des rôles realm-management pour les utilisateurs, les rôles du realm et, pour les organisations, les organisations.
+- Les organisations sans domaine demandent Keycloak 26.1 ou plus.
+
+### Journaux d'audit
+
+Les journaux d'audit Keycloak sont lus depuis le store d'**événements** du realm. Les événements doivent être activés dans les paramètres du realm :
+
+1. Allez dans **Paramètres du realm → onglet Événements**.
+2. Activez **Sauvegarder les événements**.
+3. Prolongez optionnellement l'**Expiration** pour conserver les événements plus longtemps (défaut : 1 jour).
+4. Sélectionnez les types d'événements à suivre dans **Types d'événements sauvegardés**.
+
+Une fois activés, AUMS affichera les événements utilisateurs (connexions, échecs, réinitialisations de mot de passe, etc.) sur la page Journaux d'audit, avec filtrage par utilisateur, type d'événement et plage de dates.
+
+<Aside type="note">
+  Les événements admin (utilisateur créé/mis à jour/supprimé par un admin) sont
+  suivis séparément dans Keycloak et ne sont pas encore affichés dans AUMS.
+  Seuls les événements initiés par l'utilisateur sont visibles.
+</Aside>
+
+### Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord AUMS avec le SSO Keycloak, créez un client **OpenID Connect** séparé dans Keycloak (flux standard, pas de compte de service) :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://keycloak.example.com/realms/my-app
+AUTH_CLIENT_ID=aums-dashboard
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux **URI de redirection valides** du client.
+
+## Taco
+
+### Disponibilité des fonctionnalités
+
+| Fonctionnalité      | Support               |
+| ------------------- | --------------------- |
+| Clients OAuth2/OIDC | ✅ Complet            |
+| Clients SAML        | ✅ Complet            |
+| Resource servers    | ❌ Non pris en charge |
+| Clonage de client   | ✅ Complet            |
+
+### Configuration
+
+<Steps>
+
+1. **Créer un client admin confidentiel**
+
+   Dans la console d'administration Keycloak, dans le realm que Taco doit gérer, allez dans **Clients → Create client**. Activez **Client authentication** et **Service accounts roles**, puis enregistrez.
+
+2. **Attribuer les rôles realm-management**
+
+   Sur l'onglet **Service account roles** du nouveau client, attribuez les rôles `manage-clients`, `view-clients` et `query-clients` du client `realm-management`.
+
+   <Aside type="caution">
+     Taco s'authentifie sur le même realm qu'il gère, en utilisant le service
+     account de ce client — aucun identifiant du realm master ou `admin-cli`
+     n'est nécessaire.
+   </Aside>
+
+3. **Copier le secret du client**
+
+   Sur l'onglet **Credentials**, copiez le **Client secret**.
+
+4. **Définir les variables d'environnement**
+
+   ```bash
+   PROVIDER=keycloak
+   KEYCLOAK_BASE_URL=https://keycloak.example.com
+   KEYCLOAK_REALM=your-realm
+   KEYCLOAK_CLIENT_ID=taco-admin
+   KEYCLOAK_CLIENT_SECRET=your-client-secret
+   ```
+
+</Steps>
+
+### Notes sur la gestion des clients
+
+- Les clients OAuth2/OIDC correspondent directement aux clients Keycloak `openid-connect`. Les grant types correspondent aux bascules de flux de Keycloak (`standardFlowEnabled`, `implicitFlowEnabled`, `directAccessGrantsEnabled`, `serviceAccountsEnabled`) ; le grant device code correspond à l'attribut de client `oauth2.device.authorization.grant.enabled`. Le grant JWT bearer n'est pas proposé — Keycloak n'a pas d'équivalent dans la représentation du client.
+- Keycloak ne distingue pas `client_secret_post` de `client_secret_basic` au niveau du token endpoint — les deux sont acceptés pour tout client à secret, donc Taco indique `client_secret_basic` pour tous les clients confidentiels.
+- Les clients SAML correspondent aux clients Keycloak `saml`, le `clientId` du client étant défini sur l'entity ID SAML. La signature utilise par défaut `RSA_SHA256` avec binding POST et une assertion signée ; ajustez le chiffrement, les paramètres de signature supplémentaires et les mappers d'attributs/rôles directement dans la console d'administration Keycloak pour un contrôle plus fin.
+- Les secrets de client sont récupérés via l'endpoint dédié `/client-secret` de Keycloak plutôt que depuis la représentation du client elle-même.
+- Les resource servers ne sont pas modélisés par Taco pour ce fournisseur — gérez les client scopes et les authorization services Keycloak directement dans la console d'administration Keycloak.
+
+### Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord Taco avec le SSO Keycloak, enregistrez un client OIDC confidentiel séparé (flux standard) dans le même realm ou un autre :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://keycloak.example.com/realms/your-realm
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux **Valid redirect URIs** du client.

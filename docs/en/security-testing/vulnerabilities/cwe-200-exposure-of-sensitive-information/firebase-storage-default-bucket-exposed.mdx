@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Storage: Default Bucket Reachable"
+description: "The default bucket name is public by design, so its exposure alone is not a finding. This confirms whether the bucket from the client config is actually reachable and listable (see public read and write on Storage); INFO only when listing/read is open."
+vulnerability:
+  finding: "storage-default-bucket-exposed"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.default_bucket_exposed"]}
+  tags: ["firebase","cloud-storage","public-access","information-disclosure"]
+---
+The default bucket name is public by design, so its exposure alone is not a finding. This confirms whether the bucket from the client config is actually reachable and listable (see public read and write on Storage); INFO only when listing/read is open.
+
+## Example
+
+The bucket name comes from the public config. This one answers a listing request without credentials:
+
+```bash
+$ curl "https://firebasestorage.googleapis.com/v0/b/<project-id>.appspot.com/o?maxResults=5"
+{ "items": [ { "name": "invoices/2024-001.pdf" }, { "name": "avatars/u1.png" } ] }
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The name of the bucket is not secret. When listing or reading is open, anybody can enumerate and download everything in it.
+
+## How to remediate?
+
+Write rules for the default bucket as well as for the others, and deny list access to anyone but owners or admins.
+
+```txt
+match /b/{bucket}/o {
+  match /{allPaths=**} { allow read, write: if false; }
+  match /public/{file} { allow get: if true; }   // get only, no list
+}
+```

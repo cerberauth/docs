@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Storage: No File-Type Validation"
+description: "Uploading an inert canary with a dangerous extension (.html, .svg) into the caller's own path is accepted, indicating Storage rules do not validate file type. Aggressive-only, kept inert and under 1 KB."
+vulnerability:
+  finding: "storage-no-filetype-validation"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-434: Unrestricted Upload of File with Dangerous Type","href":"https://cwe.mitre.org/data/definitions/434.html"}]
+  capec: [{"text":"CAPEC-17: Using Malicious Files","href":"https://capec.mitre.org/data/definitions/17.html"}]
+  checks: {"baasguard":["firebase.storage.no_filetype_validation"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","input-validation"]
+---
+Uploading an inert canary with a dangerous extension (.html, .svg) into the caller's own path is accepted, indicating Storage rules do not validate file type. Aggressive-only, kept inert and under 1 KB.
+
+## Example
+
+An HTML or SVG file is accepted in the caller’s own folder and served from the Storage domain:
+
+```bash
+curl -X POST "https://firebasestorage.googleapis.com/v0/b/<bucket>/o?name=users%2F<uid>%2Fx.html" \
+  -H "Authorization: Firebase <id-token>" -H "Content-Type: text/html" \
+  --data-binary '<script>alert(document.domain)</script>'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Active content hosted on your domain enables stored XSS, phishing pages and malware distribution that borrow your reputation.
+
+## How to remediate?
+
+Validate the content type in the rules with an allow-list, and serve user uploads from a domain or with headers that prevent execution.
+
+```txt
+allow write: if request.auth.uid == userId
+             && request.resource.contentType in ['image/png', 'image/jpeg', 'application/pdf'];
+```

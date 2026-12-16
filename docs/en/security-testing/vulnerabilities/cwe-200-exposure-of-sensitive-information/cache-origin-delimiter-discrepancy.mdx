@@ -1,0 +1,65 @@
+---
+title: "Cache and Origin Disagree on Path Delimiters or Normalization"
+description: "The origin and the cache treat a character as a path delimiter, or resolve dot-segments, differently, which is the foundation of cache poisoning and cache deception."
+vulnerability:
+  finding: "cache-origin-delimiter-discrepancy"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.delimiter_mapper"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","caching"]
+---
+import { Aside } from '@/components/docs'
+
+The origin truncates its route at some characters while the fronting cache keys on them verbatim (an **origin-only delimiter**), or the cache truncates its key where the origin routes on the full path (a **cache-only delimiter**). The same split exists for dot-segment normalization: whether the cache normalizes `../` before or after applying its cache rules. This is the foundation of [web cache deception](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/) and of cache-key poisoning, from [Gotta cache ’em all](https://portswigger.net/research/gotta-cache-em-all).
+
+## Example
+
+The origin ignores everything after a delimiter such as `;` while the cache keys the full path. The origin serves the private page, and the cache stores it under a static-looking URL:
+
+```bash
+curl https://app.example.com/account;style.css -H "Cookie: session=<alice>"
+# origin: routes to /account (the ;style.css is a matrix parameter)
+# cache: sees a .css file and stores it
+```
+
+## What is the impact?
+
+With an origin-only delimiter, the cache stores the origin’s real, possibly authenticated, response under a distinct attacker-chosen URL. With a cache-only delimiter, any response the origin can be made to return for the delimited URL replaces the real resource for every visitor. Findings range from Info (the order is only documented or the plain traversal is normalized) to High.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`. Full coverage needs up to 30 requests per resource, so raise `--max-aggressive-requests` above its default of `10`.
+</Aside>
+
+Each candidate delimiter uses a baseline, suffix and insert probe: the undelimited baseline (R0), the path plus a random suffix (R1), and the path plus the delimiter plus the suffix (R2). If R2 matches R0, the origin truncated its route at the delimiter: an origin-only delimiter. For candidates where R2 differs, the check tests the reverse direction on a cache-buster-isolated entry to find cache-only delimiters. The candidates are `;`, `.`, `$`, `%00`, `%0a`, `%23` and `%5c`.
+
+It also probes path-normalization order with dot-segment traversal, encoded (`..%2f`) and plain (`../`), and measures on a cache-buster-isolated entry whether the cache normalizes before or after keying. The measured order is compared with the behavior documented for the detected CDN.
+
+| Finding | Severity |
+|---|---|
+| Origin-only path delimiter | High (cacheable) / Medium |
+| Origin normalizes encoded path traversal | High |
+| Origin normalizes plain path traversal | Info |
+| Cache-only path delimiter | High |
+| Cache keys encoded `..%2f` traversal verbatim | High |
+| Cache keys plain `../` traversal verbatim | Medium |
+| Cache normalizes traversal before applying cache rules | Info |
+| Cache path-normalization order not observable | Info |
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## How to remediate?
+
+Configure the origin and the cache to agree on delimiters and normalization: reject requests containing delimiters the application does not use, decode and normalize the path before applying cache rules (or make the origin ignore the same characters as the cache), and never rely on a path suffix alone to decide cacheability.
+
+## References
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

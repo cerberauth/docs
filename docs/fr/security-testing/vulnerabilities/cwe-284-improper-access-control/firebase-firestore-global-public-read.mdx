@@ -1,0 +1,60 @@
+---
+title: "Firebase Firestore : Lecture publique"
+description: "Teste si les collections Cloud Firestore sont lisibles sans authentification, exposant les données stockées à tout le monde."
+vulnerability:
+  finding: "firestore-global-public-read"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.global_public_read"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","public-access"]
+---
+Teste si les collections Cloud Firestore sont lisibles sans authentification, exposant les données stockées à tout le monde.
+
+## Exemple
+
+Ces règles permettent à n’importe qui de lire tous les documents, et l’API REST répond sans jeton :
+
+```txt
+// firestore.rules
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read: if true;
+    }
+  }
+}
+
+$ curl "https://firestore.googleapis.com/v1/projects/<project-id>/databases/(default)/documents/users?pageSize=5"
+{ "documents": [ { "name": ".../users/u1", "fields": { "email": { "stringValue": "alice@example.com" } } } ] }
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Firestore :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Toute personne connaissant l’identifiant du projet, présent dans chaque application cliente, peut télécharger les données stockées : données personnelles, enregistrements internes, jetons. Une lecture publique ouvre aussi la voie à la prise de contrôle de comptes et à l’hameçonnage ciblé.
+
+## Comment corriger ?
+
+Refusez tout par défaut et accordez l’accès collection par collection, au propriétaire authentifié des données.
+
+```txt
+match /users/{userId} {
+  allow read: if request.auth != null && request.auth.uid == userId;
+}
+```

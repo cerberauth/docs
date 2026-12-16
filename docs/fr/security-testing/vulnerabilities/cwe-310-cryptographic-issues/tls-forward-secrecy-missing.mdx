@@ -1,0 +1,50 @@
+---
+title: "Confidentialité persistante TLS absente"
+description: "Le serveur négocie des échanges de clés sans confidentialité persistante, ou avec des groupes Diffie-Hellman de moins de 2048 bits : une clé privée volée déchiffre les sessions enregistrées."
+vulnerability:
+  finding: "tls-forward-secrecy-missing"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-326: Inadequate Encryption Strength","href":"https://cwe.mitre.org/data/definitions/326.html"}]
+  checks: {"vulnapi":["tls.forward_secrecy_missing"],"proxyaudit":["proxy.tls.cipher_strength"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+Le serveur négocie des échanges de clés sans confidentialité persistante, ou avec des groupes Diffie-Hellman de moins de 2048 bits : une clé privée volée déchiffre les sessions enregistrées.
+
+## Exemple
+
+Toutes les suites acceptées par le serveur utilisent un échange de clés RSA, ou un groupe Diffie-Hellman faible :
+
+```bash
+$ nmap --script ssl-enum-ciphers -p 443 api.example.com | grep -E "TLS_RSA_|dh"
+TLS_RSA_WITH_AES_128_GCM_SHA256     # no ECDHE or DHE
+Diffie-Hellman Parameters: Bits: 1024
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans tls.forward_secrecy_missing
+```
+
+### Avec ProxyAudit
+
+Analysez le reverse proxy ou la passerelle d'API :
+
+```bash
+proxyaudit scan [url]
+```
+
+## Quel est l'impact ?
+
+Le trafic enregistré peut être déchiffré plus tard par quiconque obtient la clé privée du serveur.
+
+## Comment corriger ?
+
+Privilégiez l'échange de clés ECDHE, désactivez l'échange RSA statique, utilisez des groupes Diffie-Hellman d'au moins 2048 bits, ou appuyez-vous sur TLS 1.3, toujours à confidentialité persistante.

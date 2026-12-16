@@ -1,0 +1,112 @@
+---
+title: How it works
+description: The Baffao architecture and its flows, step by step - sign-in, API calls, tokens, sessions, logout and CSRF defenses - with a diagram for each.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+This page follows one user through Baffao: signing in, calling an API, refreshing tokens and signing out. The diagrams use the default `base_path` (`/baffao`) and `mode: "bff"`. The [Token-Mediating Backend](#token-mediating-backend-tmb) and [session-only](#session-only-mode) variants are at the end.
+
+## The pieces
+
+![Baffao architecture: the browser sends a cookie and a CSRF header to Baffao, which exposes endpoints, an OAuth client, a proxy and sessions. Baffao talks to the authorization server and the resource servers, and stores sessions, login transactions, refresh locks and rate-limit counters in memory, Redis or PostgreSQL.](./architecture-pieces.svg)
+
+Baffao is a confidential OAuth client. Its client secret and the tokens never leave the server side of this picture.
+
+## Sign in
+
+The browser navigates to `/baffao/auth/login`. Baffao starts an authorization code flow and remembers the secrets of that flow in a **login transaction**: a server-side, encrypted, single-use record tied to the browser by a short-lived cookie.
+
+![Sequence diagram of the sign-in flow between the browser, Baffao and the authorization server, from GET /baffao/auth/login to the session cookie.](./login-flow.svg)
+
+What each protection is for:
+
+| Step | Check | Stops |
+|---|---|---|
+| 1 | `return_to` must be a relative path listed in `oauth.return_to_allowed_paths` | Open redirect |
+| 2 | Login transaction in the store, referenced by a `SameSite=Lax` cookie | Login CSRF and authorization code injection |
+| 3 | PKCE `S256` only, opaque 256-bit `state`, OIDC `nonce` | Code interception and replay |
+| 6 | RFC 9207 `iss` check and exact issuer match | Authorization server mix-up |
+| 7 | Client authentication (`client_secret_basic` or `client_secret_post`) | A client that is not Baffao using the code |
+| 7 | ID Token validation: asymmetric signature only (never `HS*` or `none`), `iss`, `aud`, `azp`, `exp`, `iat`, `nonce`, `at_hash`, `c_hash` | Forged or replayed identity |
+| 8 | A new session ID on every login, and any previous session deleted | Session fixation |
+
+The transaction cookie is `SameSite=Lax` on purpose: it has to be sent when the authorization server redirects the browser back. It is single-use, expires in 10 minutes and grants no access.
+
+## Sessions and storage
+
+After sign-in the browser holds one cookie: `__Host-Http-baffao-session`. The `__Host-` prefix binds it to your exact host (no `Domain`, `Path=/`, `Secure`), and it is `HttpOnly` and `SameSite=Strict`, so JavaScript cannot read it and other sites cannot send it.
+
+![With server sessions, the browser holds a random session ID and Baffao looks up an encrypted session record in storage. With cookie sessions, the browser holds the whole session in encrypted cookies and the shared store only keeps revocation markers.](./session-storage.svg)
+
+- **Encryption.** Session records and login transactions are encrypted with XChaCha20-Poly1305 using the keys in `BAFFAO_ENCRYPTION_KEYS`. The first key encrypts, all of them decrypt, so you rotate by prepending a new key.
+- **Lifetime.** A session ends at `session.max_lifetime_secs` or when the refresh token expires, whichever comes first, and is never extended. A session is invalidated as soon as the authorization server rejects the refresh token (`invalid_grant`).
+- **Several instances.** Memory storage works for one instance. With more than one, use Redis or PostgreSQL so that sessions, login transactions, refresh locks and rate limits are shared.
+
+## Call an API
+
+The frontend calls Baffao, not the API. Baffao decides whether the request is allowed, attaches the right access token and forwards it.
+
+![Sequence diagram of an API call through the Baffao proxy: security checks, session lookup, route matching, access token retrieval, forwarding to the resource server and response filtering.](./api-call.svg)
+
+Things the proxy never does, whatever the configuration says: forward the browser's `Cookie` or `Authorization` header, return an upstream `Set-Cookie`, follow redirects, or reach a URL outside the upstream base you configured. Request bodies and responses are size-limited and streamed.
+
+If the resource server answers `401` with `invalid_token`, Baffao refreshes the token and retries once (`proxy.retry_on_invalid_token`).
+
+## Tokens
+
+Baffao keeps the refresh token and a small cache of access tokens in the session. A token is requested for an exact **scope** and **resource** (RFC 8707), and a cached token is only reused when both match exactly. A broader cached token is never handed out for a narrower request.
+
+![Flowchart of access token handling: reuse a cached token with exactly the requested scope and resource, otherwise refresh it, refuse tokens that are broader than requested, and end the session on invalid_grant.](./token-cache.svg)
+
+- **Down-scoping.** The authorization server must honour a narrower `scope` on a refresh request. This keeps a token for one API from working at another.
+- **Refresh before expiry.** Tokens are refreshed `oauth.refresh_skew_secs` (default 30) before they expire, capped at half of their lifetime.
+- **Rotation.** Refresh token rotation at the authorization server is supported and recommended.
+
+## Sign out
+
+`POST /baffao/auth/logout` (with the CSRF header) revokes the refresh and access tokens at the authorization server (RFC 7009, `oauth.revoke_on_logout`), deletes the session and clears the cookie. The response contains a `logout_url`: the authorization server's end-session URL when `oauth.rp_initiated_logout` is on, otherwise `oauth.post_logout_redirect`.
+
+The other direction is **back-channel logout**: when enabled with `oauth.backchannel_logout`, the authorization server calls `POST /baffao/auth/backchannel-logout` with a signed logout token, and Baffao ends the matching sessions. This also works for cookie sessions through revocation markers in the shared store.
+
+## CSRF and cross-origin defenses
+
+The session cookie is `SameSite=Strict`, but Baffao does not rely on a single protection. Every request to the check, logout, token and proxy endpoints must pass all of these:
+
+![A request must pass all of these checks to be handled: custom CSRF header, CORS, Sec-Fetch-Site, Origin and a valid session. Any failure rejects the request.](./csrf-checks.svg)
+
+If you cannot use a static header, `csrf.mode: "token"` binds a token to the session instead. `/auth/check` returns it.
+
+<Aside type="note">
+  These defenses stop other sites from using a user's session. They cannot stop JavaScript that runs **in your own
+  origin**, such as an XSS payload, from calling Baffao as the user. Keep proxy routes narrow, enforce authorization
+  at the resource servers and serve a strict Content-Security-Policy. See the [threat model](/docs/baffao/threat-model/).
+</Aside>
+
+## Token-Mediating Backend (TMB)
+
+With `mode: "tmb"`, Baffao is still the OAuth client and keeps the refresh token, but the frontend gets short-lived access tokens and calls the resource servers itself. Use it only when the frontend must talk to resource servers directly. RFC 10017 recommends the BFF, and Baffao logs a warning in this mode.
+
+![Sequence diagram of the Token-Mediating Backend: the browser posts a scope and resource to /baffao/auth/token, receives a short-lived access token, then calls the resource server directly.](./tmb-flow.svg)
+
+The refresh token never leaves Baffao. A stolen access token can still be replayed until it expires, which is why the scopes and resources the frontend may request are limited by `tmb.allowed_scopes` and `tmb.allowed_resources`.
+
+## Session-only mode
+
+With `mode: "session"`, Baffao handles the login and the cookie session, then reverse-proxies **every other path** to one application. There is no OAuth between the browser and that application: it just learns who the user is.
+
+![Sequence diagram of session mode: without a session, navigations are redirected to the login and other requests get 401. With a session, Baffao adds identity headers or a signed JWT and forwards the request to the application.](./session-mode.svg)
+
+The application can either trust the identity headers, which is only safe when it is reachable **only** through Baffao, or verify the short-lived (at most 60 seconds) Ed25519 identity JWT against `/baffao/jwks.json`, which a direct caller cannot forge. Tokens are not forwarded unless a route listed in `upstream.access_token_routes` asks for one. See [`upstream`](/docs/baffao/configuration/#upstream-session-mode) and the [threat model](/docs/baffao/threat-model/#session-mode-when-to-use-it).
+
+## Operating Baffao
+
+| Concern | What Baffao provides |
+|---|---|
+| Logs | JSON or pretty logs. They never contain query strings, headers or tokens. |
+| Metrics | Prometheus on a separate listener (`telemetry.metrics`), plus optional OTLP traces. |
+| Security events | `login_succeeded`, `session_invalidated`, `csrf_rejected`, … sent to pluggable sinks. The open-source build logs them at debug level and counts them in metrics. |
+| Health | `GET /healthz` (at the root, outside `base_path`) |
+| Hardening | Rate limits per IP and session, body limits, timeouts, `Cache-Control: no-store` on auth endpoints, stable error codes with no internal details. |

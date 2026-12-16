@@ -1,0 +1,46 @@
+---
+title: "Firebase Hosting : Pas de limitation de débit sur le CDN"
+description: "Un Hosting derrière un CDN peut être une cible d'amplification DDoS, mais BaaSGuard ne fait jamais de test de charge. Point à vérifier manuellement uniquement."
+vulnerability:
+  finding: "hosting-no-cdn-rate-limit"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.hosting.no_cdn_rate_limit"]}
+  tags: ["firebase","hosting","rate-limiting"]
+---
+Un Hosting derrière un CDN peut être une cible d'amplification DDoS, mais BaaSGuard ne fait jamais de test de charge. Point à vérifier manuellement uniquement.
+
+## Exemple
+
+Hosting sert des fichiers en cache depuis son CDN, mais les réécritures dynamiques vers Functions ou Cloud Run atteignent l’origine à chaque requête :
+
+```bash
+hey -n 50000 -c 200 "https://<project-id>.web.app/api/search?q=$RANDOM"   # cache miss each time
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Hosting :
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+BaaSGuard ne teste jamais la charge d’une cible. Passez en revue les limites devant chaque réécriture dynamique et les budgets de sortie réseau et d’invocations du projet.
+
+## Quel est l'impact ?
+
+Hosting n’offre aucune limitation de débit intégrée. Un flot de requêtes qui contournent le cache coûte de l’argent et peut surcharger l’origine.
+
+## Comment corriger ?
+
+Placez un limiteur de débit ou un WAF devant les routes dynamiques (Cloud Armor, App Check, limites par utilisateur dans la fonction), mettez en cache ce qui peut l’être avec `Cache-Control` et définissez `maxInstances` et des alertes de budget.

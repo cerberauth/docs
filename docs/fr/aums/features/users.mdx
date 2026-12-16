@@ -1,0 +1,222 @@
+---
+title: Gestion des utilisateurs
+description: Listez, filtrez, créez, modifiez, importez, exportez et supprimez des utilisateurs. Lancez des actions de support, modifiez les métadonnées, attribuez des rôles.
+sidebar:
+  order: 2
+---
+
+import { Aside } from '@/components/docs'
+
+La gestion des utilisateurs est disponible sur **tous les niveaux de plan** et **tous les fournisseurs**. Ce que chaque fournisseur sait faire varie : AUMS ne propose que les actions et les filtres que le fournisseur connecté prend en charge. Partout où une fonction n'est pas offerte par tous les fournisseurs, sa section ci-dessous a un tableau indiquant lesquels la prennent en charge (✅) et lesquels non (—).
+
+## Liste des utilisateurs
+
+La page des utilisateurs (`/users`) liste les utilisateurs de votre fournisseur. Vous pouvez :
+
+- Rechercher par nom ou par e-mail (Firebase et Ory ne trouvent qu'un identifiant complet, voir plus bas)
+- Filtrer par statut (actif, bloqué), vérification de l'e-mail et du téléphone
+- Trier et paginer (le fournisseur décide des colonnes triables)
+- Sélectionner plusieurs utilisateurs pour les bloquer, les débloquer ou les supprimer d'un coup et, quand le fournisseur le permet, pour ajouter ou retirer un rôle ou un groupe, les déconnecter partout ou leur envoyer une réinitialisation de mot de passe. Chaque utilisateur est vérifié par rapport à la part d'annuaire de l'organisation et consigné seul dans le journal d'audit, comme pour un seul utilisateur ; l'échec pour l'un n'arrête pas les autres
+
+### Recherche, tri et filtres par fournisseur
+
+Un contrôle que le fournisseur ne sait pas honorer n'est pas affiché : AUMS ne simule jamais un filtre ou un tri sur la seule page affichée.
+
+|                                            |                   Auth0                   | Keycloak |              Ory              | Cognito |      Firebase      | Entra | SCIM | SuperTokens |      Better Auth      |
+| ------------------------------------------ | :---------------------------------------: | :------: | :---------------------------: | :-----: | :----------------: | :---: | :--: | :---------: | :-------------------: |
+| Recherche par partie du nom ou de l'e-mail |                    ✅                     |    ✅    |               —               |   ✅    |         —          |  ✅   |  ✅  |     ✅      | ✅ (e-mail seulement) |
+| Recherche par identifiant exact seulement  |                     —                     |    —     | ✅ (identifiant de connexion) |    —    | ✅ (e-mail ou UID) |   —   |  —   |      —      |           —           |
+| Tri                                        | e-mail, nom, création, dernière connexion |    —     |               —               |    —    |         —          |   —   |  —   |  création   | e-mail, nom, création |
+| Filtre : bloqué / actif                    |                    ✅                     |    ✅    |             AUMS              |   ✅    |        AUMS        |  ✅   |  ✅  |      —      |          ✅           |
+| Filtre : e-mail vérifié                    |                    ✅                     |    ✅    |             AUMS              |  AUMS   |        AUMS        | AUMS  | AUMS |    AUMS     |         AUMS          |
+| Filtre : téléphone vérifié                 |                    ✅                     |    —     |               —               |  AUMS   |        AUMS        |   —   |  —   |      —      |           —           |
+
+Les filtres bloqué, e-mail et téléphone se trouvent dans **Plus de filtres** et se combinent. **AUMS** dans le tableau : l'API du fournisseur ne sait pas appliquer le filtre, AUMS l'applique donc aux utilisateurs que le fournisseur renvoie, comme les autres filtres de **Plus de filtres** (voir plus bas). Il en va de même quand un fournisseur refuse un filtre en même temps qu'une recherche (**Cognito** avec le filtre bloqué, **Keycloak** avec la vérification de l'e-mail). Les utilisateurs ne peuvent pas être bloqués dans SuperTokens. La liste d'utilisateurs de Better Auth n'accepte qu'un filtre à la fois : AUMS lui demande le filtre bloqué et applique les autres lui-même ; la recherche porte sur l'e-mail, jamais sur le nom. Le filtre téléphone demande que le fournisseur dise si un numéro est vérifié : Cognito le fait, et dans Firebase un numéro est toujours vérifié ; un utilisateur sans numéro ne correspond dans aucun sens. Le tri est facultatif dans la norme SCIM et AUMS ne s'y appuie pas.
+
+### Plus de filtres
+
+**Plus de filtres** regroupe les filtres bloqué, e-mail et téléphone ci-dessus, et ajoute des filtres que la plupart des API de fournisseurs n'ont pas :
+
+|                          | Auth0 | Keycloak | Ory | Cognito | Firebase | Entra | SCIM | SuperTokens | Better Auth |
+| ------------------------ | :---: | :------: | :-: | :-----: | :------: | :---: | :--: | :---------: | :---------: |
+| Créé après               |  ✅   |    ✅    | ✅  |   ✅    |    ✅    |  ✅   |  ✅  |     ✅      |     ✅      |
+| Domaine de l'e-mail      |  ✅   |    ✅    | ✅  |   ✅    |    ✅    |  ✅   |  ✅  |     ✅      |     ✅      |
+| Dernière connexion avant |  ✅   |    —     |  —  |    —    |    ✅    |  ✅   |  —   |      —      |      —      |
+| Jamais connecté          |  ✅   |    —     |  —  |    —    |    ✅    |  ✅   |  —   |      —      |      —      |
+| Méthode de connexion     |  ✅   |    —     |  —  |    —    |    ✅    |   —   |  —   |     ✅      |      —      |
+| MFA activée              |   —   |    —     |  —  |    —    |    ✅    |   —   |  —   |      —      |      —      |
+| Facteur MFA              |   —   |    —     |  —  |    —    |    ✅    |   —   |  —   |      —      |      —      |
+
+- Un filtre n'est proposé que lorsque la liste d'utilisateurs du fournisseur contient la donnée : date de création, dernière connexion, mode de connexion, seconds facteurs enrôlés. Quand ce n'est pas le cas (—), la lire demanderait un appel au fournisseur par utilisateur : AUMS ne propose donc pas le filtre. Le **domaine de l'e-mail** correspond exactement à `@domaine`, pas aux sous-domaines, et n'a besoin de rien du fournisseur.
+- La **méthode de connexion** est : mot de passe, social, SSO d'entreprise, sans mot de passe ou passkey. Auth0 la lit dans les identités liées de l'utilisateur (il ne distingue pas une passkey), Firebase dans ses fournisseurs de connexion (une connexion par lien e-mail apparaît comme mot de passe), SuperTokens dans ses méthodes de connexion.
+- La **MFA** ne concerne que Firebase : application d'authentification (TOTP) et SMS. Les enrôlements MFA d'Auth0 ne figurent pas dans sa liste d'utilisateurs.
+- Un utilisateur sur lequel le fournisseur ne dit rien est exclu des filtres de connexion et de MFA, quel que soit leur sens : _MFA non activée_ ne liste que les utilisateurs dont on sait qu'ils n'ont aucun second facteur.
+
+Les fournisseurs ne pouvant pas les appliquer eux-mêmes, AUMS lit les utilisateurs page par page et les filtre. Il s'arrête après **2 000 utilisateurs** et le signale : affinez la recherche pour être sûr de voir toutes les correspondances.
+
+La liste affiche toujours un total. Quand le fournisseur ne sait pas compter ses utilisateurs (Ory, Cognito, Firebase), AUMS les compte toutes les quelques minutes (jusqu'à 20 000) ou reprend le compte de l'index des identités. Quand un filtre n'a pu être vérifié que sur une partie de l'annuaire (les 2 000 premiers utilisateurs lus, ou ceux dont l'index des identités a déjà lu la MFA), le total est estimé à partir de la part qui correspond, et une note indique sur quoi il repose. Le tableau de bord signale un tel total par ≈.
+
+Avec l'offre **Business**, l'[index des identités](/fr/docs/aums/features/identity-index/) répond à ces filtres à la place, sur tout l'annuaire, et ajoute ce qui manque au tableau ci-dessus : méthode de connexion et MFA pour Auth0, Keycloak et Ory (lues un utilisateur à la fois, en arrière-plan), et le filtre **Sessions** (session active ou non) pour Auth0, Keycloak et Ory.
+
+### Vues
+
+Le menu **Vues** propose des vues prêtes à l'emploi (comme _Inactifs depuis plus de 90 jours_, _Jamais connectés_, _Inscrits ces 30 derniers jours_, _Utilisateurs bloqués_ : seulement celles auxquelles le fournisseur sait répondre) et vos **vues enregistrées**. Enregistrez la recherche, les filtres et le tri actuels sous un nom ; enregistrer sous un nom existant remplace la vue. Les vues enregistrées sont personnelles et gardent des dates fixes. Les propriétaires et administrateurs d'une organisation (et les administrateurs de l'instance) peuvent activer **Partager avec toute l'organisation** à l'enregistrement : la vue apparaît alors, marquée _Partagée_, pour tous les membres de l'organisation, et eux seuls peuvent la remplacer ou la supprimer.
+
+## Détail d'un utilisateur
+
+Cliquez sur un utilisateur pour ouvrir sa page. Elle présente :
+
+| Section            | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profil             | Nom, e-mail, téléphone, photo ; modifiable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Rôles / groupes    | Attribuer des rôles ou des groupes (voir plus bas)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Métadonnées        | Métadonnées, attributs ou claims personnalisés ; modifiables (voir plus bas)                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Identités          | Connexions sociales et d'entreprise liées ; à dissocier quand c'est possible                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Devices & sessions | Les appareils et les sessions actives de l'utilisateur, quand le fournisseur les liste (voir [appareils](#appareils)) ; **Revoke all** déconnecte l'utilisateur partout                                                                                                                                                                                                                                                                                                                                                                |
+| Historique         | Le journal du fournisseur sur l'utilisateur, du plus récent au plus ancien : connexions avec IP, appareil et application, et autres événements (Auth0, Keycloak et Entra ID seulement : voir les [journaux d'audit](/fr/docs/aums/features/audit-logs/#support-par-fournisseur)). Les fournisseurs sans journal (Ory, Cognito, Firebase, SuperTokens, Better Auth, SCIM) montrent à la place les modifications faites via AUMS. Les modifications faites par AUMS indiquent qui les a faites et ce qu'elles ont changé (bloqué, débloqué, email modifié...) |
+
+## Actions de support
+
+Le menu **Actions** de la page de détail lance les actions que le fournisseur prend en charge. Chacune est enregistrée dans le [journal d'audit des actions admin](/fr/docs/aums/features/audit-logs/).
+
+| Action                                | Auth0 | Keycloak | Ory | Cognito | Firebase | Entra | SCIM | SuperTokens | Better Auth |
+| ------------------------------------- | :---: | :------: | :-: | :-----: | :------: | :---: | :--: | :---------: | :---------: |
+| Bloquer / débloquer                   |  ✅   |    ✅    | ✅  |   ✅    |    ✅    |  ✅   |  ✅  |      —      |     ✅      |
+| Envoyer un e-mail de réinitialisation |  ✅   |    ✅    |  —  |   ✅    |    —     |   —   |  —   |      —      |     ✅      |
+| Renvoyer l'e-mail de vérification     |  ✅   |    ✅    |  —  |    —    |    —     |   —   |  —   |      —      |     ✅      |
+| Réinitialiser la MFA                  |  ✅   |    ✅    | ✅  |   ✅    |    —     |  ✅   |  —   |      —      |      —      |
+| Lister les sessions et déconnecter    |  ✅   |    ✅    | ✅  |    —    |    —     |   —   |  —   |      —      |     ✅      |
+| Déconnecter partout seulement         |   —   |    —     |  —  |   ✅    |    ✅    |  ✅   |  —   |     ✅      |      —      |
+| Dissocier une identité                |  ✅   |    ✅    |  —  |    —    |    ✅    |   —   |  —   |      —      |      —      |
+
+<Aside type="caution">
+  Keycloak, Ory, SCIM et Better Auth sont couverts par des tests sur de vrais
+  serveurs. Les implémentations Auth0, Cognito, Entra et Firebase sont vérifiées
+  par le typage et partagent la logique testée, mais n'ont pas été exécutées sur
+  de vrais tenants.
+</Aside>
+
+Keycloak envoie l'e-mail de réinitialisation et celui de vérification via les paramètres e-mail du realm : configurez-les d'abord dans Keycloak. Better Auth les envoie via les fonctions `sendResetPassword` et `sendVerificationEmail` de l'application : sans elles, les actions réussissent et aucun e-mail ne part. Firebase déconnecte l'utilisateur en révoquant ses jetons d'actualisation ; les jetons d'identité déjà émis restent valides jusqu'à leur expiration (jusqu'à une heure). La réinitialisation de la MFA et la déconnexion demandent une confirmation.
+
+## Appareils
+
+L'onglet **Devices & sessions** s'ouvre sur une carte **Devices** : les appareils sur lesquels l'utilisateur est connecté, une ligne par type d'appareil, navigateur et système (une mise à jour du navigateur ne crée pas un nouvel appareil), avec les adresses IP, le nombre de sessions et la dernière activité. Quand le fournisseur ne décrit pas l'appareil, AUMS lit le navigateur, le système et le type d'appareil (ordinateur, mobile, tablette, robot) dans le user agent de la session et le marque **Detected**. Le tableau des sessions affiche le même appareil ; survolez-le pour voir le user agent brut. L'[API](/fr/docs/aums/api/) le renvoie dans le champ `device` de chaque session.
+
+**Cognito** ne liste pas les sessions mais suit lui-même les appareils (quand le suivi des appareils est activé sur le user pool) : la carte affiche alors les appareils de Cognito, avec la dernière IP, la dernière connexion de chacun, et **Remembered** pour ceux que l'utilisateur a choisi de mémoriser. Cognito nomme un appareil d'après le user agent du navigateur (web) ou le modèle de l'appareil (applications mobiles) : AUMS lit le premier et affiche le second tel quel. **Sign Out Everywhere** n'oublie pas les appareils. L'API les renvoie sur `GET /api/v1/users/{id}/devices`.
+
+| Fournisseur | Ce que le fournisseur partage                                   | Détecté par AUMS                                         |    Dernière activité    |
+| ----------- | --------------------------------------------------------------- | -------------------------------------------------------- | :---------------------: |
+| Auth0       | Dernier user agent et dernière IP de la session                 | Navigateur, système et type d'appareil                   |           ✅            |
+| Ory         | User agent, IP et localisation (ville, pays)                    | Navigateur, système et type d'appareil                   |      — (ouverture)      |
+| Keycloak    | IP et applications connectées, sans user agent                  | Rien : la carte le dit                                   |           ✅            |
+| Cognito     | Sa propre liste d'appareils : nom, dernière IP, mémorisé ou non | Navigateur, système et type d'appareil des appareils web | ✅ (dernière connexion) |
+| Better Auth | User agent et IP de la session                                  | Navigateur, système et type d'appareil                   |      — (ouverture)      |
+| Autres      | Pas de liste de sessions ni d'appareils : pas d'appareils       | —                                                        |            —            |
+
+## Rôles et groupes
+
+Quand le fournisseur en a, la page de détail liste les rôles (Auth0, rôles du realm Keycloak, rôles SuperTokens, rôles Better Auth) ou les groupes (Cognito, groupes de sécurité Entra, groupes SCIM) attribuables, avec des cases à cocher. **Firebase et Ory n'ont ni rôles ni groupes** : la carte et l'action groupée ne sont pas affichées. Better Auth ne tient aucune liste de ses rôles : ils sont définis dans le code de l'application, AUMS propose donc ceux de `BETTERAUTH_ROLES` (`admin,user` par défaut), et un utilisateur garde toujours au moins un rôle. Les rôles que Keycloak donne à tout le monde ne sont pas proposés, ni les groupes Entra dont l'appartenance est calculée. 500 au plus sont listés. Les changements sont enregistrés avec le nom des rôles ajoutés et retirés.
+
+## Métadonnées
+
+Quand le fournisseur peut stocker des données libres sur un utilisateur, la carte de métadonnées a un bouton **Modifier** avec un éditeur JSON, vérifié à la frappe puis de nouveau côté serveur :
+
+| Fournisseur                 | Ce qui est modifiable                                                 | Limites                                                                                                       |
+| --------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Auth0                       | Métadonnées utilisateur et d'application                              | JSON, 16 Ko chacune, clés réservées d'Auth0 refusées                                                          |
+| Keycloak                    | Attributs                                                             | texte, nombres, booléens ou listes ; 8 Ko                                                                     |
+| Firebase                    | Claims personnalisés                                                  | JSON, 1 000 octets, claims standard du jeton refusés                                                          |
+| Ory                         | Métadonnées admin (`metadata_admin`) et publiques (`metadata_public`) | JSON, 16 Ko chacune ; la clé `tenant` des métadonnées admin est conservée : elle lie une identité à un tenant |
+| Cognito                     | Attributs personnalisés (`custom:`)                                   | texte, nombres ou booléens, 2 Ko ; seuls les attributs définis par le user pool                               |
+| SuperTokens                 | Métadonnées utilisateur                                               | JSON, 16 Ko ; les clés du nom (`first_name`, `last_name`) sont gérées par AUMS                                |
+| Entra ID, SCIM, Better Auth | Rien n'est modifiable                                                 |                                                                                                               |
+
+Enregistrer remplace le contenu : les clés omises sont supprimées. Le journal d'audit garde le nom des clés, jamais leurs valeurs.
+
+<Aside type="note">
+  Keycloak supprime sans rien dire les attributs que son profil utilisateur ne
+  déclare pas, sauf si **Attributs non gérés** est activé (Paramètres du realm,
+  Général). AUMS le détecte et vous le dit au lieu d'annoncer un succès.
+</Aside>
+
+### Champs de métadonnées
+
+À partir de l'offre **Team**, **Paramètres > Champs de métadonnées** (_Metadata fields_) définit ce que contient chaque métadonnée, pour que les admins remplissent un formulaire sur la page de l'utilisateur au lieu de modifier du JSON. Chaque champ a une clé, un libellé, un texte d'aide, un type (texte, nombre entier, nombre, oui/non, liste de textes) et des règles : obligatoire, valeurs autorisées (proposées en choix), longueur minimale et maximale, motif (expression régulière), format (adresse e-mail, URL, date, date et heure), minimum et maximum, ou nombre de valeurs d'une liste. Vous pouvez aussi refuser les clés qu'aucun champ ne définit.
+
+Les champs sont stockés sous forme de [JSON Schema](https://json-schema.org/) (draft 2020-12) : l'onglet **JSON Schema** l'affiche et en accepte un collé, limité à ce qu'un formulaire peut montrer (un objet dont les propriétés sont du texte, des nombres, des booléens ou des listes de textes). Ils s'appliquent à tout l'annuaire, comme le fournisseur : les admins d'une organisation liée à un seul tenant les voient sans pouvoir les modifier. Les changements sont enregistrés dans le journal d'audit.
+
+Les règles sont vérifiées dans le formulaire, puis côté serveur pour la console, l'[API](/fr/docs/aums/api/) et les [imports](#import-et-export), en plus des limites du fournisseur ci-dessus. Les valeurs que les annuaires qui ne stockent que du texte renvoient en texte (Keycloak, Cognito) sont lues dans le type que déclare le champ. Les clés qu'aucun champ ne définit sont conservées telles quelles et affichées sous les champs.
+
+Sur la page de l'utilisateur, **Developer mode (JSON)** repasse toutes les métadonnées en affichage et éditeur JSON ; les règles des champs s'appliquent toujours. Le choix est mémorisé dans le navigateur.
+
+**Import from provider** part des champs que le fournisseur déclare lui-même, à relire avant d'enregistrer :
+
+| Fournisseur                                    | Champs importés                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Keycloak                                       | Le profil utilisateur du realm (Keycloak 24+), sauf `username`, `email`, `firstName`, `lastName` et les attributs que les admins ne peuvent pas modifier. Les validateurs `length`, `pattern`, `options`, `integer`, `double`, `email`, `uri` et `iso-date` deviennent des règles, les attributs multivalués des listes. Les autres clés sont refusées sauf si **Attributs non gérés** permet aux admins de les modifier |
+| Cognito                                        | Les attributs personnalisés modifiables du user pool, avec leur type et leurs contraintes de longueur ou de valeur. Les autres clés sont refusées : Cognito ne prend aucun attribut que le pool ne définit pas                                                                                                                                                                                                           |
+| Auth0, Firebase, Ory, SuperTokens, Better Auth | Rien : leurs métadonnées n'ont pas de forme déclarée. Définissez les champs à la main                                                                                                                                                                                                                                                                                                                                    |
+| Entra ID, SCIM                                 | Pas de métadonnées modifiables                                                                                                                                                                                                                                                                                                                                                                                           |
+
+Un motif que seul Java sait lire (Keycloak) est laissé de côté, et le champ gardé.
+
+## Créer un utilisateur
+
+Depuis la liste, cliquez sur **Créer un utilisateur**. Le formulaire demande les identifiants qu'utilise votre base d'utilisateurs, et marque ceux qui sont requis :
+
+| Fournisseur                        | Identifiants                                                                                                                                                                                                        |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth0                              | Selon la connexion : un e-mail pour une base de données (plus un nom d'utilisateur si elle l'exige, ou ses identifiants flexibles), un numéro de téléphone pour SMS, un e-mail pour le sans mot de passe par e-mail |
+| Amazon Cognito                     | Selon le groupe d'utilisateurs : son e-mail et/ou son numéro de téléphone quand les utilisateurs se connectent avec, sinon un nom d'utilisateur (l'e-mail s'il est laissé vide)                                     |
+| Keycloak                           | Un e-mail dans un realm avec « Email as username », sinon un nom d'utilisateur (l'e-mail s'il est laissé vide)                                                                                                      |
+| Firebase                           | Un e-mail, un numéro de téléphone, ou les deux                                                                                                                                                                      |
+| Ory                                | Les traits identifiants du schéma d'identité (e-mail, nom d'utilisateur, téléphone)                                                                                                                                 |
+| SCIM                               | Un userName (l'e-mail s'il est laissé vide)                                                                                                                                                                         |
+| Entra ID, SuperTokens, Better Auth | Un e-mail                                                                                                                                                                                                           |
+
+Les numéros de téléphone sont au format international (`+14155550123`). Le nom, le mot de passe et l'indicateur « vérifié » sont optionnels. L'import CSV et `POST /api/v1/users` suivent les mêmes règles.
+
+### Méthode de connexion
+
+Le formulaire demande aussi **comment l'utilisateur se connectera**, et ne demande un mot de passe que lorsque cela s'applique :
+
+| Méthode                                     | Ce qui se passe                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Définir un mot de passe**                 | Vous choisissez le mot de passe (8 caractères au moins ; les règles du fournisseur sont affichées quand il les indique : Cognito, Keycloak). Il est obligatoire.                                                                                                                                                                         |
+| **Envoyer une invitation**                  | Pas de mot de passe : l'utilisateur reçoit un e-mail pour définir le sien. Cognito l'envoie lui-même ; ailleurs AUMS envoie l'e-mail de réinitialisation du fournisseur juste après la création (consigné comme une réinitialisation). Proposé seulement si le fournisseur peut en envoyer un : Auth0, Cognito, Keycloak et Better Auth. |
+| **Social, entreprise ou sans mot de passe** | Ni mot de passe ni e-mail : l'utilisateur se connecte par une autre connexion.                                                                                                                                                                                                                                                           |
+
+Le serveur l'applique : un mot de passe est refusé avec les deux dernières méthodes, et obligatoire avec la première. Si l'e-mail d'invitation ne peut pas être envoyé, l'utilisateur est créé et le message le dit : envoyez une réinitialisation de mot de passe depuis sa page.
+
+## Import et export
+
+**Importer** prend un fichier CSV identifiant chaque utilisateur par `email`, `username` ou `phone_number` (selon ce qu'exige la base d'utilisateurs, voir ci-dessus) et, en option, `name`, `email_verified` et `blocked` (`true` ou `false`), `roles` (noms ou identifiants, séparés par `;`) et `metadata` (un objet JSON, écrit dans le principal compartiment de métadonnées du fournisseur), quand le fournisseur les prend en charge : téléchargez un modèle depuis la fenêtre. Jusqu'à 2 000 utilisateurs et 1 Mo par fichier. AUMS prévisualise le fichier, ignore les lignes en erreur (e-mails invalides ou répétés) en les indiquant, puis crée les utilisateurs quelques-uns à la fois avec une barre de progression. Chaque création est enregistrée comme si vous aviez créé l'utilisateur à la main. Les échecs (un utilisateur déjà existant, par exemple) sont listés et téléchargeables en CSV. Les mots de passe ne sont pas importés.
+
+Avant d'importer, **Vérifier par rapport à l'annuaire** demande au serveur ce que le fichier ferait, sans rien écrire : combien de lignes créeraient un utilisateur, quels e-mails l'annuaire a déjà, et quels rôles le fichier nomme que l'organisation ne peut pas attribuer (ou quelles colonnes le fournisseur ne peut pas appliquer). Choisissez ce qui arrive à un e-mail qui existe déjà : l'**ignorer** (l'utilisateur reste tel quel et il est signalé) ou le **mettre à jour** avec les colonnes que le fichier remplit (une cellule vide ne change rien). Les rôles et les métadonnées s'ajoutent à ceux de l'utilisateur, sans jamais en retirer.
+
+Un import survit à un onglet fermé ou à une connexion perdue : il garde sa place sur le serveur. Rouvrez **Importer** et la liste **Imports en cours** le montre, avec son avancement : **Reprendre** continue à partir de la ligne suivante (les utilisateurs déjà créés ne sont pas recréés), **Annuler** abandonne les lignes pas encore importées (les utilisateurs déjà créés restent, et l'annulation est consignée dans le journal d'audit). Les imports terminés sont conservés 30 jours.
+
+**Exporter en CSV** télécharge les utilisateurs de la recherche en cours, filtres compris, avec identifiant, e-mail, nom, vérification et blocage, téléphone, date de création et dernière connexion (jusqu'à 10 000 utilisateurs). Il faut le droit d'écriture, pas seulement de lecture, car il livre les données personnelles de tous, et l'export est enregistré dans le journal d'audit. Les cellules qu'un tableur exécuterait comme une formule sont neutralisées.
+
+**Exporter pour réimport** ajoute les colonnes `roles` et `metadata` (quand le fournisseur en a) pour que le fichier puisse être importé à nouveau : avec les rôles, l'export est limité à 2 000 utilisateurs car chacun coûte un appel au fournisseur.
+
+## Supprimer un utilisateur
+
+<Aside type="caution">
+  La suppression d'un utilisateur est définitive et le retire de votre
+  fournisseur. Elle ne peut pas être annulée.
+</Aside>
+
+La suppression demande de **saisir l'e-mail de l'utilisateur** (ou `delete` pour plusieurs) et propose un **motif** facultatif, conservé dans le journal d'audit. Au niveau Business, un second administrateur peut être exigé pour [approuver les suppressions](/fr/docs/aums/features/approvals/).
+
+## Chiffres du tableau de bord
+
+Les chiffres sur les utilisateurs du tableau de bord viennent des statistiques du fournisseur quand il en a, et sinon de la lecture de l'annuaire (jusqu'à 2 000 utilisateurs, signalé quand c'est un échantillon) :
+
+| Fournisseur | Donné par le fournisseur (exact)                                                                            | Lu depuis les utilisateurs                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| Auth0       | Inscriptions et connexions par jour (statistiques quotidiennes du tenant), utilisateurs actifs sur 30 jours | Parts de bloqués et de vérifiés, jamais connectés |
+| Keycloak    | Nombre d'utilisateurs, de bloqués et d'e-mails vérifiés                                                     | Inscriptions par semaine, dernières connexions    |
+| Autres      |                                                                                                             | Tout                                              |
+
+Une organisation limitée à une partie de l'annuaire (une connexion Auth0, une liaison de tenant) lit toujours ses utilisateurs : les chiffres du fournisseur couvrent tout l'annuaire. Les connexions d'Auth0 sont de vraies connexions, hors appels d'AUMS ; sans elles, le graphique montre les utilisateurs par jour de leur dernière connexion.

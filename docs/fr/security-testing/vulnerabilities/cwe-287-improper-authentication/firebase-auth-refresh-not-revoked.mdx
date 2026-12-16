@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication : Jeton d'actualisation non révoqué après changement d'identifiants"
+description: "Volet jeton d'actualisation du test de cycle de vie de session : si le jeton d'actualisation antérieur au changement fonctionne encore auprès du service Secure Token, les jetons d'actualisation ne sont pas révoqués au changement d'identifiants ou à la déconnexion."
+vulnerability:
+  finding: "auth-refresh-not-revoked"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"baasguard":["firebase.auth.refresh_not_revoked"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","session-management"]
+---
+Volet jeton d'actualisation du test de cycle de vie de session : si le jeton d'actualisation antérieur au changement fonctionne encore auprès du service Secure Token, les jetons d'actualisation ne sont pas révoqués au changement d'identifiants ou à la déconnexion.
+
+## Exemple
+
+Après la déconnexion ou un changement d’identifiants, le jeton d’actualisation est toujours accepté par le service Secure Token :
+
+```bash
+curl -X POST "https://securetoken.googleapis.com/v1/token?key=<api-key>" \
+  -d "grant_type=refresh_token&refresh_token=<token-from-before>"
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les jetons d’actualisation n’expirent pas d’eux-mêmes : un jeton divulgué donne un accès durable qui survit aux actions censées le couper.
+
+## Comment corriger ?
+
+Appelez `revokeRefreshTokens` lors d’un changement d’identifiants, d’une déconnexion de tous les appareils et de la désactivation d’un compte. Vérifiez avec `checkRevoked` sur les points sensibles et gardez des durées de vie courtes pour les jetons d’identité.
+
+```js
+await getAuth().revokeRefreshTokens(uid)
+```

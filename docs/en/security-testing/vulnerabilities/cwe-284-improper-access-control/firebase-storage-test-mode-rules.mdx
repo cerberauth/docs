@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Storage: Test-Mode Rules Still Active"
+description: "Unauthenticated list/upload succeeding is the practical signature of leftover test-mode Storage rules (if request.time < ...). Tentative on the rule-text claim; derived from the public read and write check on Storage."
+vulnerability:
+  finding: "storage-test-mode-rules"
+  severity: "Critical"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.test_mode_rules"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","insecure-defaults"]
+---
+Unauthenticated list/upload succeeding is the practical signature of leftover test-mode Storage rules (if request.time &lt; ...). Tentative on the rule-text claim; derived from the public read and write check on Storage.
+
+## Example
+
+Rules generated in test mode open the bucket until a date. When that date is pushed back or forgotten, the bucket stays open:
+
+```txt
+match /{allPaths=**} {
+  allow read, write: if request.time < timestamp.date(2030, 1, 1);
+}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The same impact as public read and write rules: files can be listed, downloaded, uploaded and overwritten by anyone.
+
+## How to remediate?
+
+Replace the time-based rule with explicit per-path rules before launch, and block date-based open rules in code review.
+
+```txt
+match /{allPaths=**} {
+  allow read, write: if false;
+}
+```

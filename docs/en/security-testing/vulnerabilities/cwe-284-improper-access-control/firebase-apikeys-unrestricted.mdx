@@ -1,0 +1,51 @@
+---
+title: "Firebase Project Configuration: Unrestricted API Key"
+description: "The Firebase Web API key is accepted from an arbitrary HTTP Referer with no API_KEY_HTTP_REFERRER_BLOCKED / API_KEY_SERVICE_BLOCKED, so it carries no referrer/app/service restriction. A public web key is normal; the lack of restrictions is the finding."
+vulnerability:
+  finding: "apikeys-unrestricted"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.apikeys.unrestricted_api_key"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","api-keys"]
+---
+The Firebase Web API key is accepted from an arbitrary HTTP Referer with no API_KEY_HTTP_REFERRER_BLOCKED / API_KEY_SERVICE_BLOCKED, so it carries no referrer/app/service restriction. A public web key is normal; the lack of restrictions is the finding.
+
+## Example
+
+A request carrying a made-up `Referer` is accepted, so the key is not tied to any website, app or API:
+
+```bash
+curl "https://identitytoolkit.googleapis.com/v1/projects?key=<api-key>" -H "Referer: https://evil.example"
+# restricted key → API_KEY_HTTP_REFERRER_BLOCKED
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the API Keys & Project Configuration backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The web API key is public by design, but without restrictions it can call any enabled Google API on your project, such as Maps or Translation, which a third party can bill to you.
+
+## How to remediate?
+
+In Google Cloud, restrict each key by application (HTTP referrers, Android package and certificate, iOS bundle ID) and to the APIs the app calls. Use separate keys per platform.
+
+```bash
+gcloud services api-keys update <key-id> \
+  --allowed-referrers="https://app.example.com/*" \
+  --api-target=service=identitytoolkit.googleapis.com \
+  --api-target=service=firestore.googleapis.com
+```

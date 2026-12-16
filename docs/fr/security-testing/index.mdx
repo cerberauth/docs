@@ -1,0 +1,56 @@
+---
+title: Tests de sécurité
+description: Outils open source qui détectent les problèmes d'authentification, d'autorisation et de configuration dans les API, les JWT, les backends Firebase, les reverse proxies et les caches HTTP.
+sidebar:
+  order: 0
+---
+
+import { CardGrid, LinkCard } from '@/components/docs'
+
+Les outils de test de sécurité CerberAuth sondent des cibles en production comme le ferait un attaquant, et rapportent ce qu'ils trouvent avec sa sévérité, sa classification et la façon de le corriger. Chaque outil s'utilise en ligne de commande et dans GitHub Actions.
+
+## Choisir un outil
+
+<CardGrid>
+  <LinkCard
+    title="VulnAPI"
+    description="DAST open source qui analyse les API à la recherche de vulnérabilités et de risques de sécurité."
+    href="/fr/docs/vulnapi/"
+  />
+  <LinkCard
+    title="JWTop"
+    description="Boîte à outils JWT : décoder, vérifier, créer, signer, casser et exploiter des JSON Web Tokens."
+    href="/fr/docs/jwtop/"
+  />
+  <LinkCard
+    title="BaaSGuard"
+    description="Scanner DAST boîte noire pour Firebase : Firestore, Realtime Database, Auth, Storage, Functions et plus."
+    href="/fr/docs/baasguard/"
+  />
+  <LinkCard
+    title="ProxyAudit"
+    description="Scanner de reverse proxy et de passerelle d'API : TLS, en-têtes de sécurité, frontières de confiance des en-têtes et interfaces d'administration exposées."
+    href="/fr/docs/proxyaudit/"
+  />
+  <LinkCard
+    title="Cache Detective"
+    description="Analyse du comportement des caches HTTP et des CDN : cacheabilité, clés de cache, empoisonnement et déception."
+    href="/fr/docs/cache-detective/"
+  />
+</CardGrid>
+
+| Vous voulez tester                               | Utilisez                                                                             |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Une API REST ou GraphQL                          | [VulnAPI](/fr/docs/vulnapi/)                                        |
+| La gestion des JSON Web Tokens par un service    | [JWTop](/fr/docs/jwtop/) ou [VulnAPI](/fr/docs/vulnapi/) |
+| Un projet Firebase                               | [BaaSGuard](/fr/docs/baasguard/)                                    |
+| Un reverse proxy ou une passerelle d'API         | [ProxyAudit](/fr/docs/proxyaudit/)                                  |
+| Un CDN ou un cache HTTP devant votre service     | [Cache Detective](/fr/docs/cache-detective/)                        |
+
+## Comprendre ce qui a été trouvé
+
+Le [catalogue de vulnérabilités](/fr/docs/security-testing/vulnerabilities/) comporte une page par vulnérabilité : ce que c'est, sa sévérité, comment la détecter avec chaque outil, l'impact et la façon de la corriger. Une vulnérabilité détectée par plusieurs outils a une seule page, avec une section de détection pour chacun.
+
+## Construire vos propres contrôles
+
+La section [bibliothèques](/fr/docs/libraries/) documente harnessx, un moteur d'orchestration de contrôles pour Go, et reportx, qui transforme des résultats bruts en rapports standardisés.

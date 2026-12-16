@@ -1,0 +1,46 @@
+---
+title: "stale-while-revalidate / stale-if-error Not Honored"
+description: "The fronting cache declares stale-while-revalidate or stale-if-error but does not behave as declared."
+vulnerability:
+  finding: "stale-directives-not-honored"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.stale_serving"]}
+  tags: ["caching"]
+---
+The `stale-while-revalidate` and `stale-if-error` directives ([RFC 5861](https://www.rfc-editor.org/rfc/rfc5861)) allow a cache to serve stale content while it refreshes in the background, or when the origin is failing. Declaring them is not enough: the fronting cache has to honor them.
+
+## Example
+
+The origin declares stale-serving directives, but the cache returns a miss and waits for the origin instead of serving the stale copy:
+
+```http
+Cache-Control: max-age=60, stale-while-revalidate=300, stale-if-error=86400
+# after 61 s with the origin down: expected a stale 200, got 502
+```
+
+## What is the impact?
+
+Visitors wait for a synchronous origin fetch, or receive a `5xx` during an origin failure, when the declared directives promised a stale response.
+
+## How to detect it?
+
+### With Cache Detective
+
+It only runs against a resource that already declares one of the two directives. For `stale-while-revalidate`, it requests the resource once for a baseline, waits for the stale window (capped by `--stale-window-max-wait`, default `30s`), and checks that a stale response is served promptly and that a background refresh happens. Not honored is Low.
+
+`stale-if-error` is only tested with `--aggressive`: the check sends a probe header (`X-Cache-Detective-Simulate-Error`) that an instrumented origin can use to simulate a failure. A real origin ignores it, in which case the result stays inconclusive. A `5xx` instead of the last known-good response is Medium.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## How to remediate?
+
+Enable the stale-serving feature of the CDN so that it matches the directives, or remove the directives that the cache does not support.
+
+## References
+
+- [RFC 5861: HTTP Cache-Control Extensions for Stale Content](https://www.rfc-editor.org/rfc/rfc5861)

@@ -1,0 +1,65 @@
+---
+title: Posture de sécurité
+description: Un inventaire noté de vos clients OAuth/OIDC avec des constats concrets. Tous les plans peuvent lancer un scan à la demande ; l'historique, la planification et les exceptions nécessitent Team ou Business.
+sidebar:
+  order: 7
+---
+
+Taco analyse les clients de votre fournisseur d'identité et signale ce qui est risqué : un flux implicite, une URI de redirection avec joker, un client sans propriétaire. Aucun changement de workflow n'est nécessaire.
+
+## Ce que fait un scan
+
+Un scan liste les clients du fournisseur (jusqu'à `PROVIDER_CLIENTS_MAX` ; le résultat indique quand la liste est **tronquée**), charge en masse les propriétaires, enregistrements et exceptions, puis exécute chaque contrôle sur chaque client OAuth/OIDC. Il n'effectue aucun appel au fournisseur en dehors de la liste. Les clients SAML ne sont pas encore analysés.
+
+Les contrôles dont le fournisseur ne peut pas fournir les données (par exemple l'obligation de PKCE, ou la dernière utilisation d'un client) sont indiqués comme **non évalués** : ils ne sont jamais présentés comme réussis.
+
+| Contrôle                              | Sévérité | Constat lorsque…                                                                             |
+| ------------------------------------- | -------- | -------------------------------------------------------------------------------------------- |
+| `redirect.wildcard`                   | critique | une URI de redirection contient `*`                                                          |
+| `auth.public-with-client-credentials` | critique | un client sans authentification a le flux client credentials                                 |
+| `grant.implicit`                      | élevée   | le flux implicite est activé                                                                 |
+| `grant.password`                      | élevée   | le flux resource owner password est activé                                                   |
+| `redirect.http`                       | élevée   | une URI de redirection est en `http://` hors boucle locale                                   |
+| `pkce.not-required`                   | élevée   | un client public en flux code n'est pas obligé d'utiliser PKCE (si le fournisseur l'indique) |
+| `policy.blocked-grant`                | élevée   | le client a un type de flux bloqué par la politique de plateforme                            |
+| `redirect.loopback-in-web`            | moyenne  | un client web confidentiel redirige vers la boucle locale                                    |
+| `logout.wildcard`                     | moyenne  | une URI de redirection post-déconnexion contient `*`                                         |
+| `auth.spa-with-secret`                | moyenne  | une application navigateur ou native utilise un secret client                                |
+| `ownership.none`                      | moyenne  | aucune organisation ne possède le client (plans avec organisations)                          |
+| `scope.reserved-prefix`               | moyenne  | un scope utilise un préfixe réservé par la politique de plateforme                           |
+| `secret.old`                          | moyenne  | le secret est plus ancien que `maxSecretAgeDays` de la plateforme                            |
+| `activity.unused`                     | moyenne  | aucun jeton émis depuis 90 jours (si le fournisseur l'indique)                               |
+| `redirect.none`                       | faible   | le flux code est activé mais il n'y a aucune URI de redirection                              |
+| `ownership.no-contact`                | faible   | ni contact ni administrateur d'application                                                   |
+| `metadata.no-name`                    | faible   | le client n'a pas de nom                                                                     |
+| `workflow.unmanaged`                  | info     | aucun enregistrement ne gère le client (si le workflow de clients est actif)                 |
+
+## Score
+
+Chaque client part de 100 et perd 40 par constat critique, 20 par constat élevé, 8 par constat moyen et 3 par constat faible (jamais en dessous de 0). Le score de l'instance ou d'une organisation est la moyenne des scores de ses clients.
+
+## Accepter un risque
+
+Un constat peut être **accepté** pour un client, avec une raison et éventuellement une date d'expiration. Un constat accepté est conservé mais ne compte plus dans le score ; une fois l'expiration passée, il compte à nouveau.
+
+## Historique, planification et événements (Team et Business)
+
+- Les scans et leurs constats sont conservés (les 30 derniers), chaque constat avec l'organisation qui possédait le client à ce moment-là : un client déplacé vers une autre organisation est signalé sous la nouvelle au scan suivant.
+- Un scan s'exécute chaque jour à 03:00 UTC, derrière un verrou pour qu'un seul réplica le lance.
+- Les scans sont enregistrés dans le journal d'audit (`posture.scan`), et chaque nouveau constat de sévérité élevée ou plus déclenche `posture.finding.new`, que les [webhooks](/fr/docs/iam-administration/platform/webhooks/) existants livrent.
+
+## Où le voir
+
+L'entrée **Sécurité** affiche le score (avec la tendance par rapport au scan précédent), les constats par sévérité et un tableau des contrôles ; cliquez sur un nombre pour voir ses constats. Chaque page de client a une carte **Sécurité** avec ses constats, quoi faire pour chacun et, pour les personnes ayant les droits d'administration sur le client, **Accepter le risque**. Une carte du tableau de bord affiche le score et les constats critiques et élevés ouverts. Lancer un scan est réservé aux propriétaires et administrateurs d'organisation et aux administrateurs d'instance, au plus une fois toutes les 5 minutes, et est audité.
+
+Les membres d'une organisation ne voient que les constats des clients que leur organisation possède ; les clients sans propriétaire ne sont visibles que des administrateurs d'instance.
+
+## Exports
+
+`GET /api/posture/export?format=csv|json|html` (session connectée, audité comme `posture.export`) : CSV avec une ligne par constat, JSON avec le résumé et les constats, ou rapport HTML autonome (CSS en ligne, sans script) à imprimer en PDF depuis le navigateur. Les exports ne contiennent jamais de secret client.
+
+## API publique
+
+Avec le scope `posture:read` : `GET /api/v1/organizations/{organizationId}/posture` (résumé du dernier scan) et `.../posture/findings` (pagination par curseur ; filtres `severity`, `checkId`, `status`, `q`), limités à l'organisation comme `/clients`.
+
+Avec le plan Lite, ou sans base de données, un scan donne le même résultat sans le conserver : il n'y a pas d'historique.

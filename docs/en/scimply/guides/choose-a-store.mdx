@@ -1,0 +1,139 @@
+---
+title: Choose a store
+description: Pick where SCIMply keeps provisioned users and groups. PostgreSQL, MySQL, MongoDB, a SCIM proxy or memory, with the data layout your application can read.
+sidebar:
+  order: 1
+---
+
+import { Aside, Tabs, TabItem } from '@/components/docs'
+
+The `store` section of the config selects where SCIMply persists users and groups.
+
+| Store      | `store.type` | Use it for                                                                  |
+| ---------- | ------------ | --------------------------------------------------------------------------- |
+| In-memory  | `memory`     | Development, tests and demos. Data is lost on restart. This is the default. |
+| PostgreSQL | `postgres`   | Production, when your application already uses PostgreSQL.                  |
+| MySQL      | `mysql`      | Production on MySQL or MariaDB.                                             |
+| MongoDB    | `mongodb`    | Production on MongoDB.                                                      |
+| SCIM proxy | `scim`       | Fronting an existing SCIM server, including a SCIM 1.1 one.                 |
+
+Every field is listed in the [configuration reference](/docs/scimply/reference/configuration/#store).
+
+## Database stores
+
+<Tabs syncKey="store">
+  <TabItem label="PostgreSQL">
+
+```yaml
+store:
+  type: postgres
+  postgres:
+    dsn: "postgres://scim:secret@db:5432/scimdb?sslmode=require"
+    table_prefix: "scim_"
+    auto_migrate: true
+```
+
+  </TabItem>
+  <TabItem label="MySQL / MariaDB">
+
+```yaml
+store:
+  type: mysql
+  mysql:
+    dsn: "scim:secret@tcp(db:3306)/scimdb?parseTime=true"
+    table_prefix: "scim_"
+    auto_migrate: true
+```
+
+  </TabItem>
+  <TabItem label="MongoDB">
+
+```yaml
+store:
+  type: mongodb
+  mongodb:
+    uri: "mongodb://scim:secret@mongo:27017"
+    database: "scimdb"
+    collection_prefix: "scim_"
+    auto_migrate: true
+```
+
+  </TabItem>
+</Tabs>
+
+<Aside type="caution">
+  `auto_migrate` defaults to `false`, and SCIMply then creates no tables or
+  collections. Set it to `true` for the first start so it creates them. For the
+  SQL stores it only creates what is missing, so leaving it on is safe. You can
+  switch it off afterwards and run the service with a database account that has
+  no schema rights.
+</Aside>
+
+<Aside type="note">
+  The connection string is read from the config file as written. Environment
+  variables are not expanded in it. Keep the file in a secret store, for example
+  a Kubernetes Secret, rather than in version control. Only the authentication
+  tokens can come from environment variables or files, see
+  [Authentication and security](/docs/scimply/guides/authentication-and-security/).
+</Aside>
+
+### The data layout
+
+Each resource type gets its own table or collection, named with the prefix, the lowercase resource type and an `s`. With the default prefix, users go to `scim_users` and groups to `scim_groups`.
+
+In PostgreSQL a table has these columns:
+
+| Column          | Content                                                              |
+| --------------- | -------------------------------------------------------------------- |
+| `id`            | The SCIM `id`, a primary key                                         |
+| `external_id`   | The `externalId` sent by the identity provider                       |
+| `user_name`     | The `userName`, unique in the users table                            |
+| `active`        | Whether the account is active                                        |
+| `meta_created`  | Creation time                                                        |
+| `meta_last_mod` | Last modification time                                               |
+| `meta_version`  | The version used for the ETag                                        |
+| `data`          | The full SCIM resource as `JSONB`                                    |
+| `schemas`       | The SCIM schema URNs of the resource                                 |
+
+The scalar columns hold the attributes you query most, and the complete resource is in `data`. This is how your application reads provisioned identities. For example, to list active users with their email addresses:
+
+```sql
+SELECT user_name, data -> 'name' ->> 'formatted' AS name, data -> 'emails' -> 0 ->> 'value' AS email
+FROM scim_users
+WHERE active;
+```
+
+<Aside type="tip">
+  Treat the tables as read-only from your application. Write through the SCIM
+  API so that `meta.version`, ETags and group memberships stay consistent.
+</Aside>
+
+MySQL uses the same table naming with a JSON column. MongoDB stores one document per resource in `scim_users` and `scim_groups`.
+
+### Filters and large data sets
+
+The server translates most RFC 7644 filters into a native query. A filter the store cannot translate, such as some complex value-path expressions, is evaluated in the service after loading candidates, up to a scan limit. A request beyond that limit fails with `400 tooMany` instead of returning truncated results. Filter on indexed attributes such as `userName`, which is what identity providers do.
+
+## Proxy to another SCIM server
+
+The `scim` store forwards every operation to an upstream SCIM server. SCIMply keeps no data of its own.
+
+```yaml
+store:
+  type: scim
+  scim:
+    base_url: "https://upstream.example.com/scim/v2"
+    token: "upstream-bearer-token"
+    version: "v2"   # "v1" or "1.1" for a SCIM 1.1 upstream
+    timeout: "30s"
+```
+
+Use it to:
+
+- **Expose a SCIM 2.0 interface in front of a SCIM 1.1 service.** Clients speak 2.0 to SCIMply, which translates to 1.1 toward the upstream.
+- **Add authentication and an audit trail** to a server that has neither.
+- **Present a stable URL and token** to identity providers while the real service moves.
+
+## Existing database schemas
+
+The service always uses the layout above. If you need SCIM attributes read from and written to the columns of an existing `accounts` table, or to custom collections, that is a feature of the connectors in the [Go library](/docs/scimply/library/reference/connectors/).

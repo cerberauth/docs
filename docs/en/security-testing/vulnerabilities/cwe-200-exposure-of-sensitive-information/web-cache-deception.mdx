@@ -1,0 +1,65 @@
+---
+title: "Web Cache Deception"
+description: "A dynamic, possibly authenticated page is served and cached under a URL that looks like a static asset, so anyone can request the cached copy."
+vulnerability:
+  finding: "web-cache-deception"
+  severity: "High"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"proxyaudit":["proxy.caching.cache_deception"],"cache-detective":["cache.cache_deception","cache.delimiter_deception"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","caching"]
+---
+import { Aside } from '@/components/docs'
+
+In web cache deception, the attacker tricks a cache into storing a victim’s private response. A path like `/account.js` or `/account/nonexistent.css` is still routed by the origin to the dynamic `/account` page, but the cache treats the static-looking suffix as cacheable. When the victim visits the crafted link, their authenticated response is stored, and the attacker requests the same URL.
+
+## Example
+
+The attacker lures a victim to a URL that the origin treats as the account page and the cache treats as a static asset:
+
+```bash
+# 1. the victim opens https://app.example.com/account/nothing.css   (origin returns /account)
+# 2. the cache stores it because of the .css extension
+# 3. the attacker requests the same URL without credentials
+curl https://app.example.com/account/nothing.css      # HIT, victim's page
+```
+
+## What is the impact?
+
+Disclosure of account pages, tokens and personal data to anyone who requests the cached URL. Severity ranges from Medium to Critical: a match is only reported once the stored content is confirmed private (the request carried credentials, or the body or `Set-Cookie` carries a PII, token or session marker), and it escalates to Critical when both hold.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`: a positive result means the probe planted content in a shared cache under an attacker-chosen path.
+</Aside>
+
+Appends a static-file extension or a nonexistent sub-path (`/nonexistent.js`, `.css`, `/nonexistent.jpg` and more) to the resource’s path, using the static extensions that CDNs cache by default, and checks whether the origin response is served, and looks cacheable, under that URL. It also tries origin-only path delimiters (`;`, `%00`, `%0a`, `$`) ahead of the plain suffixes, and, for each delimiter [confirmed origin-only](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/cache-origin-delimiter-discrepancy/) for the target, probes `<dynamic-path><delimiter><static-looking-suffix>` in both its encoded and decoded form. A match on a confirmed delimiter is reported as cache deception via confirmed origin delimiter, Medium to Critical.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+### With ProxyAudit
+
+<Aside type="caution">
+  Requires `--aggressive`: a positive result has planted content in a shared cache under an attacker-chosen path.
+</Aside>
+
+Appends a static-file extension or a nonexistent sub-path to the target’s own path and checks whether the origin serves the exact same response under that path, and whether it looks cacheable.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## How to remediate?
+
+Key the cache on the full normalized path, or disable caching for authenticated routes regardless of extension. Make the origin return `404` for sub-paths and suffixes of dynamic routes instead of serving the dynamic content, and send `Cache-Control: private, no-store` on authenticated responses.
+
+## References
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

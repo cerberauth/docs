@@ -1,0 +1,52 @@
+---
+title: "Firebase Firestore: Unrestricted List"
+description: "Tests whether a Firestore collection is bulk-listable without authentication, enabling full-dataset harvest."
+vulnerability:
+  finding: "firestore-unrestricted-list"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.unrestricted_list"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","public-access"]
+---
+Tests whether a Firestore collection is bulk-listable without authentication, enabling full-dataset harvest.
+
+## Example
+
+`allow read` includes `list`, so one request returns the whole collection, page after page:
+
+```bash
+curl "https://firestore.googleapis.com/v1/projects/<project-id>/databases/(default)/documents/orders?pageSize=300"
+# → nextPageToken lets the caller walk the entire collection
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+An attacker harvests the full dataset in a few requests instead of having to guess document IDs, which turns a weak per-document rule into a bulk data leak.
+
+## How to remediate?
+
+Split `read` into `get` and `list`. Allow `get` where it is needed, and only allow `list` for queries constrained to the caller’s own data.
+
+```txt
+match /orders/{orderId} {
+  allow get: if resource.data.userId == request.auth.uid;
+  allow list: if request.auth != null
+              && resource.data.userId == request.auth.uid;
+}
+```

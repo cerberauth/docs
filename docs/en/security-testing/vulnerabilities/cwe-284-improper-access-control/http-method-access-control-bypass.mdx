@@ -1,0 +1,42 @@
+---
+title: "Access Control Bypass via HTTP Method"
+description: "Access control that only gates the HTTP method it expects can be bypassed by sending the same request with another method."
+vulnerability:
+  finding: "http-method-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-650: Trusting HTTP Permission Methods on the Server Side","href":"https://cwe.mitre.org/data/definitions/650.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.method_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+Access control that only gates the HTTP method it expects can be bypassed by sending the same request with another method.
+
+## Example
+
+The rule restricts `GET`, and another method reaches the same handler:
+
+```bash
+curl -i https://app.example.com/admin            # 403
+curl -i -X POST https://app.example.com/admin       # 200
+curl -i -X HEAD https://app.example.com/admin       # 200
+```
+
+## What is the impact?
+
+A path denied for GET can still be reached with HEAD, POST, PUT, PATCH, DELETE or OPTIONS, exposing the same handler, and often its state-changing behavior, to unauthorized clients.
+
+## How to detect it?
+
+Probes the same fixed list of common protected paths and, for any that deny a `GET`, retries the identical path with `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, and `OPTIONS`. A verb that succeeds where `GET` was denied means the access control only gates the verb it expects instead of every verb the backend routes to that handler.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Apply the access-control check independent of the HTTP method, or deny by default and explicitly allow only the methods a path is meant to support.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/http-method-access-control-bypass/) for the impact and how it is detected by each tool.

@@ -1,0 +1,48 @@
+---
+title: "Firebase Remote Config: Sensitive Parameters"
+description: "A fetched Remote Config parameter looks like a credential or kill-switch (api key, secret, token, bearer/AIza patterns, URL with creds) that should not reach clients. Values are masked in evidence."
+vulnerability:
+  finding: "remoteconfig-sensitive-parameters"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-312: Cleartext Storage of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/312.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.sensitive_parameters"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","remote-config","information-disclosure"]
+---
+A fetched Remote Config parameter looks like a credential or kill-switch (api key, secret, token, bearer/AIza patterns, URL with creds) that should not reach clients. Values are masked in evidence.
+
+## Example
+
+A parameter that holds a credential is delivered to every client:
+
+```json
+{
+  "parameters": {
+    "stripe_secret_key": { "defaultValue": { "value": "sk_live_..." } },
+    "admin_api_url": { "defaultValue": { "value": "https://user:pass@internal.example.com" } }
+  }
+}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Remote Config backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Remote Config values reach every client, and so every attacker. A secret or credential in a parameter is public as soon as it is published.
+
+## How to remediate?
+
+Remove the value, rotate the credential, and keep secrets on the server in Secret Manager. Use Remote Config for non-sensitive settings only.

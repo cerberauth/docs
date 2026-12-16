@@ -1,0 +1,113 @@
+---
+title: Introduction
+description: JWTop est une boîte à outils JWT Open Source qui décode, vérifie, crée et signe des JSON Web Tokens, et teste les services à la recherche de vulnérabilités JWT.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Bienvenue dans la documentation de JWTop !
+
+## Qu'est-ce que JWTop ?
+
+JWTop est une boîte à outils Open Source en ligne de commande pour les JSON Web Tokens. Elle couvre tout le cycle de vie d'un JWT, de l'inspection d'un jeton jusqu'à vérifier si un service accepte des jetons forgés, et rapporte chaque vulnérabilité trouvée avec son niveau de risque, son score CVSS 4.0, sa CWE et sa catégorie OWASP.
+
+JWTop propose trois façons de travailler avec les jetons :
+* **Inspecter** : trouver, décoder, comparer et vérifier des jetons avec un secret HMAC, une clé PEM ou un point de terminaison JWKS.
+* **Créer** : générer des clés de signature, émettre de nouveaux jetons ou re-signer des jetons existants avec un autre algorithme ou une autre clé.
+* **Tester** : lancer toutes les attaques JWT sur un jeton, hors ligne ou contre un serveur réel, ou produire un seul jeton d'exploit pour des tests manuels.
+
+## Installation
+
+Avant de tester votre premier jeton avec JWTop, vous devez le télécharger et l'installer. Veuillez suivre les instructions sur la page [Installation](/fr/docs/jwtop/installation/).
+
+<Aside type="tip">Prêt à tester ? Suivez le guide [Première analyse](/fr/docs/jwtop/first-scan/).</Aside>
+
+## Utilisation
+
+### Inspecter un jeton
+
+Pour afficher l'en-tête et les claims d'un jeton, sans vérifier sa signature, exécutez la commande suivante :
+
+```bash
+jwtop decode [TOKEN]
+```
+
+Pour vérifier sa signature et ses claims standard :
+
+```bash
+jwtop verify [TOKEN] --secret [HMAC_SECRET]
+jwtop verify [TOKEN] --jwks [JWKS_URL]
+```
+
+### Créer un jeton
+
+Pour émettre un jeton de test signé, exécutez la commande suivante :
+
+```bash
+jwtop create --alg HS256 --secret [HMAC_SECRET] --sub user123 --exp 1h
+```
+
+### Tester un jeton
+
+Pour tester un jeton hors ligne, à partir du seul jeton, exécutez la commande suivante :
+
+```bash
+jwtop crack [TOKEN]
+```
+
+Pour tester comment un serveur traite des jetons forgés, indiquez un point de terminaison qui exige le jeton :
+
+```bash
+jwtop crack [TOKEN] --url [PROTECTED_URL]
+```
+
+Remplacez `[PROTECTED_URL]` par l'URL d'un point de terminaison qui exige un jeton valide. Pour produire un seul jeton d'exploit, utilisez [`jwtop exploit`](/fr/docs/jwtop/reference/cli/exploit/).
+
+## Résultats de sortie
+
+`jwtop crack` affiche un rapport de toutes les vulnérabilités détectées. En voici un exemple condensé :
+
+```
+JWT Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     (offline)
+  Tool:       jwtop 0.10.1
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     1
+  HIGH         0
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+CRITICAL FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Weak Secret
+    CWE:        CWE-345 – Insufficient Data Authenticity
+    CVSS 4.0:   9.3  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API2:2023
+```
+
+Consultez la référence des [Formats de sortie](/fr/docs/jwtop/reference/output-formats/) pour les champs du rapport, les formats JSON, SARIF et autres, et l'intégration CI/CD.
+
+## Vulnérabilités détectées
+
+Toutes les vulnérabilités détectées par le projet sont répertoriées à cette URL : [Vulnérabilités JWT détectées](/fr/docs/jwtop/vulnerabilities/).
+
+> Davantage de vulnérabilités seront ajoutées dans les prochaines versions. Si vous avez des suggestions ou des demandes concernant de nouvelles vulnérabilités à inclure, n'hésitez pas à ouvrir un ticket (issue) ou à soumettre une pull request.
+
+## Options supplémentaires
+
+Consultez la [Référence de la CLI](/fr/docs/jwtop/reference/cli/) pour obtenir la documentation complète des commandes.
+
+## Télémétrie
+
+Le CLI collecte des données d'utilisation anonymes afin de contribuer à l'amélioration de l'outil : la commande exécutée, le nom (jamais la valeur) des options utilisées, le code de sortie et la durée de la commande, la version du CLI, le système d'exploitation et l'architecture, l'utilisation basique des ressources, le nombre de fois où une commande a été mal saisie (jamais ce que vous avez tapé), si le CLI a planté (jamais le message d'erreur), ainsi que quelques compteurs qui ne contiennent jamais vos données : les algorithmes utilisés pour créer les jetons et les clés (parmi une liste fixe), l'outil de cracking externe utilisé par `crack` et son résultat, le résultat de chaque vérification (réussie, vulnérable, ignorée ou en erreur, avec le nom et la sévérité de la vérification) et le nombre de vulnérabilités trouvées par analyse, par sévérité. Les exécutions interactives incluent aussi un identifiant d'installation et de session aléatoire, le shell et l'émulateur de terminal utilisés (parmi une liste fixe) et si la sortie est redirigée ; les exécutions en CI sont totalement anonymes. Aucun jeton, aucune clé, aucun secret, aucune cible ni aucune autre donnée saisie n'est collecté. Vous pouvez désactiver la télémétrie avec le drapeau (flag) `--sqa-opt-out`, ou en définissant `DO_NOT_TRACK=1` (ou `ARGVIO_DISABLED=1`).
+
+## Clause de non-responsabilité (Disclaimer)
+
+Cet outil est fourni uniquement à des fins éducatives et d'information. Il ne doit pas être utilisé à des fins malveillantes ou pour attaquer un système sans autorisation préalable. Respectez toujours la sécurité et la vie privée d'autrui.

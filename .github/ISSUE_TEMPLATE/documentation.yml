@@ -1,0 +1,21 @@
+name: Documentation issue
+description: Something is wrong, missing or unclear in the documentation.
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: URL of the page, e.g. https://www.cerberauth.com/docs/vulnapi/
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What should it say?

@@ -1,0 +1,148 @@
+---
+title: Démarrer
+description: Enregistrez Baffao auprès de votre serveur d'autorisation, lancez-le en mode BFF et authentifiez un utilisateur depuis votre frontend avec trois appels fetch.
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+Ce pas-à-pas lance Baffao dans son mode recommandé, le **Backend For Frontend** (`bff`), devant une API. À la fin, votre frontend authentifie les utilisateurs, appelle l'API et les déconnecte sans jamais voir un token.
+
+![Le navigateur envoie toutes ses requêtes à un reverse proxy sur une seule origine, https://app.example.com. Le proxy route / vers votre frontend et /baffao/* vers Baffao, qui dialogue avec le serveur d'autorisation et avec votre API.](./deployment-same-origin.svg)
+
+Il vous faut :
+
+- Un serveur d'autorisation qui prend en charge le flux authorization code avec PKCE et publie ses métadonnées OpenID Connect ou OAuth 2.0, et le droit d'y enregistrer un client.
+- Une toolchain Rust pour compiler `baffao-server`, et `openssl` pour générer une clé.
+- Un frontend et une API. L'API accepte les tokens d'accès émis par votre serveur d'autorisation.
+
+<Steps>
+
+1. **Enregistrer Baffao auprès de votre serveur d'autorisation**
+
+   Enregistrez un client **confidentiel**. Le réglage le plus important est la redirect URI exacte, `https://<votre-origine>/baffao/auth/callback`.
+
+   | Réglage | Valeur |
+   |---|---|
+   | Type de client | Confidentiel, avec un client secret |
+   | Grant types | `authorization_code`, et `refresh_token` si les sessions doivent survivre au premier token d'accès |
+   | Response type | `code` |
+   | Redirect URI | `https://app.example.com/baffao/auth/callback`, exacte, sans wildcard |
+   | PKCE | Obligatoire, méthode `S256` |
+
+   La [checklist du serveur d'autorisation](/fr/docs/baffao/authorization-server-checklist/) détaille chaque réglage et sa raison d'être. Conservez le client ID et le client secret.
+
+2. **Compiler le serveur**
+
+   ```bash
+   git clone https://github.com/cerberauth/baffao.git
+   cd baffao
+   cargo build --release -p baffao-server
+   ```
+
+3. **Écrire un fichier de configuration**
+
+   Enregistrez-le sous `config/app.json`. Remplacez l'issuer, le client ID et la route d'API par les vôtres.
+
+   ```json
+   {
+     "mode": "bff",
+     "oauth": {
+       "issuer": "https://auth.example.com",
+       "client_id": "your-client-id",
+       "redirect_uri": "https://app.example.com/baffao/auth/callback",
+       "scopes": ["openid", "offline_access"],
+       "return_to_allowed_paths": ["/"]
+     },
+     "proxy": {
+       "routes": [
+         {
+           "prefix": "/orders",
+           "upstream": "https://order-api.example.com/v1",
+           "methods": ["GET", "POST"]
+         }
+       ]
+     }
+   }
+   ```
+
+   La liste `proxy.routes` est une liste d'autorisation : le navigateur peut atteindre `/baffao/api/orders/...` et rien d'autre. Une liste `scopes` vide sur une route signifie que le token obtenu à la connexion est utilisé.
+
+4. **Fournir les secrets**
+
+   Les secrets ne vont jamais dans le fichier de configuration. Baffao refuse de démarrer sans client secret.
+
+   ```bash
+   export BAFFAO_CLIENT_SECRET='…'                                # ou BAFFAO_CLIENT_SECRET_FILE
+   export BAFFAO_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"   # ou BAFFAO_ENCRYPTION_KEYS_FILE
+   ```
+
+   `BAFFAO_ENCRYPTION_KEYS` chiffre les sessions au repos. Sans cette variable, Baffao génère une clé éphémère : les sessions sont alors perdues à chaque redémarrage.
+
+5. **Vérifier la configuration, puis démarrer**
+
+   ```bash
+   ./target/release/baffao-server --config config/app.json check-config
+   ./target/release/baffao-server --config config/app.json serve
+   ```
+
+   `check-config` contacte votre serveur d'autorisation, valide ses métadonnées et affiche des avertissements, par exemple quand PKCE ou la révocation de tokens ne sont pas annoncés.
+
+6. **Servir Baffao sur la même origine que votre frontend**
+
+   Avec un reverse proxy, routez `/baffao/*` vers Baffao et tout le reste vers votre frontend. Pour une installation simple, Baffao peut servir lui-même le frontend avec [`static_files`](/fr/docs/baffao/configuration/#static_files).
+
+   Si le frontend doit tourner sur une autre origine, ajoutez-la à [`cors.allowed_origins`](/fr/docs/baffao/configuration/#cors) et envoyez `credentials: 'include'`.
+
+7. **Appeler Baffao depuis votre frontend**
+
+   Chaque requête vers les endpoints de session, de token, de déconnexion et de proxy porte l'en-tête `X-Baffao-CSRF: 1`. Un navigateur ne peut pas ajouter d'en-tête personnalisé à un formulaire ou un lien cross-site, ce qui bloque la falsification de requête inter-sites.
+
+   ```js
+   const csrf = { 'X-Baffao-CSRF': '1' }
+
+   // 1. L'utilisateur est-il connecté ? Les claims sont limités à oauth.session_claims.
+   const session = await fetch('/baffao/auth/check', { headers: csrf }).then((r) => r.json())
+   if (!session.authenticated) {
+     location.href = '/baffao/auth/login?return_to=' + encodeURIComponent(location.pathname)
+   }
+
+   // 2. Appelez votre API via le proxy. Le navigateur ne voit jamais de token.
+   const order = await fetch('/baffao/api/orders/42', { headers: csrf }).then((r) => r.json())
+
+   // 3. Déconnexion.
+   const { logout_url } = await fetch('/baffao/auth/logout', { method: 'POST', headers: csrf }).then((r) => r.json())
+   location.href = logout_url
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  `return_to` doit être un chemin relatif de votre origine, listé dans `oauth.return_to_allowed_paths`. Tout autre
+  chemin est refusé, ce qui empêche les redirections ouvertes. Ajoutez les chemins utilisés par votre application.
+</Aside>
+
+## Ce que votre frontend peut appeler
+
+Tous les chemins sont sous `base_path` (`/baffao` par défaut).
+
+| Endpoint | Rôle | En-tête CSRF requis |
+|---|---|---|
+| `GET /auth/login?return_to=/path` | Démarre la connexion. Naviguez vers cette URL, ne la `fetch` pas. | Non |
+| `GET /auth/callback` | La redirect URI. Seul le serveur d'autorisation y envoie les utilisateurs. | Non |
+| `GET /auth/check` | Renvoie `{ "authenticated": true, "claims": {…}, "expires_at": … }` ou `{ "authenticated": false }`. Ne renvoie jamais de token. | Oui |
+| `POST /auth/logout` | Révoque les tokens, termine la session et renvoie `{ "logout_url": "…" }`. | Oui |
+| `ANY /api/{route}/…` | Proxy vers les API amont que vous avez autorisées (mode BFF). | Oui |
+| `POST /auth/token` | Renvoie un token d'accès pour une portée autorisée (mode Token-Mediating Backend uniquement). | Oui |
+
+## L'essayer en local avec Ory Hydra
+
+Le dépôt fournit une configuration Docker Compose qui exécute Ory Hydra comme serveur d'autorisation, avec les commandes d'enregistrement du client et une configuration Baffao. Elle nécessite `"dev_mode": true`, qui autorise `http` et ne doit jamais être utilisé en production. Voir [examples/hydra-example](https://github.com/cerberauth/baffao/tree/main/examples/hydra-example).
+
+## Étapes suivantes
+
+- Comprenez chaque étape du flux dans [Fonctionnement](/fr/docs/baffao/how-it-works/).
+- Vérifiez que le BFF vous convient dans [Choisir un pattern](/fr/docs/baffao/choose-a-pattern/).
+- Passez à plusieurs instances : utilisez un stockage Redis ou PostgreSQL pour partager sessions, verrous de rafraîchissement et limites de débit. Voir [`storage`](/fr/docs/baffao/configuration/#storage).
+- Relisez le [modèle de menaces et les consignes de déploiement](/fr/docs/baffao/threat-model/) avant la mise en production.

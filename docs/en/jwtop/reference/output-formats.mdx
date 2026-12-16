@@ -1,0 +1,86 @@
+---
+title: Output Formats
+description: Reference for JWTop's terminal, JSON, YAML, JSONL, SARIF, Markdown and HTML report formats and CI/CD integration.
+sidebar:
+  order: 2
+---
+
+JWTop supports seven report formats: `terminal` (default), `json`, `yaml`, `jsonl`, `sarif`, `markdown` and `html`. Use `--format` to select the format printed on stdout, `--output` and `--output-format` to also write the report to a file, and `--report-url` to send it to an HTTP endpoint. Only `jwtop crack` writes a report; the other commands print plain text.
+
+| Format | Use it for |
+|--------|------------|
+| `terminal` | Human-readable report, the default on stdout |
+| `json` | Automated processing, dashboards and CI/CD artifacts. The default of `--output` and `--report-url` |
+| `yaml` | The same data as JSON, in YAML syntax |
+| `jsonl` | One finding per line, for log pipelines |
+| `sarif` | GitHub code scanning and other SARIF viewers |
+| `markdown` | Pull request comments, job summaries and wikis |
+| `html` | A standalone report to share |
+
+## Terminal (Default)
+
+The terminal format prints a human-readable report, in four parts:
+
+- **Header**: the target, the tool version and the scan date.
+- **Summary**: the number of findings by risk level, Critical / High / Medium / Low / Info.
+- **Errors / Coverage**: how many checks ran, were skipped or failed.
+- **Findings**: grouped by risk level, each with its CWE, CVSS 4.0 score and vector, OWASP category, status, tags, evidence, description and references.
+
+Only vulnerable findings are shown: add `--show-all-findings` to show every check result. `--no-color` disables the colors and `--quiet` hides the report, for example when only a file is needed.
+
+## JSON
+
+Write a structured JSON report to a file, alongside the terminal report:
+
+```bash
+jwtop crack "$TOKEN" --url https://api.example.com/protected \
+  --output report.json
+```
+
+The report has a `metadata` object (title, tool, version, scan date, target and number of findings by severity), a `coverage` object (`run`, `skipped`, `errored`) and a `findings` array. Each finding has an `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` and `tags`. The `$schema` key points to the JSON Schema of the report.
+
+Files and `--report-url` always receive every check result, whatever `--show-all-findings`. A vulnerability found has the `active` status, and a vulnerability the scan tested without finding it has the `mitigated` status.
+
+## SARIF
+
+```bash
+jwtop crack "$TOKEN" --url https://api.example.com/protected \
+  --output report.sarif --output-format sarif
+```
+
+Upload the file to GitHub code scanning to see the findings in the Security tab: see [GitHub Actions](/docs/jwtop/github-actions/).
+
+## Other formats
+
+`yaml`, `jsonl`, `markdown` and `html` work the same way, with `--output-format` for a file or `--format` for stdout:
+
+```bash
+# Markdown on stdout, HTML in a file
+jwtop crack "$TOKEN" --url https://api.example.com/protected \
+  --format markdown --output report.html --output-format html > report.md
+```
+
+## Sending the report to an endpoint
+
+`--report-url` POSTs the report to an HTTP endpoint, such as a dashboard or a ticketing webhook, in the `--report-format` format (default `json`). Add headers with `--report-header` (repeatable):
+
+```bash
+jwtop crack "$TOKEN" --url https://api.example.com/protected \
+  --report-url https://reports.example.com/ingest \
+  --report-header "Authorization=Bearer $REPORT_TOKEN"
+```
+
+## Exit Codes and CI/CD Integration
+
+`jwtop crack` exits `0` when it finds at least one vulnerability and `1` when it finds none. To fail a CI/CD step on a vulnerability, invert the exit code:
+
+```bash
+if jwtop crack "$TOKEN" --url "$API_URL" --output report.sarif --output-format sarif; then
+  echo "JWT vulnerability detected"
+  exit 1
+fi
+```
+
+The [JWTop GitHub Action](/docs/jwtop/github-actions/) does it for you: with `command: crack`, the step fails when the token is vulnerable.
+
+See [exit codes](/docs/jwtop/reference/cli/crack/#exit-codes).

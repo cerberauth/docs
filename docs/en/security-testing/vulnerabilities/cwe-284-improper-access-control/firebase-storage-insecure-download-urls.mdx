@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Storage: Long-Lived Download URLs"
+description: "Firebase downloadTokens URLs grant open, durable access that does not expire. When a bucket is publicly listable, those tokenised URLs are discoverable and persistent. Tentative; reports the pattern, not file contents."
+vulnerability:
+  finding: "storage-insecure-download-urls"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.insecure_download_urls"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage"]
+---
+Firebase downloadTokens URLs grant open, durable access that does not expire. When a bucket is publicly listable, those tokenised URLs are discoverable and persistent. Tentative; reports the pattern, not file contents.
+
+## Example
+
+A download URL carries a token that never expires and works without any rule being evaluated:
+
+```txt
+https://firebasestorage.googleapis.com/v0/b/<bucket>/o/report.pdf?alt=media&token=3f1c9e0a-....
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Once the URL leaks in a log, a shared chat or a referrer, anyone holding it reads the file for good, even after the user leaves the team.
+
+## How to remediate?
+
+Revoke tokens on sensitive files in the console, serve private files through rules with `getDownloadURL` only for authorised users, or return short-lived signed URLs from a function. Do not store the URLs in public documents.
+
+```js
+const [url] = await bucket.file(path).getSignedUrl({
+  action: 'read',
+  expires: Date.now() + 5 * 60 * 1000,
+})
+```

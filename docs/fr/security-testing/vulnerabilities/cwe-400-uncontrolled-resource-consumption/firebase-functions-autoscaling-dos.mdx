@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Functions : Amplification des coûts par mise à l'échelle automatique"
+description: "Une concurrence ou un maxInstances non bornés peuvent être exploités pour un déni de service par amplification des coûts. BaaSGuard ne teste jamais la charge de la cible ; point à vérifier manuellement (maxInstances et limites de débit)."
+vulnerability:
+  finding: "functions-autoscaling-dos"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.functions.autoscaling_dos"]}
+  tags: ["firebase","cloud-functions","denial-of-service"]
+---
+Une concurrence ou un maxInstances non bornés peuvent être exploités pour un déni de service par amplification des coûts. BaaSGuard ne teste jamais la charge de la cible ; point à vérifier manuellement (maxInstances et limites de débit).
+
+## Exemple
+
+Une fonction publique sans plafond d’instances monte en charge sous la pression, et chaque instance est facturée :
+
+```bash
+# 100,000 requests in a minute against a function without maxInstances or rate limit
+hey -n 100000 -c 500 "https://us-central1-<project-id>.cloudfunctions.net/search"
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Functions for Firebase :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+BaaSGuard ne teste jamais la charge d’une cible. Vérifiez `maxInstances`, la concurrence et les limites de débit de vos fonctions publiques, ainsi que les alertes de facturation du projet.
+
+## Quel est l'impact ?
+
+Un attaquant fait grimper la facture, attaque de type denial-of-wallet, ou épuise les quotas et les bases en aval au point que le trafic légitime échoue.
+
+## Comment corriger ?
+
+Définissez `maxInstances` et une concurrence raisonnable sur chaque fonction, exigez l’authentification et App Check, limitez le débit par appelant et ajoutez des alertes de budget.
+
+```js
+exports.search = onRequest({ maxInstances: 10, concurrency: 40 }, handler)
+```

@@ -1,0 +1,56 @@
+---
+title: "HTTP/2 :authority Pseudo-Header Trusted"
+description: "The proxy trusts a client-supplied HTTP/2 :authority pseudo-header without validating it against its virtual hosts."
+vulnerability:
+  finding: "http2-authority-trust"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  checks: {"proxyaudit":["proxy.protocol.h2_authority_trust"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["http2","header-trust"]
+---
+import { Aside } from '@/components/docs'
+
+The proxy trusts a client-supplied HTTP/2 :authority pseudo-header without validating it against its virtual hosts.
+
+## Example
+
+The `:authority` of an HTTP/2 request names another virtual host than the one on the TLS connection:
+
+```bash
+curl --http2 https://public.example.com/ --connect-to ::public.example.com: -H "Host: internal.example.com"
+# or in a raw frame:  :authority = internal.example.com
+```
+
+## What is the impact?
+
+This is the HTTP/2 analogue of Host header injection: it can influence routing, cache keys and absolute-URL generation.
+
+## How to detect it?
+
+<Aside type="caution">
+  This check belongs to the aggressive suite and only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Over a forced HTTP/2 connection, sends a distinctive, non-routable marker
+as the `:authority` pseudo-header and reports a finding only when the proxy
+reflects it (in the body or a response header) while a clean control
+request does not — the proxy trusts a client-supplied `:authority` it never
+validated. This is the HTTP/2 analogue of Host-header injection: it can
+influence routing, cache keys, and absolute-URL generation via the h2
+control plane. Against an HTTP/1.1-only target (no ALPN `h2`), the check
+skips.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## How to remediate?
+
+Validate the `:authority` against the proxy's configured
+virtual hosts, and ensure the `:authority`→`Host` conversion toward the
+backend is consistent and canonicalized.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/http2-authority-trust/) for the impact and how it is detected by each tool.

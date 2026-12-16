@@ -1,0 +1,14 @@
+---
+title: Reverse Proxy Vulnerabilities
+description: List of all vulnerabilities detected by ProxyAudit.
+sidebar:
+  order: 100
+---
+
+import { VulnerabilityTable } from '@/components/docs'
+
+ProxyAudit detects a wide range of reverse proxy and API gateway misconfigurations, from weak TLS and missing security headers to spoofable client-IP headers and exposed admin interfaces. Each one is documented in the [vulnerability catalog](/docs/security-testing/vulnerabilities/): what it is, the impact, how to detect it and how to remediate it.
+
+<VulnerabilityTable tool="proxyaudit" />
+
+A vulnerability whose page says ProxyAudit has no automated check for it yet is listed for completeness and has to be tested manually.

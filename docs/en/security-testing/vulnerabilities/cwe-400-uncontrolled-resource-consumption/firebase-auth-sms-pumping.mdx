@@ -1,0 +1,50 @@
+---
+title: "Firebase Authentication: Phone-Auth SMS Pumping"
+description: "Phone authentication with no send rate limit enables SMS pumping (toll fraud). BaaSGuard never triggers real SMS; it reports phone-auth exposure for manual verification."
+vulnerability:
+  finding: "auth-sms-pumping"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.auth.sms_pumping"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","rate-limiting"]
+---
+Phone authentication with no send rate limit enables SMS pumping (toll fraud). BaaSGuard never triggers real SMS; it reports phone-auth exposure for manual verification.
+
+## Example
+
+Phone sign-in sends one SMS per request. With no limit, a script requests codes for premium-rate numbers it controls:
+
+```bash
+for n in $PREMIUM_NUMBERS; do
+  curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:sendVerificationCode?key=<api-key>" \
+    -H "Content-Type: application/json" -d "{\"phoneNumber\":\"$n\"}"
+done
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+BaaSGuard never sends SMS. It reports that phone authentication is enabled and asks for a manual review of the SMS limits.
+
+## What is the impact?
+
+The attacker earns a share of the fees while your project pays for every message. Bills reach thousands of euros within hours.
+
+## How to remediate?
+
+Enforce App Check on Authentication, enable reCAPTCHA Enterprise for phone sign-in, restrict SMS to the regions you serve, set a billing budget with alerts, and disable phone authentication if you do not use it.

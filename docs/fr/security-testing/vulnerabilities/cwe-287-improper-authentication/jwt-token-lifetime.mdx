@@ -1,0 +1,53 @@
+---
+title: "Durée de vie des tokens JWT"
+description: "Une vulnérabilité où un JWT n'expire jamais, vit trop longtemps, ou est encore accepté après son expiration."
+vulnerability:
+  finding: "jwt-token-lifetime"
+  severity: "Medium"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"vulnapi":["jwt.long_lifetime","jwt.missing_expiry"],"jwtop":["jwt.long_lifetime","jwt.missing_expiry"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","session-management"]
+---
+Le claim `exp` limite la durée pendant laquelle un token fuité ou volé reste utilisable. Un token sans `exp`, avec une durée de vie de plusieurs jours ou mois, ou accepté après son `exp`, laisse à un attaquant une longue fenêtre pour le rejouer.
+
+## Vérifications
+
+| Vérification | Mode | Ce qui est détecté |
+|--------------|------|--------------------|
+| `jwt.missing_expiry` | Hors ligne | Le token n'a pas de claim `exp` |
+| `jwt.long_lifetime` | Hors ligne | `exp` moins `iat` (ou moins maintenant sans `iat`) dépasse `--max-token-lifetime` (par défaut `24h`) |
+| `jwt.expired_accepted` | En ligne | Le serveur accepte le token alors que son `exp` est passé |
+
+`jwt.expired_accepted` envoie le token tel quel : fournissez un token expiré. Quand le secret HMAC est connu, l'[altération des timestamps](/fr/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-timestamp-tampering/) re-signe un token valide avec un `exp` expiré.
+
+## Exemple
+
+Un jeton sans `exp`, ou avec une durée de vie de plusieurs années, reste valide après une fuite :
+
+```json
+{
+  "sub": "alice",
+  "iat": 1700000000,
+  "exp": 2000000000      // about ten years later; missing entirely in the worst case
+}
+```
+
+## Comment le détecter ?
+
+```bash
+jwtop crack [token] --max-token-lifetime 1h
+jwtop crack [token-expire] --url [url]
+```
+
+## Quel est l'impact ?
+
+Un token qui n'expire jamais, ou dont l'expiration n'est pas vérifiée, peut être rejoué indéfiniment une fois fuité via des logs, le stockage du navigateur ou un client compromis.
+
+## Comment corriger ?
+
+- Définissez toujours `exp` et gardez des durées de vie courtes pour les access tokens (minutes à heures) ; utilisez des refresh tokens pour les sessions plus longues.
+- Vérifiez `exp` à chaque requête et ne désactivez pas la validation des claims dans la bibliothèque JWT.

@@ -1,0 +1,120 @@
+---
+title: Référence API
+description: API REST en libre-service pour gérer les enregistrements de clients — modèle de ressources, authentification, capacités et référence OpenAPI complète.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Taco expose une API REST publique en libre-service sous `/api/v1` pour gérer les
+enregistrements de clients et piloter le workflow d'approbation par programmation. C'est
+une surface distincte de l'interface interne de revue/administration — voir la limite de
+périmètre ci-dessous.
+
+<Aside type="note">
+  La spécification complète, lisible par machine, est toujours servie en direct
+  sur `GET /api/v1/openapi.json` et reflétée dans `public/openapi/v1.json` dans
+  le dépôt.
+</Aside>
+
+## Authentification
+
+L'API est un **resource server** OAuth2 — elle valide des jetons porteurs (JWT ou opaques)
+émis par un serveur d'autorisation que vous configurez. Taco n'émet jamais ses propres
+jetons d'API. Voir les variables `API_AUTH_*` sur la page [Configuration](/fr/docs/iam-administration/reference/configuration/).
+
+```
+Authorization: Bearer <access_token>
+```
+
+Le jeton affirme _qui_ appelle (`sub`) et _ce qu'il peut faire_ (`scope`). Il n'affirme
+jamais _quelle organisation_ — chaque requête le précise explicitement.
+
+## Portée organisationnelle
+
+Chaque ressource appartient à une organisation. Il existe deux arborescences de routes
+équivalentes :
+
+- **Explicite** (toujours disponible) : `/api/v1/organizations/{organizationId}/registrations`
+- **Organisation par défaut** (activable via `API_DEFAULT_ORGANIZATION_ENABLED=true`) :
+  `/api/v1/registrations` — résout l'organisation à partir du mapping d'organisation par
+  défaut de l'appelant plutôt que d'un segment d'URL.
+
+Un sujet de jeton se voit accorder l'accès à des organisations spécifiques (et peut
+optionnellement être marqué comme organisation par défaut) depuis **Paramètres →
+Organisation → Accès API**, par un administrateur de l'organisation.
+
+`GET /api/v1/organizations` liste chaque organisation sur laquelle le sujet du jeton de
+l'appelant peut agir.
+
+## Libre-service uniquement
+
+L'API publique n'expose volontairement **pas** les décisions de revue :
+approve, reject, request-changes, l'approbation/le rejet
+d'un change set, ni la file de revue et ses commentaires. Un jeton — quel que soit son
+scope — ne peut pas atteindre ces transitions via cette API ; elles restent accessibles
+uniquement via l'interface interne de revue. L'API publique permet de créer, modifier,
+soumettre et retirer un enregistrement dans une organisation autorisée, et de proposer des
+change sets sur un client actif. Avec le scope distinct `registrations:manage`, elle peut aussi
+piloter le cycle de vie du client : `POST .../registrations/{id}/actions/suspend` (corps JSON
+`{"reason": "..."}`), `unsuspend` et `deprecate`. Les `actions` d'un enregistrement indiquent ce
+que le jeton peut faire à cet instant. Les clients se lisent avec
+`GET .../clients` (scope `clients:read`) : les clients de l'organisation, triés par nom,
+recherchables par nom ou client ID avec `?q=`, jamais avec leur secret. Ils s'écrivent avec
+`clients:write` (voir ci-dessous). Seul le sujet qui a soumis un enregistrement peut le retirer. Un
+change set dont le fournisseur d'identité a refusé l'approbation a le statut `failed` jusqu'à
+ce qu'un réviseur le relance.
+
+## Gérer les clients
+
+Avec le scope `clients:write`, un jeton crée, modifie, supprime et régénère le secret des clients **de l'organisation pour laquelle il agit** (les clients d'une autre organisation sont signalés comme introuvables). Chaque appel est audité au nom du sujet du jeton.
+
+- **Sans workflow de clients** : `POST .../clients` crée le client chez le fournisseur d'identité (`201`) et renvoie son secret, une seule fois ; `PATCH .../clients/{id}` le modifie (`200`) ; `POST .../clients/{id}/actions/rotate-secret` renvoie un nouveau secret, une seule fois.
+- **Avec le workflow de clients** (plan Business), la politique et la revue s'appliquent toujours : `POST .../clients` crée et soumet un enregistrement (`202`, avec l'enregistrement et l'évaluation de la politique : un enregistrement auto-approuvé devient actif, et son secret se récupère alors avec `reveal-secret`), et `PATCH` sur un client géré par un enregistrement soumet un change set (`202`). Le corps est le même `{ "config": { … } }` que pour les enregistrements et change sets ; un `PATCH` ne modifie que les champs envoyés.
+- `DELETE .../clients/{id}` supprime le client ; l'enregistrement qui le gère, le cas échéant, passe en Deprecated. Le secret d'un client géré ne peut être régénéré que tant que son enregistrement est actif.
+
+## Découvrir ce qui est possible
+
+- `GET /api/v1/organizations/{organizationId}/capabilities` — restrictions de plan, scopes
+  accordés à l'appelant, types de grant/application disponibles par type de client,
+  contraintes de profils de politique visibles, politique de plateforme, modèles et
+  limites de débit.
+- Chaque réponse d'enregistrement/change set inclut un tableau `actions` (par ex.
+  `["edit", "submit", "delete"]`) nommant exactement les transitions en libre-service
+  actuellement permises, pour que l'interface n'ait jamais à deviner à partir des chaînes
+  de statut.
+
+## Erreurs
+
+Chaque réponse non-2xx utilise une enveloppe structurée :
+
+```json
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Request body failed validation.",
+    "fields": [{ "path": "config.redirectUris", "message": "Invalid url" }],
+    "requestId": "..."
+  }
+}
+```
+
+Voir le document OpenAPI pour l'énumération complète des `code`.
+
+## Référence des points de terminaison
+
+| Ressource                            | Chemin explicite                                                |
+| ------------------------------------ | --------------------------------------------------------------- |
+| Enregistrements                      | `GET/POST /api/v1/organizations/{organizationId}/registrations` |
+| Enregistrement                       | `GET/PATCH/DELETE .../registrations/{id}`                       |
+| Actions de cycle de vie              | `POST .../registrations/{id}/actions/{submit\|withdraw}`        |
+| Change sets                          | `GET/POST .../registrations/{id}/change-sets`                   |
+| Change set                           | `GET .../change-sets/{id}`                                      |
+| Profils de politique (lecture seule) | `GET .../policy-profiles[/{id}]`                                |
+| Modèles (lecture seule)              | `GET .../templates[/{id}]`                                      |
+| Capacités                            | `GET .../capabilities`                                          |
+| Clients                              | `GET .../clients[/{id}]` (scope `clients:read`)                 |
+
+Chacun des points ci-dessus existe aussi sans préfixe (par ex. `POST /api/v1/registrations`)
+quand `API_DEFAULT_ORGANIZATION_ENABLED=true`.

@@ -1,0 +1,59 @@
+---
+title: "Cache-Poisoned Denial of Service (CPDoS)"
+description: "A request that makes the origin fail is stored by the cache, which then replays the error to ordinary visitors."
+vulnerability:
+  finding: "cache-poisoned-denial-of-service"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.cpdos"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["denial-of-service","cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+Cache-poisoned denial of service reproduces the three variants of the original 2019 [CPDoS](https://cpdos.org/) disclosure: the attacker sends a request that the cache accepts but the origin rejects, and the cache stores the resulting error for the real resource.
+
+## Example
+
+A header the cache does not key makes the origin fail, and the error is stored for the normal URL:
+
+```bash
+curl -i https://app.example.com/ -H "X-Oversize: $(head -c 20000 /dev/zero | tr '\0' A)"
+# HTTP/2 400   cache-status: stored
+curl -i https://app.example.com/       # every visitor now gets the 400
+```
+
+## What is the impact?
+
+The page becomes unavailable to every visitor until the cache entry expires, with a single request from the attacker.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Each variant is a poison-then-confirm pair: provoke an origin error, then check that a follow-up **plain** request is served the same error.
+
+- **HTTP Header Oversize (HHO)**: an oversized header block that the cache accepts but the origin’s smaller limit rejects. Reported only when the error is still served a couple of seconds later.
+- **HTTP Method Override (HMO)**: a method-override header (`X-HTTP-Method-Override`, `X-Method-Override` or `X-HTTP-Method`) set to `DELETE`, `PUT` or `PATCH` that the origin honors and the cache ignores. The severity escalates when the resulting status has no default cache semantics under RFC 9110 section 15.1.
+- **HTTP Meta Character (HMC)**: a control character (NUL, CR or LF) injected into an existing query parameter value, rejected by the origin while the cache keys on the path alone. It needs a resource with at least one query parameter.
+
+The check stops after the first confirmed variant per resource.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## How to remediate?
+
+Do not cache error responses, or only for a very short time. Make the cache and the origin enforce the same header size limits, ignore or strip method-override headers at the edge, and validate input before the cache decides to store the response.
+
+## References
+
+- [CPDoS: Cache-Poisoned Denial-of-Service](https://cpdos.org/)

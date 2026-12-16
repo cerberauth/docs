@@ -1,0 +1,65 @@
+---
+title: "Firebase Realtime Database: Root Public Read"
+description: "Tests whether the Realtime Database root is readable without authentication. RTDB rules cascade, so a permissive root (.read: true) exposes the entire tree."
+vulnerability:
+  finding: "rtdb-root-public-read"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.root_public_read"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","public-access"]
+---
+Tests whether the Realtime Database root is readable without authentication. RTDB rules cascade, so a permissive root (.read: true) exposes the entire tree.
+
+## Example
+
+Realtime Database rules cascade: a `.read: true` on the root grants read access to every child, whatever the rules below say.
+
+```json
+{
+  "rules": {
+    ".read": true,
+    ".write": "auth != null"
+  }
+}
+
+$ curl "https://<project-id>-default-rtdb.firebaseio.com/.json"
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The whole database can be downloaded by anyone who knows its URL, which is part of the app’s public configuration.
+
+## How to remediate?
+
+Set the root to `false` and grant access on the specific paths that need it.
+
+```json
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    }
+  }
+}
+```

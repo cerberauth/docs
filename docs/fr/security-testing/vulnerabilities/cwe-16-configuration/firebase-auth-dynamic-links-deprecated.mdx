@@ -1,0 +1,57 @@
+---
+title: "Firebase Authentication : Dynamic Links obsolète"
+description: "Firebase Dynamic Links est en fin de vie. Si les URL d'action e-mail ou de redirection de l'authentification utilisent page.link ou *.app.goo.gl, migrez-les. Point à vérifier manuellement."
+vulnerability:
+  finding: "auth-dynamic-links-deprecated"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1104: Use of Unmaintained Third Party Components","href":"https://cwe.mitre.org/data/definitions/1104.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.auth.dynamic_links_deprecated"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+Firebase Dynamic Links est en fin de vie. Si les URL d'action e-mail ou de redirection de l'authentification utilisent page.link ou *.app.goo.gl, migrez-les. Point à vérifier manuellement.
+
+## Exemple
+
+Les liens d’action e-mail et de redirection basés sur Dynamic Links ressemblent à ceci :
+
+```txt
+https://myapp.page.link/abcd
+https://myapp.app.goo.gl/abcd
+// actionCodeSettings.dynamicLinkDomain = 'myapp.page.link'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+C’est un point de revue manuelle. Recherchez les domaines `page.link` et `goo.gl` dans les `actionCodeSettings` de votre code et dans les modèles de la console.
+
+## Quel est l'impact ?
+
+Firebase Dynamic Links est arrêté : les liens de connexion, de vérification et de réinitialisation cessent de fonctionner. Un domaine `page.link` abandonné peut aussi être récupéré pour détourner les liens de vos utilisateurs.
+
+## Comment corriger ?
+
+Faites migrer les parcours par lien e-mail vers des liens Firebase Hosting, avec `linkDomain` sur un domaine que vous contrôlez, et mettez à jour les modèles dans la console.
+
+```js
+const actionCodeSettings = {
+  url: 'https://app.example.com/finish-sign-in',
+  handleCodeInApp: true,
+  linkDomain: 'app.example.com',   // replaces dynamicLinkDomain
+}
+```

@@ -1,0 +1,74 @@
+---
+title: Audit logs
+description: View user activity and authentication events. Availability and depth depend on your CIAM provider.
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@/components/docs'
+
+The Audit Logs page has two tabs:
+
+- **Provider events**: authentication and account events from the CIAM provider's own log API. Availability and depth depend on the provider (see below); AUMS does not store them.
+- **Admin actions**: every change made through AUMS (user create, update, block, delete, session revocation, organization and invitation changes, provider settings), recorded by AUMS in its own database with the acting admin, target, outcome, IP and user agent. Available with every provider. Passwords and other secrets are never recorded, nor the new names and emails: an update records which fields really changed (the ones the form sent unchanged are left out), and for blocked and email verified, which way they went. Blocking or unblocking a user on its own is recorded as **User blocked** or **User unblocked**.
+
+Instance admins see all admin actions; organization members see those made within their active organization.
+
+Provider events leave out what AUMS causes itself, so they only show the activity of the managed users: the calls AUMS makes with the provider's management client, and the sign-ins of AUMS admins when AUMS signs in through the managed tenant (its `AUTH_CLIENT_ID`). Add other clients to leave out, comma separated, in `AUDIT_LOG_EXCLUDED_CLIENT_IDS`. The changes admins make through AUMS are under **Admin actions**.
+
+With Keycloak and Entra ID, whose log APIs can't exclude a client, AUMS drops these events after reading them and reads at most 5,000 events to build a page.
+
+## Provider support
+
+| Provider    | Provider events  | By user | By event type | By date range | Notes                                         |
+| ----------- | :--------------: | :-----: | :-----------: | :-----------: | --------------------------------------------- |
+| Auth0       |        ✅        |   ✅    |      ✅       |      ✅       | Full event metadata.                          |
+| Keycloak    |        ✅        |   ✅    |      ✅       |      ✅       | Keycloak events must be enabled in the realm. |
+| Entra ID    | ⚠️ Sign-ins only |   ✅    |       —       |      ✅       | Sign-in events (success or failure) only.     |
+| Firebase    |        —         |    —    |       —       |       —       | Not available: see below.                     |
+| Cognito     |        —         |    —    |       —       |       —       | Not available: use AWS CloudTrail externally. |
+| SuperTokens |        —         |    —    |       —       |       —       | Not available.                                |
+| Ory         |        —         |    —    |       —       |       —       | Not available.                                |
+| Better Auth |        —         |    —    |       —       |       —       | Not available: it records sessions only.      |
+| SCIM        |        —         |    —    |       —       |       —       | Not available: the standard has no event log. |
+
+Where a provider has no event log, the **Provider events** tab is empty and the user's **History** tab lists what AUMS recorded for that user instead, and says so. Where a provider has a log, History is that log and nothing else: AUMS's own admin audit trail only adds, to a change AUMS made, who made it. **Admin actions** are available with every provider. Filters a provider can't apply are not shown.
+
+## Auth0 audit logs
+
+With Auth0, audit logs are available at `/users/[userId]` (per-user activity) and at the organization level.
+
+Filters available:
+
+- **Event type** — login, logout, password reset, MFA, rate limit, etc.
+- **User** — filter by specific user
+- **Date range** — filter by start and end date
+
+Each event shows:
+
+| Field       | Description                                               |
+| ----------- | --------------------------------------------------------- |
+| Type        | Event code (e.g. `s` = success login, `f` = failed login) |
+| Date / time | UTC timestamp                                             |
+| IP address  | Client IP                                                 |
+| User agent  | Browser or application                                    |
+| Client      | Auth0 application that triggered the event                |
+
+## Firebase
+
+<Aside type="note">
+  Firebase Authentication does not expose an audit log API, and AUMS does not
+  read Google Cloud Audit Logs yet: the provider events are always empty. Enable
+  [Google Cloud Audit Logs](https://cloud.google.com/logging/docs/audit) for
+  your Firebase project and query them in Google Cloud.
+</Aside>
+
+## Cognito
+
+AWS Cognito does not expose user-level audit events via the Management API. To monitor activity:
+
+1. Enable [AWS CloudTrail](https://aws.amazon.com/cloudtrail/) in your account.
+2. Filter for `cognito-idp.amazonaws.com` as the event source.
+3. Use CloudWatch Logs Insights or a SIEM tool to query events.
+
+AUMS does not display Cognito events in the dashboard.

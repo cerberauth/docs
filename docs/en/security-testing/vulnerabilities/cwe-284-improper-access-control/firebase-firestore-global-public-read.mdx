@@ -1,0 +1,60 @@
+---
+title: "Firebase Firestore: Global Public Read"
+description: "Tests whether Cloud Firestore collections are readable without authentication, exposing stored data to anyone."
+vulnerability:
+  finding: "firestore-global-public-read"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.global_public_read"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","public-access"]
+---
+Tests whether Cloud Firestore collections are readable without authentication, exposing stored data to anyone.
+
+## Example
+
+These rules let anyone read every document, and the REST API answers without a token:
+
+```txt
+// firestore.rules
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read: if true;
+    }
+  }
+}
+
+$ curl "https://firestore.googleapis.com/v1/projects/<project-id>/databases/(default)/documents/users?pageSize=5"
+{ "documents": [ { "name": ".../users/u1", "fields": { "email": { "stringValue": "alice@example.com" } } } ] }
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Anyone who knows the project ID, which ships in every client app, can download the stored data: personal data, internal records, tokens. Public read access is also the first step toward account takeover and targeted phishing.
+
+## How to remediate?
+
+Deny by default and grant access per collection, to the signed-in owner of the data.
+
+```txt
+match /users/{userId} {
+  allow read: if request.auth != null && request.auth.uid == userId;
+}
+```

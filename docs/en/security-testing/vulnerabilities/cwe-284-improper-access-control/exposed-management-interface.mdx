@@ -1,0 +1,43 @@
+---
+title: "Exposed Proxy Management or Admin Interface"
+description: "A reverse proxy or gateway status, metrics or administration interface reachable on the public listener without authentication."
+vulnerability:
+  finding: "exposed-management-interface"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.exposed_management"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+A reverse proxy or gateway status, metrics or administration interface reachable on the public listener without authentication.
+
+## Example
+
+The status or admin interface answers on the public listener:
+
+```bash
+$ curl https://example.com/server-status
+$ curl https://example.com/metrics
+$ curl https://example.com:8001/admin        # Kong admin API
+$ curl https://example.com/actuator/env
+```
+
+## What is the impact?
+
+Management endpoints reveal the routing configuration, backends and traffic of the proxy, and some of them allow changing its behavior.
+
+## How to detect it?
+
+Probes a fixed list of known reverse-proxy/gateway management paths — Traefik's `/api/rawdata` and `/dashboard/`, HAProxy's `/haproxy?stats`, Envoy's `/clusters`, `/config_dump`, and `/server_info`, nginx's `/nginx_status`, Apache's `/server-status` — and checks whether each responds successfully without authentication.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Bind admin/status interfaces to a separate internal-only listener, or require authentication in front of them; never expose them on the public listener.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/exposed-management-interface/) for the impact and how it is detected by each tool.

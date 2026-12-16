@@ -1,0 +1,47 @@
+---
+title: "Firebase Remote Config : Valeurs modifiables par le client"
+description: "Les valeurs Remote Config sont modifiables par le client par conception, donc toute décision de sécurité fondée sur elles est risquée. Point à vérifier manuellement recommandant une application côté serveur ; aucun test actif."
+vulnerability:
+  finding: "remoteconfig-no-parameter-validation"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-602: Client-Side Enforcement of Server-Side Security","href":"https://cwe.mitre.org/data/definitions/602.html"}]
+  capec: [{"text":"CAPEC-207: Removing Important Client Functionality","href":"https://capec.mitre.org/data/definitions/207.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.no_parameter_validation"]}
+  tags: ["firebase","remote-config","input-validation"]
+---
+Les valeurs Remote Config sont modifiables par le client par conception, donc toute décision de sécurité fondée sur elles est risquée. Point à vérifier manuellement recommandant une application côté serveur ; aucun test actif.
+
+## Exemple
+
+Une application qui fait confiance à une valeur Remote Config pour une décision de sécurité laisse l’utilisateur décider, car un client peut remplacer toute valeur :
+
+```js
+const isPremium = getValue(remoteConfig, 'is_premium').asBoolean()
+if (isPremium) unlockPremiumFeatures()      // a modified client sets it to true
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Remote Config :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+C’est un point de revue manuelle. Recherchez dans le code client les valeurs Remote Config qui contrôlent l’accès, les prix, les limites ou des fonctions de sécurité.
+
+## Quel est l'impact ?
+
+Quiconque dispose d’un client modifié ou d’un débogueur contourne la fonctionnalité, le paywall ou la limite.
+
+## Comment corriger ?
+
+Traitez Remote Config uniquement comme de la configuration de présentation et de déploiement, et appliquez droits, limites et permissions côté serveur, dans les règles ou les fonctions.

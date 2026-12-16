@@ -1,0 +1,42 @@
+---
+title: "Inconsistent WAF Filtering Across Content Types"
+description: "The WAF blocks a payload in the query string but lets it through in other content types or encodings such as JSON, multipart or gzip."
+vulnerability:
+  finding: "waf-content-type-inconsistency"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  checks: {"proxyaudit":["proxy.waf.content_type_consistency"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["waf","input-validation"]
+---
+The WAF blocks a payload in the query string but lets it through in other content types or encodings such as JSON, multipart or gzip.
+
+## Example
+
+The WAF inspects the query string, and the same payload sent as JSON or multipart goes through:
+
+```bash
+curl "https://app.example.com/search?q=<script>alert(1)</script>"              # 403
+curl -X POST https://app.example.com/search -H "Content-Type: application/json" \
+  -d '{"q":"<script>alert(1)</script>"}'                                          # 200
+```
+
+## What is the impact?
+
+An attacker only needs to deliver the payload through the content type the filter does not inspect.
+
+## How to detect it?
+
+Delivers each baseline payload in the query string and in `application/x-www-form-urlencoded`, `application/json`, `multipart/form-data`, `text/plain`, and gzip-encoded (`Content-Encoding: gzip`) request bodies, each judged against its own benign control (a delivery the control request is rejected on is left out). A payload blocked in one delivery but passed in another means the filter only inspects the content types and encodings it parses.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Enable request-body inspection for every content type the backend accepts (including JSON and multipart parsers and decompression of encoded bodies), and reject content types and encodings the application doesn't need.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/waf-content-type-inconsistency/) for the impact and how it is detected by each tool.

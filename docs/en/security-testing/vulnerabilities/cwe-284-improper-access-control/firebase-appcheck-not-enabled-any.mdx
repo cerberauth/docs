@@ -1,0 +1,45 @@
+---
+title: "Firebase App Check: Not Enabled on Any Service"
+description: "Every tested backend (Firestore, RTDB, Storage, Remote Config) answered a non-app client that sent no X-Firebase-AppCheck token, so App Check is enforced nowhere and any script/bot can reach these services."
+vulnerability:
+  finding: "appcheck-not-enabled-any"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.appcheck.not_enabled_any"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","app-check"]
+---
+Every tested backend (Firestore, RTDB, Storage, Remote Config) answered a non-app client that sent no X-Firebase-AppCheck token, so App Check is enforced nowhere and any script/bot can reach these services.
+
+## Example
+
+Each service answers a request that has no App Check token:
+
+```bash
+curl "https://firestore.googleapis.com/v1/projects/<project-id>/databases/(default)/documents/public?key=<api-key>"
+curl "https://firebasestorage.googleapis.com/v0/b/<bucket>/o?key=<api-key>"
+# no X-Firebase-AppCheck header, both succeed
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase App Check backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Nothing separates your app from a script holding the public API key. Rate and abuse protections that rely on App Check do not apply, so scraping, fake sign-ups and cost abuse are easier.
+
+## How to remediate?
+
+Register your apps with an attestation provider, monitor the verified request ratio in the App Check metrics, then enforce App Check for Firestore, Realtime Database, Storage, Authentication, Functions and Remote Config.

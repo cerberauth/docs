@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Functions: SSRF via User-Supplied URL Fetch"
+description: "A function that fetches a user-supplied URL can be pointed at an attacker-controlled collaborator (or cloud metadata), causing server-side requests. Aggressive-only; probes only an operator-supplied out-of-band host."
+vulnerability:
+  finding: "functions-ssrf"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-918: Server-Side Request Forgery (SSRF)","href":"https://cwe.mitre.org/data/definitions/918.html"}]
+  capec: [{"text":"CAPEC-664: Server Side Request Forgery","href":"https://capec.mitre.org/data/definitions/664.html"}]
+  checks: {"baasguard":["firebase.functions.ssrf"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","ssrf"]
+---
+A function that fetches a user-supplied URL can be pointed at an attacker-controlled collaborator (or cloud metadata), causing server-side requests. Aggressive-only; probes only an operator-supplied out-of-band host.
+
+## Example
+
+A function fetches whatever URL the caller supplies, including the metadata server:
+
+```bash
+curl -X POST ".../fetchPreview" -H "Content-Type: application/json" \
+  -d '{"data":{"url":"http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"}}'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive --collaborator-url <url>
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The attacker reaches internal services and steals the service account’s access token, which gives access to the project’s Google Cloud resources.
+
+## How to remediate?
+
+Allow-list the hosts a function may call, resolve the name and reject private, loopback and link-local addresses, disable redirects, and run the function with a least-privilege service account.
+
+```js
+const url = new URL(input)
+if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname)) throw new HttpsError('invalid-argument', 'host not allowed')
+const res = await fetch(url, { redirect: 'error' })
+```

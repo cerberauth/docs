@@ -1,0 +1,135 @@
+---
+title: "Confusion d'algorithme JWT"
+description: "La confusion d'algorithme JWT, aussi connue sous le nom d'attaque de confusion HMAC, survient lorsqu'un attaquant trompe un serveur pour qu'il vérifie un JWT avec un algorithme symétrique (comme HS256) au lieu d'un algorithme asymétrique (comme RS256)."
+vulnerability:
+  finding: "jwt-algorithm-confusion"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-345: Insufficient Verification of Data Authenticity","href":"https://cwe.mitre.org/data/definitions/345.html"},{"text":"CWE-347: Improper Verification of Cryptographic Signature","href":"https://cwe.mitre.org/data/definitions/347.html"},{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"}]
+  capec: [{"text":"CAPEC-475: Signature Spoofing by Improper Validation","href":"https://capec.mitre.org/data/definitions/475.html"}]
+  cves: [{"text":"CVE-2016-5431","href":"https://www.cve.org/CVERecord?id=CVE-2016-5431"},{"text":"CVE-2016-10555","href":"https://www.cve.org/CVERecord?id=CVE-2016-10555"}]
+  checks: {"vulnapi":["jwt.hmac_confusion"],"jwtop":["jwt.hmac_confusion"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","signature-verification"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Exemple
+
+### VulnAPI
+
+Une application s'attend à recevoir un JWT signé avec un algorithme asymétrique comme RS256. Le serveur utilise une clé publique pour vérifier la signature.
+
+Si l'application est vulnérable, un attaquant peut :
+1. Obtenir la clé publique (souvent publique par nature).
+2. Créer un nouveau JWT avec l'en-tête d'algorithme défini sur `HS256`.
+3. Signer le JWT en utilisant la clé publique comme secret HMAC.
+4. Envoyer le token forgé au serveur.
+
+Le serveur, voyant `HS256` dans l'en-tête, peut utiliser sa clé publique comme secret pour vérifier la signature HMAC, et s'il n'impose pas strictement l'algorithme, la vérification réussira.
+
+### JWTop
+
+Correspondance des algorithmes (même force en bits) :
+- RS256 / ES256 / PS256 → HS256
+- RS384 / ES384 / PS384 → HS384
+- RS512 / ES512 / PS512 → HS512
+
+#### La confusion
+
+L'attaquant prend un token RS256 :
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT"
+}
+```
+
+Le transforme en HS256 :
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT"
+}
+```
+
+Et le signe en utilisant la clé publique RSA comme secret HMAC.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+La confusion d'algorithme JWT, aussi connue sous le nom d'attaque de confusion HMAC, survient lorsqu'un attaquant trompe un serveur pour qu'il vérifie un JWT avec un algorithme symétrique (comme HS256) au lieu d'un algorithme asymétrique (comme RS256). Cela se produit généralement lorsqu'un serveur utilise une clé publique (prévue pour RS256) comme secret pour la vérification HS256.
+
+Si vous voulez tester uniquement la vulnérabilité « Confusion d'algorithme JWT », vous pouvez utiliser la commande suivante :
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.hmac_confusion
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.hmac_confusion --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.hmac_confusion [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI prend aussi en charge le scan d'autres types de [vulnérabilités](/fr/docs/vulnapi/vulnerabilities/).
+
+### Avec JWTop
+
+La confusion HMAC (aussi appelée confusion d'algorithme) exploite les serveurs qui font confiance au champ `alg` (algorithme) de l'en-tête JWT sans imposer un algorithme précis attendu.
+
+L'attaque se déroule ainsi :
+1. Le serveur est configuré pour utiliser un algorithme asymétrique (ex. **RS256**) et possède une **clé publique** pour la vérification.
+2. Un attaquant change l'en-tête `alg` de `RS256` à `HS256` (un algorithme HMAC symétrique).
+3. L'attaquant signe le token forgé en utilisant la **clé publique** du serveur comme secret HMAC.
+4. Si la logique de vérification du serveur est vulnérable, elle voit `HS256`, cherche un « secret », et utilise par erreur la clé publique RSA dont elle dispose. Comme l'attaquant a utilisé cette même clé publique pour signer le token, la signature est validée.
+
+Si vous voulez tester si votre serveur est vulnérable à la vulnérabilité « JWT HMAC Confusion », vous pouvez utiliser la commande `crack` :
+
+```bash
+jwtop crack [token] --url [url] --key [public_key_path]
+```
+
+Pour générer un token confus, utilisez la commande `exploit hmacconfusion` :
+
+```bash
+jwtop exploit hmacconfusion [token] --key [public_key_path]
+```
+
+## Quel est l'impact ?
+
+### VulnAPI
+
+Les impacts potentiels de la confusion d'algorithme JWT sur la sécurité sont :
+
+- **Contournement complet de l'authentification** : un attaquant peut forger des tokens pour n'importe quel utilisateur, y compris des comptes administrateurs.
+- **Accès non autorisé** : obtention d'un accès à des données et fonctionnalités sensibles.
+- **Prise de contrôle de compte** : usurpation de l'identité de n'importe quel utilisateur du système.
+
+### JWTop
+
+Une attaque par confusion HMAC réussie permet à un attaquant de forger des JWT arbitraires, menant à un contournement total de l'authentification et à un accès non autorisé à n'importe quel compte utilisateur ou fonctionnalité du système.
+
+## Comment corriger ?
+
+### VulnAPI
+
+- **Imposition stricte de l'algorithme** : spécifiez toujours le ou les algorithmes attendus lors de la vérification d'un JWT. Ne vous fiez pas à l'en-tête `alg` du token.
+- **Utiliser des bibliothèques sécurisées** : utilisez des bibliothèques JWT non vulnérables à cette attaque et assurez-vous qu'elles sont correctement configurées.
+- **Séparer les clés** : utilisez des clés différentes pour des usages différents et assurez-vous que les clés publiques ne sont utilisées que pour la vérification asymétrique.
+
+### JWTop
+
+- **Épinglage de l'algorithme** : configurez explicitement votre bibliothèque JWT pour n'accepter *que* l'algorithme prévu (ex. `RS256` uniquement).
+- **Validation du type de clé** : assurez-vous que la clé utilisée correspond à l'algorithme (ex. n'autorisez pas une clé publique à être utilisée pour une opération HMAC).
+- **Chemins de vérification séparés** : n'utilisez pas une unique fonction générique de « vérification » qui détermine l'algorithme à partir de l'en-tête du token.

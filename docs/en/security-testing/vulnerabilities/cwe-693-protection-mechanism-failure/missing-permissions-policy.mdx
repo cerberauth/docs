@@ -1,0 +1,41 @@
+---
+title: "Permissions-Policy Header Missing"
+description: "The response does not set a Permissions-Policy header restricting powerful browser features."
+vulnerability:
+  finding: "missing-permissions-policy"
+  severity: "Info"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
+  checks: {"proxyaudit":["proxy.headers.permissions_policy"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+The `Permissions-Policy` header lets a site disable browser features such as the camera, microphone and geolocation, for itself and for the frames it embeds.
+
+## Example
+
+Without a policy, a page, or an embedded third-party frame, may request every powerful feature:
+
+```http
+HTTP/2 200
+# missing: permissions-policy: camera=(), microphone=(), geolocation=(), payment=()
+```
+
+## What is the impact?
+
+Without it, injected or embedded content can request features the application never uses. The finding is informational.
+
+## How to detect it?
+
+### With ProxyAudit
+
+Tests for the presence of a `Permissions-Policy` header.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Add a `Permissions-Policy` that disables the powerful browser features the application does not use (camera, microphone, geolocation, and so on).

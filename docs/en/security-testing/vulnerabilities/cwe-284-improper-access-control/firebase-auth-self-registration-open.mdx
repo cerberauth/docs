@@ -1,0 +1,54 @@
+---
+title: "Firebase Authentication: Open Self-Registration"
+description: "accounts:signUp with email+password succeeds, so anyone can self-register. On a surface meant to be invite/admin-only (marked --closed-signup) this is a finding; otherwise it is reported for confirmation."
+vulnerability:
+  finding: "auth-self-registration-open"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-16: Dictionary-based Password Attack","href":"https://capec.mitre.org/data/definitions/16.html"}]
+  checks: {"baasguard":["firebase.auth.self_registration_open"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+accounts:signUp with email+password succeeds, so anyone can self-register. On a surface meant to be invite/admin-only (marked --closed-signup) this is a finding; otherwise it is reported for confirmation.
+
+## Example
+
+Anyone can create an account with an email and a password, even though the app is for invited users only:
+
+```bash
+curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=<api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"attacker@example.com","password":"Str0ng!pass","returnSecureToken":true}'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --closed-signup --allow-account-creation
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+An attacker gets a legitimate identity in a private system, and from there every rule that trusts "signed in" applies to them.
+
+## How to remediate?
+
+If sign-up must be closed, disable user sign-up in the Authentication settings (or use blocking functions to reject unknown emails) and create accounts with the Admin SDK. Keep rules from trusting any authenticated user alone.
+
+```js
+// beforeUserCreated blocking function
+exports.restrictSignUp = beforeUserCreated((event) => {
+  if (!allowedEmails.has(event.data.email)) {
+    throw new HttpsError('permission-denied', 'Sign-up is by invitation only')
+  }
+})
+```

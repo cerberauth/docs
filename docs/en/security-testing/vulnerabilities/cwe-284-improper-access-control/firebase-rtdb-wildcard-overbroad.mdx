@@ -1,0 +1,54 @@
+---
+title: "Firebase Realtime Database: Over-Broad $variable Wildcard"
+description: "An authenticated user can read sibling nodes it does not own under a $-wildcarded path (e.g. users/$uid), the signature of an over-broad $uid rule that fails to constrain $uid == auth.uid."
+vulnerability:
+  finding: "rtdb-wildcard-overbroad"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.rtdb.wildcard_overbroad"]}
+  cvss: {"score":"5.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","access-control"]
+---
+An authenticated user can read sibling nodes it does not own under a $-wildcarded path (e.g. users/$uid), the signature of an over-broad $uid rule that fails to constrain $uid == auth.uid.
+
+## Example
+
+The rule names the `$uid` wildcard but never compares it with the caller, so any signed-in user reads any user’s node:
+
+```json
+"users": {
+  "$uid": { ".read": "auth != null" }      // missing: && auth.uid === $uid
+}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Any account can read, and often write, the data of every other user by changing the key in the request.
+
+## How to remediate?
+
+Compare the wildcard with `auth.uid` in every rule that is scoped per user.
+
+```json
+"users": {
+  "$uid": {
+    ".read": "auth != null && auth.uid === $uid",
+    ".write": "auth != null && auth.uid === $uid"
+  }
+}
+```

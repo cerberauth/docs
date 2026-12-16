@@ -1,0 +1,103 @@
+---
+title: Docker
+description: Run VulnAPI from a container, with no local installation.
+sidebar:
+  order: 11
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+`vulnapi` is published on [Docker Hub](https://hub.docker.com/r/cerberauth/vulnapi) and GHCR. The entrypoint is the `vulnapi` binary itself, so any CLI command works after the image name.
+
+## Quick start
+
+```sh
+docker run --rm cerberauth/vulnapi scan curl https://api.example.com/endpoint
+```
+
+```sh
+docker run --rm ghcr.io/cerberauth/vulnapi scan curl https://api.example.com/endpoint
+```
+
+Images are published for `linux/amd64`, `linux/arm64` and `linux/arm/v7`, tagged `latest`, `vX`, `vX.Y` and `vX.Y.Z`.
+
+<Aside type="caution">
+  Only scan APIs you own or have explicit written permission to test.
+</Aside>
+
+## Mounting an OpenAPI document and writing reports
+
+Commands that read a file (`scan openapi`, `--config`) or write one (`--report-file`) need it inside the container. Mount the containing directory as a volume and reference the in-container path:
+
+```sh
+docker run --rm -v "$(pwd)":/data cerberauth/vulnapi \
+  scan openapi /data/openapi.json \
+  --report-format json --report-file /data/report.json
+```
+
+## Scanning an API running in another container
+
+Join the target's network so `vulnapi` can reach it by service name or `localhost`:
+
+```sh
+docker run --rm --network container:api cerberauth/vulnapi \
+  scan curl http://localhost:8080/endpoint
+```
+
+## Docker Compose
+
+Run `vulnapi` as a one-off step alongside the API under test:
+
+```yaml
+services:
+  api:
+    build: .
+    ports:
+      - '8080:8080'
+
+  vulnapi:
+    image: cerberauth/vulnapi
+    depends_on:
+      - api
+    volumes:
+      - ./:/data
+    command: ['scan', 'openapi', '/data/openapi.json', '--server-url', 'http://api:8080']
+```
+
+```sh
+docker compose run --rm vulnapi
+```
+
+## Build from source
+
+<Steps>
+
+1. Clone the repository:
+
+   ```sh
+   git clone https://github.com/cerberauth/vulnapi.git
+   cd vulnapi
+   ```
+
+2. Build the image using the dev Dockerfile:
+
+   ```sh
+   docker build -f .docker/Dockerfile-build -t vulnapi .
+   ```
+
+3. Run it:
+
+   ```sh
+   docker run --rm vulnapi scan curl https://api.example.com/endpoint
+   ```
+
+</Steps>
+
+## GitHub Actions
+
+To scan in CI without pulling the image manually, see the [GitHub Actions guide](/docs/vulnapi/github-action/): `cerberauth/vulnapi-action` handles installation for you. To use the container image directly in a workflow step:
+
+```yaml
+- name: Scan the API
+  run: docker run --rm -v "$PWD":/data cerberauth/vulnapi scan openapi /data/openapi.json
+```

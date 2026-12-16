@@ -1,0 +1,52 @@
+---
+title: "Firebase Realtime Database: .indexOn Reveals Sensitive Queryable Fields"
+description: "An orderBy query on a sensitive-looking field returns 200 instead of 400 'Index not defined', implying that field is indexed and queryable. Tentative surrogate for a revealing .indexOn."
+vulnerability:
+  finding: "rtdb-indexon-sensitive"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.indexon_sensitive"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","information-disclosure"]
+---
+An orderBy query on a sensitive-looking field returns 200 instead of 400 'Index not defined', implying that field is indexed and queryable. Tentative surrogate for a revealing .indexOn.
+
+## Example
+
+Querying with `orderBy` on a field answers 200 only when an index exists. That tells an attacker which fields are meant to be queried:
+
+```txt
+// rules
+"users": { ".indexOn": ["email", "phone"], ".read": "auth != null" }
+
+$ curl ".../users.json?orderBy=%22email%22&equalTo=%22alice@example.com%22"
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+An index on a sensitive field makes it searchable. An attacker can look up accounts by email or phone number, and use this as an oracle to check whether a person has an account.
+
+## How to remediate?
+
+Index only the fields clients need, and restrict who may query the node. Move lookups on sensitive fields to a function that checks the caller.
+
+```json
+"users": { ".indexOn": ["displayName"], ".read": "auth != null" }
+```

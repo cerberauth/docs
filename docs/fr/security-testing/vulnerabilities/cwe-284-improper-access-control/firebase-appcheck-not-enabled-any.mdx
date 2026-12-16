@@ -1,0 +1,45 @@
+---
+title: "Firebase App Check : Activé sur aucun service"
+description: "Chaque backend testé (Firestore, RTDB, Storage, Remote Config) a répondu à un client hors application n'envoyant aucun jeton X-Firebase-AppCheck : App Check n'est appliqué nulle part et n'importe quel script ou bot peut atteindre ces services."
+vulnerability:
+  finding: "appcheck-not-enabled-any"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.appcheck.not_enabled_any"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","app-check"]
+---
+Chaque backend testé (Firestore, RTDB, Storage, Remote Config) a répondu à un client hors application n'envoyant aucun jeton X-Firebase-AppCheck : App Check n'est appliqué nulle part et n'importe quel script ou bot peut atteindre ces services.
+
+## Exemple
+
+Chaque service répond à une requête sans jeton App Check :
+
+```bash
+curl "https://firestore.googleapis.com/v1/projects/<project-id>/databases/(default)/documents/public?key=<api-key>"
+curl "https://firebasestorage.googleapis.com/v0/b/<bucket>/o?key=<api-key>"
+# no X-Firebase-AppCheck header, both succeed
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase App Check :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Rien ne distingue votre application d’un script disposant de la clé d’API publique. Les protections contre les abus qui reposent sur App Check ne s’appliquent pas : scraping, faux comptes et abus de coûts sont plus faciles.
+
+## Comment corriger ?
+
+Enregistrez vos applications auprès d’un fournisseur d’attestation, suivez le ratio de requêtes vérifiées dans les métriques App Check, puis imposez App Check pour Firestore, Realtime Database, Storage, Authentication, Functions et Remote Config.

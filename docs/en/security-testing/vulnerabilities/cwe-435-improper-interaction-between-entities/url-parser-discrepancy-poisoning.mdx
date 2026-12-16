@@ -1,0 +1,56 @@
+---
+title: "Cache-Key Poisoning via URL-Parser Discrepancy"
+description: "Differences between how the cache and the origin parse the URL let an attacker choose which cache key receives a response that reflects attacker input."
+vulnerability:
+  finding: "url-parser-discrepancy-poisoning"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.url_parser_discrepancy"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning"]
+---
+import { Aside } from '@/components/docs'
+
+Also from [Gotta cache ’em all](https://portswigger.net/research/gotta-cache-em-all), but without the precondition of a static route that answers `2xx` for any filename: the attacker-controlled content is a marker reflected through the unkeyed `X-Forwarded-Host` header, so the check demonstrates impact against dynamic and API origins too.
+
+## Example
+
+The cache and the origin split the URL differently, so the attacker chooses the key of a response that reflects its input:
+
+```bash
+curl "https://app.example.com/page?x=1&utm_content=<script>alert(1)</script>"
+# cache ignores utm_* in the key; origin reflects it into the page
+```
+
+## What is the impact?
+
+A plain request for the victim path replays the attacker’s response. The same technique reaches any cache key, including a high-value static one such as `/main.js`.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Every probe targets a random, never-requested victim path. Three variants are tested:
+
+- **Key-normalization poisoning**: `/<payload>/../<victim>`, in a plain `../` and an encoded-backslash `%5c..%5c` spelling. If the cache collapses the traversal before keying while the origin routes, and reflects the marker for, the full raw path, a plain request for the victim replays the response.
+- **Back-end delimiter composite**: `/<payload><delimiter>/../<victim>`, built from an [origin-only delimiter](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/cache-origin-delimiter-discrepancy/) confirmed for the target and the cache’s measured dot-segment normalization.
+- **Front-end delimiter composite**: `/<victim><delimiter>/../<payload>`, the reverse, built from a confirmed cache-only delimiter.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## How to remediate?
+
+Make the cache and the origin parse and normalize URLs identically, strip or ignore unkeyed headers such as `X-Forwarded-Host`, and do not reflect them into cacheable responses.
+
+## References
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

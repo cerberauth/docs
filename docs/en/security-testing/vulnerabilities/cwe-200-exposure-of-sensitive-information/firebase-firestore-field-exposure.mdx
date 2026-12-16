@@ -1,0 +1,60 @@
+---
+title: "Firebase Firestore: Field-Level Exposure"
+description: "A readable document returns fields whose names look sensitive (email, phone, token, isAdmin, stripe*), suggesting field-level access control is missing where only a subset should be visible."
+vulnerability:
+  finding: "firestore-field-exposure"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-213: Exposure of Sensitive Information Due to Incompatible Policies","href":"https://cwe.mitre.org/data/definitions/213.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.field_exposure"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","information-disclosure"]
+---
+A readable document returns fields whose names look sensitive (email, phone, token, isAdmin, stripe*), suggesting field-level access control is missing where only a subset should be visible.
+
+## Example
+
+A document readable by every signed-in user also carries fields only its owner or an admin should see:
+
+```json
+{
+  "displayName": "Alice",
+  "email": "alice@example.com",
+  "phone": "+33612345678",
+  "isAdmin": false,
+  "stripeCustomerId": "cus_Nf3..."
+}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Firestore rules apply to whole documents, not to fields. Anyone allowed to read the document reads every field, including personal data and internal identifiers that help further attacks.
+
+## How to remediate?
+
+Split private fields into a separate document, or sub-collection, with stricter rules. Public profile data and private data should not share a document.
+
+```txt
+match /users/{userId} {                 // public profile
+  allow read: if request.auth != null;
+}
+match /users/{userId}/private/{doc} {    // email, phone, billing
+  allow read, write: if request.auth.uid == userId;
+}
+```

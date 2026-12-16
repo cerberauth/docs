@@ -1,0 +1,96 @@
+---
+title: Introduction
+description: SCIMply is a standalone SCIM 2.0 server. Run one binary or container, point it at a database, and let Okta, Microsoft Entra ID or any SCIM client provision your users.
+hero:
+  tagline: A SCIM 2.0 server you configure instead of build. Run it, point it at a database, and your identity provider can provision users and groups.
+  actions:
+    - text: Get started
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: Deploy
+      link: ./deployment/docker/
+      icon: rocket
+sidebar:
+  order: 1
+---
+
+import { Aside, Card, CardGrid, LinkCard } from '@/components/docs'
+
+SCIMply is a SCIM 2.0 server that runs as a single binary or container, driven by a YAML file. It speaks the full protocol ([RFC 7642](https://www.rfc-editor.org/rfc/rfc7642), [7643](https://www.rfc-editor.org/rfc/rfc7643) and [7644](https://www.rfc-editor.org/rfc/rfc7644)), stores identities in the database you choose, and writes no application code on your side.
+
+<Aside type="tip">
+  Writing a Go service and want SCIM inside it? Use the [Go library](/docs/scimply/library/)
+  that SCIMply is built on.
+</Aside>
+
+## The problem
+
+Companies that buy your product expect their identity provider to create, update and deactivate accounts for you automatically. That protocol is SCIM, and it is a common requirement in enterprise security reviews. When it is missing, offboarding is manual: a person who leaves the company keeps access to your application until someone remembers to remove them.
+
+Adding SCIM to an application is more work than a few REST endpoints:
+
+- **The protocol is large.** A compliant server needs `/Users` and `/Groups`, a filter grammar, PATCH with path expressions and atomic semantics, bulk operations, pagination, sorting, ETags, and the discovery endpoints (`ServiceProviderConfig`, `ResourceTypes`, `Schemas`).
+- **Identity providers are strict and each has quirks.** A server that is almost right fails the provisioning test in Okta or Entra ID in ways that are slow to debug from the outside.
+- **It is rarely your core product.** The effort lands on the team that would rather work on the application itself.
+
+SCIMply moves that work out of your codebase.
+
+## How SCIMply solves it
+
+SCIMply sits between the identity provider and your data. The identity provider talks SCIM to SCIMply over HTTPS with a bearer token. SCIMply validates each request, applies it, and persists the result in a backend you pick.
+
+```text
+ Identity provider                SCIMply                      Your data
+ (Okta, Entra ID,   ── SCIM ──▶  validate, authenticate, ──▶  PostgreSQL, MySQL,
+  Google, OneLogin,    HTTPS     filter, PATCH, bulk,          MongoDB, or another
+  JumpCloud, ...)                audit log                     SCIM server
+```
+
+<CardGrid stagger>
+  <Card title="Configuration, not code" icon="setting">
+    One YAML file sets the listen address, authentication, storage, TLS and
+    logging. Start it with `scimply serve`.
+  </Card>
+  <Card title="Complete protocol" icon="approve-check">
+    Users, Groups, filters, PATCH, bulk, sort, pagination, ETags and discovery,
+    tested against a built-in RFC 7644 compliance suite.
+  </Card>
+  <Card title="Your database" icon="list-format">
+    PostgreSQL, MySQL/MariaDB or MongoDB. Provisioned identities are plain rows
+    and documents your application can read.
+  </Card>
+  <Card title="Built to operate" icon="rocket">
+    A static binary and a distroless container, graceful shutdown, structured
+    logs, an audit trail and OpenTelemetry export.
+  </Card>
+</CardGrid>
+
+## Typical uses
+
+**Add SCIM provisioning to an application.** Run SCIMply next to your app with its own PostgreSQL or MongoDB database. Your customers' identity providers provision into SCIMply, and your application reads the resulting users and groups from the database. See [Choose a store](/docs/scimply/guides/choose-a-store/) for the data layout.
+
+**Bridge a SCIM 1.1 or legacy SCIM service.** Use the `scim` store to put a SCIM 2.0 front on an upstream server. SCIMply accepts SCIM 2.0 requests and forwards them to the upstream, including a SCIM 1.1 upstream. It also adds bearer authentication and an audit log in front of it.
+
+**Test provisioning without a real identity provider.** The in-memory store gives you a spec-compliant SCIM server in seconds, for local development and CI, when you build a SCIM client or an integration. The [AUMS SCIM provider](/docs/iam-administration/providers/scim/) page suggests exactly this.
+
+## What SCIMply does not do
+
+Knowing the boundaries up front saves time:
+
+- **Authentication is a static bearer token** (or several). There is no OAuth 2.0 token validation or mutual TLS in the service. Put a gateway in front if you need either.
+- **It serves the standard resources**: `User`, `Group` and the Enterprise User extension. Custom resource types and schema extensions are available in the [Go library](/docs/scimply/library/), not in the YAML file.
+- **Storage uses the built-in layout.** Mapping SCIM attributes onto columns of an existing schema is a library feature. The service stores each resource as a JSON document.
+- **It does not push events.** SCIMply receives provisioning. Your application reads the result from the database, or from the SCIM API.
+- **There is no built-in rate limiting or health endpoint.** Handle both at your reverse proxy or orchestrator. See [Production checklist](/docs/scimply/deployment/production/).
+
+## Where to go next
+
+<CardGrid>
+  <LinkCard title="Install" description="Homebrew, Docker, a release binary or go install." href="/docs/scimply/installation/" />
+  <LinkCard title="Getting started" description="Run a server and provision a first user in five minutes." href="/docs/scimply/getting-started/" />
+  <LinkCard title="Connect an identity provider" description="Point Okta, Entra ID or another client at your server." href="/docs/scimply/guides/connect-an-identity-provider/" />
+  <LinkCard title="Deploy" description="Docker, Docker Compose with PostgreSQL, and Kubernetes." href="/docs/scimply/deployment/docker/" />
+  <LinkCard title="Configuration reference" description="Every YAML field and its default." href="/docs/scimply/reference/configuration/" />
+  <LinkCard title="Go library" description="Embed SCIM in your own Go application." href="/docs/scimply/library/" />
+</CardGrid>

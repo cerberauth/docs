@@ -1,0 +1,94 @@
+---
+title: Installation
+description: Add the scimply library and a storage connector to your Go module.
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@/components/docs'
+
+<Aside>
+  This page covers the Go library. To install the standalone `scimply` binary or
+  container image, see [Install the service](/docs/scimply/installation/).
+</Aside>
+
+## Core library
+
+```sh
+go get github.com/cerberauth/scimply
+```
+
+This is enough for the `schema`, `resource`, `protocol`, `store` and `server` packages, which use only the Go standard library, and for the in-memory store.
+
+scimply is a single Go module. The connectors are packages inside it, so you do not install them separately: importing `connector/postgres` adds the PostgreSQL driver to your build, and not importing it keeps the driver out.
+
+## Storage connectors
+
+Import the connector for your database. Run `go mod tidy` afterwards to resolve its driver.
+
+<Tabs>
+  <TabItem label="PostgreSQL">
+
+```go
+import "github.com/cerberauth/scimply/connector/postgres"
+```
+
+Uses [pgx/v5](https://github.com/jackc/pgx).
+
+  </TabItem>
+  <TabItem label="MySQL / MariaDB">
+
+```go
+import "github.com/cerberauth/scimply/connector/mysql"
+```
+
+Uses the standard `database/sql` interface with the [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql) driver.
+
+  </TabItem>
+  <TabItem label="MongoDB">
+
+```go
+import "github.com/cerberauth/scimply/connector/mongodb"
+```
+
+Uses the official [mongo-driver](https://github.com/mongodb/mongo-go-driver).
+
+  </TabItem>
+  <TabItem label="SCIM proxy">
+
+```go
+import scimclient "github.com/cerberauth/scimply/connector/scim"
+```
+
+Forwards every operation to an upstream SCIM server over HTTP, and needs no driver.
+
+  </TabItem>
+</Tabs>
+
+See [Connectors](/docs/scimply/library/reference/connectors/) for the options of each one.
+
+## From source
+
+<Steps>
+
+1. Clone the repository:
+
+   ```sh
+   git clone https://github.com/cerberauth/scimply.git
+   cd scimply
+   ```
+
+2. Run the tests:
+
+   ```sh
+   go test ./...
+   ```
+
+   Connector integration tests that need a database are skipped when it is not available.
+
+</Steps>
+
+## Next steps
+
+- [Getting started](/docs/scimply/library/guides/getting-started/): build your first SCIM endpoint
+- [Server options](/docs/scimply/library/reference/server-options/): configure the handler

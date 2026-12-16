@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Storage : Pas de limite de taille de fichier"
+description: "Un unique envoi de taille plafonnée (1 Mo, non illimité) est accepté là où une petite limite est attendue, signe que les règles Storage ne limitent pas la taille des objets : vecteur de déni de service par le stockage et les coûts. Mode agressif uniquement ; objet supprimé immédiatement."
+vulnerability:
+  finding: "storage-no-filesize-limit"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.storage.no_filesize_limit"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","denial-of-service"]
+---
+Un unique envoi de taille plafonnée (1 Mo, non illimité) est accepté là où une petite limite est attendue, signe que les règles Storage ne limitent pas la taille des objets : vecteur de déni de service par le stockage et les coûts. Mode agressif uniquement ; objet supprimé immédiatement.
+
+## Exemple
+
+Les règles acceptent un téléversement de n’importe quelle taille :
+
+```bash
+dd if=/dev/zero bs=1M count=1000 | curl -X POST ".../o?name=users%2F<uid>%2Fbig.bin" \
+  -H "Authorization: Firebase <id-token>" --data-binary @-
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un seul compte peut remplir le bucket et gonfler les coûts de stockage et de bande passante : c’est une attaque de type denial-of-wallet.
+
+## Comment corriger ?
+
+Définissez une taille maximale dans les règles, ajoutez des quotas par utilisateur et des alertes de budget.
+
+```txt
+allow write: if request.auth.uid == userId
+             && request.resource.size < 10 * 1024 * 1024;
+```

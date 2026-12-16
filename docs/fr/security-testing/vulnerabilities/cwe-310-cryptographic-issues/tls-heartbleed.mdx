@@ -1,0 +1,50 @@
+---
+title: "Heartbleed (CVE-2014-0160)"
+description: "Le serveur répond aux requêtes heartbeat TLS qui annoncent une charge plus longue que celle qu'elles portent, et divulgue la mémoire du processus, dont les clés privées et les données de session."
+vulnerability:
+  finding: "tls-heartbleed"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-125: Out-of-bounds Read","href":"https://cwe.mitre.org/data/definitions/125.html"}]
+  checks: {"vulnapi":["tls.heartbleed"],"proxyaudit":["proxy.tls.heartbleed"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+Le serveur répond aux requêtes heartbeat TLS qui annoncent une charge plus longue que celle qu'elles portent, et divulgue la mémoire du processus, dont les clés privées et les données de session.
+
+## Exemple
+
+Une requête heartbeat qui annonce 16 Ko de charge utile et en envoie un octet reçoit en réponse de la mémoire du processus :
+
+```bash
+$ nmap -p 443 --script ssl-heartbleed api.example.com
+|   ssl-heartbleed:
+|     VULNERABLE: The Heartbleed Bug (CVE-2014-0160) in OpenSSL 1.0.1 through 1.0.1f
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans tls.heartbleed
+```
+
+### Avec ProxyAudit
+
+Analysez le reverse proxy ou la passerelle d'API :
+
+```bash
+proxyaudit scan [url]
+```
+
+## Quel est l'impact ?
+
+Un attaquant non authentifié lit la mémoire du serveur à répétition et récupère clés privées, cookies de session et identifiants.
+
+## Comment corriger ?
+
+Mettez à jour OpenSSL en 1.0.1g ou ultérieure, puis révoquez et réémettez le certificat et renouvelez les secrets de session et les identifiants.

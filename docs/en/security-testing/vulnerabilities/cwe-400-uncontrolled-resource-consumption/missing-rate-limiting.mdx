@@ -1,0 +1,50 @@
+---
+title: "No Per-Client Request Throttling at the Proxy"
+description: "The proxy does not throttle requests from a single client."
+vulnerability:
+  finding: "missing-rate-limiting"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  checks: {"proxyaudit":["proxy.ratelimit.missing_throttling"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["rate-limiting"]
+---
+import { Aside } from '@/components/docs'
+
+The proxy does not throttle requests from a single client.
+
+## Example
+
+A single client sends a high number of requests and is never throttled:
+
+```bash
+for i in $(seq 1 500); do curl -s -o /dev/null -w "%{http_code} " https://api.example.com/login; done
+# 200 200 200 ... 200   (expected 429 Too Many Requests after a few attempts)
+```
+
+## What is the impact?
+
+Without throttling, credential stuffing, scraping and resource exhaustion reach the backend unchecked.
+
+## How to detect it?
+
+<Aside type="caution">
+  This check belongs to the aggressive suite and only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Sends a small burst from one client and reports when none of the requests
+is throttled. Informational-to-low: throttling at the backend or an
+external layer is not visible to a single-client burst.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## How to remediate?
+
+Enforce per-client request rate limiting at the proxy
+(e.g. nginx `limit_req`, an API gateway plan).
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/missing-rate-limiting/) for the impact and how it is detected by each tool.

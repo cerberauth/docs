@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Functions: Admin SDK With Over-Broad Service Account"
+description: "A function running the Admin SDK with a default over-broad service account can act across tenants. This is an IAM/source concern; reported as manual-review unless another check demonstrated broad privilege in practice."
+vulnerability:
+  finding: "functions-admin-sdk-broad"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-250: Execution with Unnecessary Privileges","href":"https://cwe.mitre.org/data/definitions/250.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.functions.admin_sdk_broad"]}
+  tags: ["firebase","cloud-functions","access-control","privilege-escalation"]
+---
+A function running the Admin SDK with a default over-broad service account can act across tenants. This is an IAM/source concern; reported as manual-review unless another check demonstrated broad privilege in practice.
+
+## Example
+
+A function that only reads one collection runs as the default service account, which can do much more:
+
+```js
+// runs as <project-id>@appspot.gserviceaccount.com (Editor)
+exports.report = onRequest(async (req, res) => {
+  const snap = await getFirestore().collection('stats').get()   // Admin SDK bypasses rules
+})
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+This cannot be observed from the outside, so it is reported for manual review. Compare the roles of each function’s service account with what it really needs.
+
+## What is the impact?
+
+The Admin SDK ignores security rules. Any bug in the function, such as an injection or an SSRF, runs with the privileges of that account on the whole project.
+
+## How to remediate?
+
+Give each function its own service account with the minimum roles, and prefer the client SDK with the caller’s identity when rules should apply.
+
+```js
+exports.report = onRequest({ serviceAccount: 'report-fn@<project-id>.iam.gserviceaccount.com' }, handler)
+```

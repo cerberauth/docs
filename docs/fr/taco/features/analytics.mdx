@@ -1,0 +1,39 @@
+---
+title: Analytique
+description: Statistiques agrégées sur les clients et les utilisateurs. Nécessite le plan Team ou Business.
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="caution">
+  L'analytique nécessite le plan **Team ou Business**. Cette fonctionnalité
+  n'est pas disponible sur le plan Lite.
+</Aside>
+
+Le tableau de bord (`/dashboard`) affiche des statistiques agrégées calculées selon un planning, et non des requêtes en temps réel vers le fournisseur :
+
+- **Applications** — nombre total de clients OAuth2
+- **Utilisateurs** — nombre de comptes enregistrés
+- **Utilisateurs actifs (7j / 30j)** — utilisateurs uniques ayant une activité sur la période
+- **Organisations** — nombre d'organisations actives (Team/Business uniquement)
+
+Le nombre de clients est en outre réparti par grant type, type d'application et classification.
+
+## Agrégation
+
+Les statistiques sont calculées par `POST /api/cron/aggregation`, destiné à être appelé selon un planning (ex. un CronJob Kubernetes ou un déclencheur cron de la plateforme).
+
+| Variable                             | Description                                                                                                                                  |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STATS_CRON_SECRET`                  | Jeton porteur requis pour l'endpoint d'agrégation                                                                                            |
+| `STATS_AGGREGATION_INTERVAL_MINUTES` | Niveau Business uniquement — intervalle minimal entre les exécutions (défaut `1440`)                                                         |
+| `STATS_WEBHOOK_SECRET`               | Requis pour activer `/api/events/ingest` (envoyé via `X-Webhook-Secret` ou jeton porteur) ; sans lui, l'endpoint rejette toutes les requêtes |
+
+<Aside type="note">
+  Les statistiques côté client (répartition par grant type, type d'application,
+  classification) proviennent de l'API clients du fournisseur. Si le fournisseur
+  est temporairement injoignable pendant l'agrégation, les dernières valeurs
+  calculées sont conservées.
+</Aside>

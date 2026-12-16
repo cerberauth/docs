@@ -1,0 +1,14 @@
+---
+title: Firebase Vulnerabilities
+description: List of all vulnerabilities detected by BaaSGuard.
+sidebar:
+  order: 100
+---
+
+import { VulnerabilityTable } from '@/components/docs'
+
+BaaSGuard detects a wide range of Firebase misconfigurations, across Firestore, the Realtime Database, Auth, Storage, Functions, Remote Config, Hosting, App Check and API keys. Each one is documented in the [vulnerability catalog](/docs/security-testing/vulnerabilities/): what it is, the impact, how to detect it and how to remediate it. The [Firebase overview](/docs/security-testing/vulnerabilities/firebase/) groups them by backend.
+
+<VulnerabilityTable tool="baasguard" />
+
+A vulnerability whose page says BaaSGuard has no automated check for it yet is listed for completeness and has to be tested manually.

@@ -1,0 +1,53 @@
+---
+title: "Firebase Firestore: Recursive Wildcard Over-Grant"
+description: "Access to a parent collection cascades into nested sub-collections, the signature of an over-broad match /{document=**} recursive wildcard rule."
+vulnerability:
+  finding: "firestore-recursive-wildcard"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.recursive_wildcard"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","access-control"]
+---
+Access to a parent collection cascades into nested sub-collections, the signature of an over-broad match /\{document=**\} recursive wildcard rule.
+
+## Example
+
+A recursive wildcard grants the rule to the collection and to every sub-collection below it, including ones added later:
+
+```txt
+match /teams/{teamId}/{document=**} {
+  allow read: if request.auth != null;
+}
+// teams/t1/members/m1, teams/t1/billing/invoice-42 ... are all readable
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Sub-collections that were meant to be private inherit the permissive rule. Data added to the tree later is exposed without anyone changing the rules.
+
+## How to remediate?
+
+Avoid `{document=**}` outside a catch-all deny. Write one `match` per collection, and give each its own rule.
+
+```txt
+match /teams/{teamId} {
+  allow read: if isMember(teamId);
+  match /billing/{doc} { allow read: if isOwner(teamId); }
+}
+```

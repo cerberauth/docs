@@ -1,0 +1,55 @@
+---
+title: "Firebase Project Configuration: GCP Project Over-Exposure (Broad IAM)"
+description: "Broad project-level IAM is not black-box observable. Manual-review item unless another check demonstrated over-broad privilege in practice."
+vulnerability:
+  finding: "apikeys-gcp-overexposure"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-732: Incorrect Permission Assignment for Critical Resource","href":"https://cwe.mitre.org/data/definitions/732.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.apikeys.gcp_overexposure"]}
+  tags: ["firebase","api-keys","information-disclosure","access-control"]
+---
+Broad project-level IAM is not black-box observable. Manual-review item unless another check demonstrated over-broad privilege in practice.
+
+## Example
+
+The default service account of Functions or App Engine often keeps the broad Editor role:
+
+```bash
+gcloud projects get-iam-policy <project-id> \
+  --flatten="bindings[].members" \
+  --filter="bindings.members:serviceAccount AND bindings.role:roles/editor"
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the API Keys & Project Configuration backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+IAM cannot be seen from the outside, so this is a manual-review item unless another check showed the privilege being used.
+
+## What is the impact?
+
+A single vulnerable function, such as an SSRF that reaches the metadata server, becomes access to every resource of the project: databases, buckets, secrets.
+
+## How to remediate?
+
+Create one service account per function or group of functions with only the roles it needs, remove `roles/editor` from default accounts and review IAM bindings regularly.
+
+```bash
+gcloud iam service-accounts create orders-fn
+gcloud projects add-iam-policy-binding <project-id> \
+  --member="serviceAccount:orders-fn@<project-id>.iam.gserviceaccount.com" \
+  --role="roles/datastore.user"
+```

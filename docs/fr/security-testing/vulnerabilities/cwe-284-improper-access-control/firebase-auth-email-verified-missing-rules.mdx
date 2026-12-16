@@ -1,0 +1,52 @@
+---
+title: "Firebase Authentication : email_verified absent des règles"
+description: "Variante côté règles du contrôle de vérification de l'e-mail : les règles ne vérifient pas request.auth.token.email_verified. Dédupliquée à partir des tests de jetons non vérifiés de chaque magasin de données."
+vulnerability:
+  finding: "auth-email-verified-missing-rules"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-285: Improper Authorization","href":"https://cwe.mitre.org/data/definitions/285.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.auth.email_verified_missing_rules"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+Variante côté règles du contrôle de vérification de l'e-mail : les règles ne vérifient pas request.auth.token.email_verified. Dédupliquée à partir des tests de jetons non vérifiés de chaque magasin de données.
+
+## Exemple
+
+Les règles regardent seulement l’identité et pas si l’e-mail a été prouvé :
+
+```txt
+match /orgs/{org}/docs/{doc} {
+  allow read: if request.auth.token.email.matches('.*@acme[.]com');   // spoofable until verified
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un attaquant s’inscrit avec l’adresse d’un collègue, ne la vérifie jamais, et le contrôle du domaine passe.
+
+## Comment corriger ?
+
+Combinez toujours une condition sur l’e-mail avec `email_verified == true`, ou appuyez-vous sur des claims personnalisés posés par le serveur.
+
+```txt
+allow read: if request.auth.token.email_verified == true
+            && request.auth.token.email.matches('.*@acme[.]com');
+```

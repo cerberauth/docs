@@ -1,0 +1,50 @@
+---
+title: "Firebase Authentication : Authentification anonyme activée"
+description: "accounts:signUp sans identifiants renvoie un jeton d'identité : l'authentification anonyme est activée et ouverte. Le risque est faible en soi, mais devient élevé si un jeton anonyme donne accès à des données protégées."
+vulnerability:
+  finding: "auth-anonymous-enabled"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.auth.anonymous_auth_enabled"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+accounts:signUp sans identifiants renvoie un jeton d'identité : l'authentification anonyme est activée et ouverte. Le risque est faible en soi, mais devient élevé si un jeton anonyme donne accès à des données protégées.
+
+## Exemple
+
+Un appel sans identifiants renvoie un jeton d’identité valide :
+
+```bash
+$ curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=<api-key>" \
+    -H "Content-Type: application/json" -d '{"returnSecureToken":true}'
+{ "idToken": "eyJhbGciOi...", "refreshToken": "...", "localId": "x9Q..." }
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Le jeton satisfait toutes les règles `request.auth != null` : les sessions anonymes accèdent donc à toutes les données protégées par cette condition. N’importe qui peut créer des milliers de comptes gratuitement pour abuser des quotas.
+
+## Comment corriger ?
+
+Désactivez la connexion anonyme si l’application ne l’utilise pas. Sinon, traitez les utilisateurs anonymes comme non fiables dans les règles et bloquez leur accès aux données sensibles.
+
+```txt
+allow read: if request.auth != null
+            && request.auth.token.firebase.sign_in_provider != 'anonymous';
+```

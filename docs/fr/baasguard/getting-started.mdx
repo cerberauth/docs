@@ -1,0 +1,29 @@
+---
+title: Prise en main
+description: Lancez votre première analyse de sécurité Firebase en moins de cinq minutes.
+sidebar:
+  order: 2
+---
+
+import { CardGrid, LinkCard, Steps } from '@/components/docs'
+
+Lancez votre première analyse de sécurité Firebase en moins de cinq minutes.
+
+<Steps>
+
+1. **[Installer BaaSGuard](/fr/docs/baasguard/installation/)** — Installez la CLI avec Go, compilez-la depuis les sources ou exécutez-la via Docker.
+
+2. **[Lancer votre première analyse](/fr/docs/baasguard/first-scan/)** — Utilisez `baasguard scan` avec la configuration web publique de votre projet Firebase.
+
+3. **Lire le rapport** — Comprenez la sévérité, les champs CVSS / CWE / OWASP et ce que signifie chaque résultat.
+
+4. **[Automatiser dans la CI/CD](/fr/docs/baasguard/github-actions/)** — Ajoutez la GitHub Action BaaSGuard à votre workflow afin que chaque PR soit analysée automatiquement.
+
+</Steps>
+
+<CardGrid>
+  <LinkCard title="Installation" href="/fr/docs/baasguard/installation/" description="Télécharger et installer BaaSGuard sur votre plateforme." />
+  <LinkCard title="Première analyse" href="/fr/docs/baasguard/first-scan/" description="Guide étape par étape pour votre première analyse." />
+  <LinkCard title="GitHub Actions" href="/fr/docs/baasguard/github-actions/" description="Automatiser les analyses dans votre pipeline CI/CD." />
+  <LinkCard title="Référence de la CLI" href="/fr/docs/baasguard/reference/cli/" description="Toutes les commandes, options et leurs valeurs par défaut." />
+</CardGrid>

@@ -1,0 +1,50 @@
+---
+title: "Firebase Realtime Database: Root Public Write"
+description: "Tests whether the Realtime Database accepts writes without authentication by writing a canary into an isolated node (never the root) and deleting it."
+vulnerability:
+  finding: "rtdb-root-public-write"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.root_public_write"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","public-access"]
+---
+Tests whether the Realtime Database accepts writes without authentication by writing a canary into an isolated node (never the root) and deleting it.
+
+## Example
+
+A permissive `.write` on the root lets any caller store, modify or delete data anywhere in the tree:
+
+```txt
+{ "rules": { ".read": "auth != null", ".write": true } }
+
+$ curl -X PUT "https://<project-id>-default-rtdb.firebaseio.com/pwned.json" -d '"hello"'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Anyone can wipe or corrupt the database, plant data the app trusts, or fill it to drive up the bill.
+
+## How to remediate?
+
+Never grant `.write` at the root. Grant it per path, to the owner of the data, and add `.validate` rules.
+
+```json
+{ "rules": { ".read": false, ".write": false,
+  "posts": { "$id": { ".write": "auth != null && newData.child('authorId').val() === auth.uid" } } } }
+```

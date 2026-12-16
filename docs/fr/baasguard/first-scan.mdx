@@ -1,0 +1,110 @@
+---
+title: Votre première analyse
+description: Lancez votre première analyse de sécurité Firebase en moins d'une minute avec baasguard scan.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+Le moyen le plus rapide d'essayer BaaSGuard est d'utiliser `baasguard scan` avec la configuration web publique de votre projet Firebase. Il sonde chaque backend vers lequel pointe cette configuration, comme le ferait un attaquant qui l'a lue dans votre application web.
+
+<Aside type="caution">
+  N'analysez que des projets qui vous appartiennent ou pour lesquels vous disposez d'une autorisation écrite explicite. Une analyse envoie des requêtes réelles et écrit des données canari, qu'elle supprime ensuite.
+</Aside>
+
+## Analyse de base
+
+Copiez les valeurs de l'objet `firebaseConfig` de votre application web et passez-les en options :
+
+```bash
+baasguard scan \
+  --project-id my-app \
+  --api-key AIza... \
+  --app-id 1:123456789:web:abc123
+```
+
+C'est tout. BaaSGuard sonde Firestore, la Realtime Database, Auth, Storage, Functions, Remote Config, Hosting et App Check, et ignore les contrôles dont le backend n'est pas configuré. Ajoutez `--database-url`, `--storage-bucket`, `--hosting-url` ou `--messaging-sender-id` depuis la même configuration pour en couvrir davantage.
+
+## Analyser avec une identité
+
+De nombreuses règles n'ouvrent les données qu'aux utilisateurs connectés. Donnez à BaaSGuard une identité à faibles privilèges pour exécuter les contrôles authentifiés, et une seconde pour les contrôles entre utilisateurs :
+
+```bash
+baasguard scan --project-id my-app --api-key AIza... \
+  --account alice@example.com:secret \
+  --account bob@example.com:secret
+```
+
+`--anon` crée plutôt une identité anonyme, et `--id-token` utilise un jeton d'identité Firebase existant.
+
+## Analyser un seul backend
+
+Passez seulement l'adresse d'un backend pour l'analyser seul :
+
+```bash
+baasguard scan --database-url https://my-app-default-rtdb.firebaseio.com
+```
+
+## Lire le rapport
+
+Une fois l'analyse terminée, BaaSGuard affiche un rapport comme celui-ci :
+
+```
+Firebase Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     firebase:my-app
+  Scan date:  2026-12-15T07:59:04Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+──────────────────────────────
+  Total        1
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Firestore Global Public Read
+    CWE:        CWE-284 – Improper Access Control
+    CVSS 4.0:   8.7  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API1:2023
+    Status:     active
+    Tags:       firebase, firestore, public-access
+
+    Description
+      Tests whether Cloud Firestore collections are readable without
+      authentication, exposing stored data to anyone.
+```
+
+| Champ | Signification |
+|-------|---------------|
+| **Titre** | L'erreur de configuration trouvée, regroupée par niveau de risque : Critical / High / Medium / Low / Info |
+| **CWE** | La faiblesse CWE de l'erreur de configuration |
+| **CVSS 4.0** | Score numérique de 0.0 à 10.0, et son vecteur |
+| **OWASP** | La catégorie OWASP API Security Top 10 |
+| **Evidence** | Ce que BaaSGuard a envoyé et ce que le backend a répondu, avec les secrets et données personnelles masqués |
+| **Description** | Une brève description du résultat |
+
+<Aside type="tip">
+Le résumé en haut du rapport compte les résultats par niveau de risque. Commencez par là pour évaluer rapidement si le projet présente des problèmes critiques.
+</Aside>
+
+## Aucun résultat ?
+
+Une analyse sans résultat signifie que BaaSGuard n'a trouvé aucune des erreurs de configuration qu'il recherche. C'est un bon signe, mais pas une garantie — BaaSGuard recherche un ensemble spécifique de [vulnérabilités connues](/fr/docs/baasguard/vulnerabilities/), et ignore les contrôles dont le backend ou l'identité manque : passez davantage de la configuration web, des identités avec `--account`, et `--aggressive` pour en exécuter davantage.
+
+`baasguard scan` se termine avec le code `1` quand une vulnérabilité atteint `--severity-threshold` (par défaut `1`). Voir la [référence de la CLI](/fr/docs/baasguard/reference/cli/scan/#codes-de-sortie).
+
+## Prochaines étapes
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/fr/docs/baasguard/github-actions/" description="Automatiser les analyses sur chaque pull request." />
+  <LinkCard title="Formats de sortie" href="/fr/docs/baasguard/reference/output-formats/" description="Exporter les résultats en JSON, SARIF et plus." />
+  <LinkCard title="Référence de la CLI" href="/fr/docs/baasguard/reference/cli/" description="Toutes les options de scan et leurs valeurs par défaut." />
+  <LinkCard title="Vulnérabilités" href="/fr/docs/baasguard/vulnerabilities/" description="Toutes les vulnérabilités vérifiées par BaaSGuard." />
+</CardGrid>

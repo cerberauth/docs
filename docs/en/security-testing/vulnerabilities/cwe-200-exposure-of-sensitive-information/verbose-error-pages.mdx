@@ -1,0 +1,45 @@
+---
+title: "Verbose Error Page Leaks Internal Details"
+description: "Error pages from the proxy or its backends that disclose stack traces, backend file paths or internal hostnames."
+vulnerability:
+  finding: "verbose-error-pages"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-209: Generation of Error Message Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/209.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.verbose_errors"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Error pages from the proxy or its backends that disclose stack traces, backend file paths or internal hostnames.
+
+## Example
+
+An error response discloses the stack, the file paths and the internal host:
+
+```http
+HTTP/1.1 500 Internal Server Error
+
+java.lang.NullPointerException
+  at com.acme.billing.InvoiceService.load(InvoiceService.java:88)
+  at /srv/app/releases/20240312/...
+upstream: http://10.0.4.17:8080
+```
+
+## What is the impact?
+
+Internal details help an attacker map the infrastructure, identify software and versions, and craft more targeted attacks.
+
+## How to detect it?
+
+Triggers error responses via a nonexistent path and a request with a malformed `Range` header, and inspects the bodies for stack traces, backend file paths, or internal hostnames.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Configure generic error pages for the proxy and every backend; never return stack traces or internal paths to clients.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/verbose-error-pages/) for the impact and how it is detected by each tool.

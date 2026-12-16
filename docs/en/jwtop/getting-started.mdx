@@ -1,0 +1,29 @@
+---
+title: Getting Started
+description: Test your first JSON Web Token for vulnerabilities in under five minutes.
+sidebar:
+  order: 2
+---
+
+import { CardGrid, LinkCard, Steps } from '@/components/docs'
+
+Test your first JSON Web Token for vulnerabilities in under five minutes.
+
+<Steps>
+
+1. **[Install JWTop](/docs/jwtop/installation/)** — Download a pre-built binary for Linux, macOS, Windows, or run via Docker.
+
+2. **[Run your first scan](/docs/jwtop/first-scan/)** — Use `jwtop crack` on a token, offline or against the endpoint that accepts it.
+
+3. **Read the report** — Understand the severity, CVSS / CWE / OWASP fields and what each finding means.
+
+4. **[Automate in CI/CD](/docs/jwtop/github-actions/)** — Add the JWTop GitHub Action to your workflow so every PR is tested automatically.
+
+</Steps>
+
+<CardGrid>
+  <LinkCard title="Installation" href="/docs/jwtop/installation/" description="Download and install JWTop on your platform." />
+  <LinkCard title="First Scan" href="/docs/jwtop/first-scan/" description="Step-by-step guide to your first scan." />
+  <LinkCard title="GitHub Actions" href="/docs/jwtop/github-actions/" description="Automate scans in your CI/CD pipeline." />
+  <LinkCard title="CLI Reference" href="/docs/jwtop/reference/cli/" description="All commands, flags, and their defaults." />
+</CardGrid>

@@ -1,0 +1,139 @@
+---
+title: GitHub Actions
+description: Use BaaSGuard in CI/CD pipelines to catch Firebase misconfigurations before they reach production.
+sidebar:
+  order: 10
+---
+
+import { Card, CardGrid, Aside } from '@/components/docs';
+
+Run `baasguard` in your GitHub Actions workflows to catch Firebase misconfigurations — open security rules, leaked keys, unauthenticated functions — before they reach production.
+
+<CardGrid>
+  <Card title="cerberauth/baasguard-action" icon="github">
+    The official action — installs `baasguard`, runs the scan, comments on the pull request.
+  </Card>
+  <Card title="Raw CLI" icon="forward-slash">
+    Install `baasguard` directly and run it in a workflow step.
+  </Card>
+</CardGrid>
+
+## Using cerberauth/baasguard-action
+
+The [`cerberauth/baasguard-action`](https://github.com/cerberauth/baasguard-action) action installs `baasguard` and runs the command you give it. With `command: scan`, the step fails when a vulnerability reaches `severity-threshold`, and on pull requests it posts a comment listing the findings.
+
+```yaml
+- uses: cerberauth/baasguard-action@v1
+  with:
+    command: scan
+    args: --project-id ${{ vars.FIREBASE_PROJECT_ID }} --api-key ${{ vars.FIREBASE_API_KEY }}
+```
+
+### Inputs
+
+| Input | Description | Default |
+|---|---|---|
+| `command` | `baasguard` command to run; empty only installs it | `''` |
+| `args` | Arguments passed to the command | `''` |
+| `version` | Version to install | `latest` |
+| `severity-threshold` | CVSS score at or above which a vulnerability fails the step | `1` |
+| `comment` | Post or update a PR comment with the findings | `true` |
+| `scan-id` | Keeps the comments of several scans on one PR apart | `''` |
+| `output-format` / `output-path` | Also write the report to a file (exposed as the `report-path` output) | `''` |
+| `report-url` / `report-format` / `report-headers` | POST the report to an endpoint | `''` |
+| `show-all-findings`, `no-color`, `quiet` | Terminal output control | `false` |
+| `telemetry` | Anonymous usage statistics | `true` |
+
+### Example: scan a staging project on every pull request
+
+```yaml
+name: Firebase security scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  baasguard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: cerberauth/baasguard-action@v1
+        with:
+          command: scan
+          severity-threshold: 7
+          args: >
+            --project-id ${{ vars.FIREBASE_PROJECT_ID }}
+            --api-key ${{ vars.FIREBASE_API_KEY }}
+            --app-id ${{ vars.FIREBASE_APP_ID }}
+            --hosting-url https://${{ vars.FIREBASE_PROJECT_ID }}.web.app
+```
+
+### Example: upload SARIF to code scanning
+
+```yaml
+- uses: cerberauth/baasguard-action@v1
+  id: baasguard
+  continue-on-error: true
+  with:
+    command: scan
+    args: --project-id ${{ vars.FIREBASE_PROJECT_ID }} --api-key ${{ vars.FIREBASE_API_KEY }}
+    output-format: sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: ${{ steps.baasguard.outputs.report-path }}
+```
+
+<Aside type="caution">
+  Scan a staging project rather than production, and keep identity tokens and account passwords in [encrypted secrets](https://docs.github.com/en/actions/security-guides/encrypted-secrets).
+</Aside>
+
+---
+
+## Using the CLI directly
+
+```yaml
+- name: Install baasguard
+  run: go install github.com/cerberauth/baasguard@latest
+
+- name: Scan
+  run: baasguard scan --project-id "$PROJECT_ID" --api-key "$API_KEY" --severity-threshold 7
+  env:
+    PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    API_KEY: ${{ vars.FIREBASE_API_KEY }}
+```
+
+Or with the Docker image:
+
+```yaml
+- name: Scan
+  run: docker run --rm ghcr.io/cerberauth/baasguard scan --project-id "$PROJECT_ID" --api-key "$API_KEY"
+  env:
+    PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    API_KEY: ${{ vars.FIREBASE_API_KEY }}
+```
+
+`baasguard scan` exits `1` when a vulnerability reaches `--severity-threshold` (default `1`), which fails the step.
+
+### Test against the Firebase Emulator Suite
+
+Point every backend at the emulators with the host overrides, so a pull request is scanned without touching a real project:
+
+```yaml
+- name: Start the emulators
+  run: npx firebase-tools emulators:start --project demo-project &
+
+- name: Scan the emulators
+  run: |
+    baasguard scan --project-id demo-project --api-key fake \
+      --firestore-host http://localhost:8080 \
+      --auth-host http://localhost:9099/identitytoolkit.googleapis.com \
+      --securetoken-host http://localhost:9099/securetoken.googleapis.com \
+      --storage-host http://localhost:9199 \
+      --functions-host http://localhost:5001/demo-project/us-central1
+```
+
+The Auth emulator serves both APIs under its own host with the API name as a path prefix, and the Functions emulator serves functions as `/<project>/<region>/<name>`, as above. Set every override you need: a backend left without one is scanned on its production host.

@@ -1,0 +1,62 @@
+---
+title: Choisir un pattern
+description: Choisissez entre les modes Backend For Frontend, Token-Mediating Backend et session seule de Baffao, avec un schéma de décision et les compromis de chacun.
+sidebar:
+  order: 4
+---
+
+Baffao fonctionne dans l'un de trois modes, définis par l'option de premier niveau `mode`. Le mode détermine ce que reçoit votre navigateur et qui appelle vos API. Choisissez-le avant d'écrire le moindre code frontend, car il change ce code.
+
+## Guide de décision
+
+![Schéma de décision. Si votre application n'appelle pas d'API protégées par OAuth et a seulement besoin de savoir qui est l'utilisateur, utilisez le mode session. Sinon, si le frontend peut faire passer ses appels d'API par Baffao, utilisez le BFF (recommandé). Si le navigateur doit appeler directement les resource servers, utilisez le Token-Mediating Backend.](./choose-pattern.svg)
+
+Quand plusieurs réponses conviennent, préférez l'option la moins exposée : **BFF, puis mode session, puis TMB**.
+
+## Comparer les trois
+
+| | `bff` | `session` | `tmb` |
+|---|---|---|---|
+| RFC 10017 | §6.1 Backend For Frontend | §7.1 Session seule | §6.2 Token-Mediating Backend |
+| Application typique | Application monopage et une API | Application rendue côté serveur ou ancienne | Application monopage qui dialogue directement avec plusieurs resource servers |
+| Tokens dans le navigateur | Aucun | Aucun | Tokens d'accès |
+| Volés par une XSS | Rien à voler. La session reste utilisable tant que la page est ouverte. | Rien à voler. La session reste utilisable tant que la page est ouverte. | Tokens d'accès, rejouables jusqu'à leur expiration |
+| Appels du frontend | `/baffao/api/<route>/…` | Les URL de votre propre application | `POST /baffao/auth/token`, puis les API |
+| Baffao dans le chemin des données | Chaque requête d'API | Chaque requête | Les demandes de token uniquement |
+| Les resource servers voient | L'adresse IP de Baffao pour tous les utilisateurs | Votre application | Le navigateur, comme d'habitude |
+| Configuration principale | `proxy.routes` | `upstream` | `tmb.allowed_scopes`, `tmb.allowed_resources` |
+
+## Backend For Frontend
+
+Choisissez-le par défaut pour une application monopage. Le navigateur appelle `/baffao/api/orders/42`, Baffao authentifie la requête et la transmet avec le token d'accès. Comme les tokens ne quittent jamais le serveur, une XSS ne peut pas les voler.
+
+À prendre en compte :
+
+- **Chaque appel d'API passe par Baffao.** Dimensionnez-le et placez-le comme n'importe quelle passerelle, et utilisez un stockage partagé (Redis ou PostgreSQL) avec plusieurs instances.
+- **Les resource servers perdent l'IP du client par utilisateur**, puisque tous les appels viennent de Baffao. Limitez le débit par token ou par sujet sur le resource server, ou activez `proxy.forwarded` en ne lui faisant confiance que depuis Baffao.
+- **Les routes sont statiques.** Chaque API est une entrée de `proxy.routes` avec son amont, ses méthodes, ses portées et une ressource optionnelle. C'est ce qui rend le proxy sûr, et cela ne change pas à l'exécution.
+
+## Session seule
+
+Choisissez-le quand l'application est rendue côté serveur ou dispose de son propre backend, et n'a pas besoin de tokens OAuth dans le navigateur. Baffao gère la connexion OpenID Connect et le cookie, et votre application reçoit l'identité. C'est le moyen le moins intrusif d'ajouter le single sign-on à une application que vous ne pouvez pas ou ne voulez pas modifier.
+
+À prendre en compte :
+
+- **Votre application doit faire confiance à Baffao.** Avec les en-têtes d'identité, rendez l'application joignable **uniquement** depuis Baffao (réseau privé, pare-feu ou mTLS), ou vérifiez plutôt le JWT d'identité signé, qu'un appelant direct ne peut pas forger.
+- **Gardez la protection CSRF dans l'application.** Baffao refuse les requêtes cross-site qui modifient l'état, mais les formulaires doivent garder leurs propres tokens.
+- **`SameSite=Strict` a un coût pour les liens venant d'autres sites** : les utilisateurs arrivent sans leur cookie et repassent par la connexion. `session.same_site: "lax"` l'évite.
+- **Votre application peut quand même appeler des API** : les routes de `upstream.access_token_routes` reçoivent aussi `Authorization: Bearer <access token>`.
+
+## Token-Mediating Backend
+
+Choisissez-le uniquement quand le frontend doit vraiment appeler lui-même les resource servers. Baffao conserve le refresh token et distribue des tokens d'accès limités aux portées et ressources que vous autorisez.
+
+À prendre en compte :
+
+- **Les tokens sont exposés au JavaScript.** Un attaquant capable d'exécuter un script peut lire et rejouer un token d'accès jusqu'à son expiration. Gardez des durées de vie courtes, des portées étroites et limitez `tmb.allowed_resources` aux API qui en ont besoin.
+- **Baffao journalise un avertissement** au démarrage dans ce mode, car la RFC 10017 §6.2.4.4 recommande le BFF.
+- **Chaque demande de token est exacte.** Demandez la portée et la ressource dont vous avez besoin. Un token en cache plus large n'est jamais renvoyé.
+
+## Ce qu'aucun mode ne couvre
+
+Quel que soit le mode choisi, Baffao ne protège pas une application contre son propre JavaScript malveillant agissant à la place de l'utilisateur, et il suppose une seule application par origine. Lisez le [modèle de menaces](/fr/docs/baffao/threat-model/) avant la production, et comparez Baffao à des outils similaires dans [Comparaison](/fr/docs/baffao/comparison/).

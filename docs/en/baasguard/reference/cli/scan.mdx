@@ -1,0 +1,111 @@
+---
+title: scan
+description: Scan a Firebase project's live backends for security misconfigurations.
+---
+
+import { Aside } from '@/components/docs';
+
+Probe the live backends of a Firebase project over HTTPS, the way an attacker holding its public web config would, and report every misconfiguration found. Checks whose backend is not configured are skipped.
+
+<Aside type="caution">
+  Use only against projects you own or have explicit written permission to test.
+</Aside>
+
+## Usage
+
+```sh
+# Full scan from the public web config
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id> [flags]
+
+# A single backend
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+baasguard scan --storage-bucket <project-id>.appspot.com
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+## Target flags
+
+At least one of `--project-id`, `--database-url`, `--storage-bucket`, `--api-key` or `--hosting-url` is required.
+
+| Flag | Description |
+|---|---|
+| `--project-id` | Firebase/GCP project id |
+| `--api-key` | Firebase Web API key (public) |
+| `--app-id` | Firebase app id (Remote Config, App Check) |
+| `--auth-domain` | Firebase auth domain |
+| `--messaging-sender-id` | Firebase messaging sender id / project number (Cloud Functions gen2 discovery, Remote Config) |
+| `--database-url` | Realtime Database URL |
+| `--storage-bucket` | Cloud Storage bucket, e.g. `my-app.appspot.com` |
+| `--hosting-url` | Firebase Hosting origin (repeatable) |
+| `--region` | Cloud Functions region (repeatable, default `us-central1`) |
+
+## Scan flags
+
+| Flag | Description |
+|---|---|
+| `--aggressive` | Enable aggressive checks: capped injection, traversal, type-confusion and upload probes |
+| `--no-cleanup` | Keep the canary data BaaSGuard writes instead of deleting it |
+| `--rate-limit` | Minimum delay between probe requests, e.g. `200ms` |
+| `--severity-threshold` | Exit with code `1` when a vulnerability's CVSS score is at least this value (default `1`) |
+| `--wordlist` | File of extra collection/object/function names, one per line |
+| `--allow-account-creation` | Permit creating (and deleting) test accounts |
+| `--allow-sms` | Permit a single SMS verification code to an operator-owned number |
+| `--closed-signup` | Mark the target as invite/admin-only, so open self-registration is a finding |
+| `--foreign-token` | An ID token from an unrelated project, for the cross-project token check |
+| `--expected-domain` | Expected Google Sign-In hosted domain |
+| `--custom-token` | A Firebase custom token to test for over-privileged claims |
+| `--collaborator-url` | Out-of-band collaborator URL for the SSRF check |
+
+## Identity flags
+
+The authenticated checks need at least one low-privilege identity; the cross-user checks need two.
+
+| Flag | Description |
+|---|---|
+| `--anon` | Mint an anonymous identity to probe with (needs `--api-key`) |
+| `--id-token` | A low-privilege Firebase ID token, as `token` or `uid:token` (repeatable) |
+| `--account` | A controlled account as `email:password` (repeatable) |
+
+## Backend host overrides
+
+Point a backend at another host, such as the [Firebase Local Emulator Suite](https://firebase.google.com/docs/emulator-suite) or a test server. Each defaults to the production Google host.
+
+| Flag | Description |
+|---|---|
+| `--firestore-host` | Cloud Firestore REST host (default `https://firestore.googleapis.com`) |
+| `--auth-host` | Identity Toolkit (Firebase Auth) REST host (default `https://identitytoolkit.googleapis.com`) |
+| `--securetoken-host` | Secure Token REST host (default `https://securetoken.googleapis.com`) |
+| `--storage-host` | Cloud Storage for Firebase REST host (default `https://firebasestorage.googleapis.com`) |
+| `--remoteconfig-host` | Remote Config REST host (default `https://firebaseremoteconfig.googleapis.com`) |
+| `--functions-host` | Base URL serving the Cloud Functions as `<base>/<name>`, instead of the `cloudfunctions.net` and `run.app` hosts |
+
+The Realtime Database and Hosting are already addressed by `--database-url` and `--hosting-url`.
+
+## Report flags
+
+| Flag | Description |
+|---|---|
+| `--format` | Terminal display format (default `terminal`) |
+| `--no-color` | Disable ANSI colors in terminal output |
+| `--quiet` | Suppress terminal display of the report |
+| `--output` | File path to additionally write the report to |
+| `--output-format` | Format for `--output` (default `json`) |
+| `--show-all-findings` | Show every finding on stdout, not just vulnerable ones |
+| `--report-url` | HTTP endpoint to POST the report to |
+| `--report-header` | Additional HTTP headers for the report transport (`key=value`) |
+| `--report-format` | Format for `--report-url` (default `json`) |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | The scan completed with no vulnerability at or above `--severity-threshold` |
+| `1` | At least one vulnerability reached `--severity-threshold`, or the scan failed |
+
+Informational checks have no CVSS score and never fail a scan. Raise the threshold to gate CI on severe findings only, e.g. `--severity-threshold 7` for High and Critical.
+
+## Safety
+
+- Write probes only touch canary paths under a `__baasguard_canary` prefix and delete what they create, unless `--no-cleanup` is set.
+- Evidence is redacted: secrets and personal data found in responses are masked before they reach the report.
+- Intrusive probes are off unless `--aggressive` is set, and every fan-out is capped.

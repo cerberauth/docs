@@ -1,0 +1,80 @@
+---
+title: Bien démarrer
+description: Taco — Simplifiez la gestion de vos clients OAuth et OpenID Connect. Un portail de gestion pour l'enregistrement de clients OAuth2/OIDC et SAML sur Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito et RFC 7592.
+hero:
+  tagline: Gérez vos clients OAuth2, OIDC et SAML sur Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito et tout serveur RFC 7592 — depuis un seul tableau de bord.
+  actions:
+    - text: Démarrage rapide
+      link: ./installation/
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid } from '@/components/docs'
+
+Taco est un portail de gestion open source qui se place devant votre serveur d'autorisation OAuth2. Il offre aux équipes une interface libre-service pour créer et configurer des clients OAuth2/OIDC et SAML, tout en donnant aux responsables de la plateforme un workflow d'approbation soumis à des politiques avant toute mise en production.
+
+<CardGrid>
+  <Card title="Gestion des clients">
+    Créez, modifiez, clonez et supprimez des clients OAuth2/OIDC et SAML. Gérez
+    les resource servers (API) et leurs scopes.
+  </Card>
+  <Card title="Multi-fournisseur">
+    Se connecte à Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, Amazon
+    Cognito ou tout serveur d'autorisation compatible RFC 7592. Sélectionnable
+    via `PROVIDER`.
+  </Card>
+  <Card title="Multi-tenant">
+    Organisations et équipes avec accès basé sur les rôles : membre, réviseur,
+    admin/propriétaire d'organisation, et admin d'instance.
+  </Card>
+  <Card title="Workflow d'enregistrement des clients">
+    Approbation soumise à des politiques avec file de revue humaine, changesets
+    pour les clients actifs, et templates pré-approuvés. Disponible sur le plan
+    Business.
+  </Card>
+  <Card title="Analytique">
+    Statistiques agrégées sur les clients et les utilisateurs : répartition par
+    grant type, type d'application et classification, ainsi que les tendances
+    d'utilisateurs actifs.
+  </Card>
+  <Card title="Image de marque">
+    Personnalisez le logo, les couleurs et le domaine. Disponible sur le plan
+    Business.
+  </Card>
+</CardGrid>
+
+## Niveaux de plan
+
+| Fonctionnalité                        | Lite | Team | Business |
+| ------------------------------------- | ---- | ---- | -------- |
+| Gestion des clients                   | ✅   | ✅   | ✅       |
+| Organisations                         | ❌   | ✅   | ✅       |
+| Assistant d'onboarding                | ❌   | ✅   | ✅       |
+| Analytique                            | ❌   | ✅   | ✅       |
+| Équipes                               | ❌   | ❌   | ✅       |
+| Image de marque personnalisée         | ❌   | ❌   | ✅       |
+| Workflow d'enregistrement des clients | ❌   | ❌   | ✅       |
+
+## Matrice de fonctionnalités par fournisseur
+
+| Fonctionnalité      | Ory Hydra  | Auth0    | Azure Entra ID | Okta | Keycloak | AWS Cognito | RFC 7592                |
+| ------------------- | ---------- | -------- | -------------- | ---- | -------- | -------------- | ----------------------- |
+| Clients OAuth2/OIDC | ✅         | ✅       | ✅             | ✅   | ✅       | ✅             | ✅                      |
+| Clients SAML        | ❌         | ✅       | ✅             | ✅   | ✅       | ❌             | ❌                      |
+| Resource servers    | ⚠️ Dérivés | ✅ Natif | ❌             | ❌   | ❌       | ✅ Natif       | ⚠️ Dérivés              |
+| Clonage de client   | ✅         | ✅       | ✅             | ✅   | ✅       | ✅             | ⚠️ Selon le fournisseur |
+
+## Prochaines étapes
+
+- [Configuration](/fr/docs/iam-administration/reference/configuration/) — référence complète des variables d'environnement
+- [Vue d'ensemble des fonctionnalités](/fr/docs/taco/features/) — toutes les fonctionnalités par plan
+- [Gestion des clients](/fr/docs/taco/features/client-management/)
+- [Workflow d'enregistrement des clients](/fr/docs/taco/features/workflow/) — plan Business
+- [Configuration du fournisseur Ory Hydra](/fr/docs/iam-administration/providers/hydra/)
+- [Configuration du fournisseur Auth0](/fr/docs/iam-administration/providers/auth0/)
+- [Configuration du fournisseur Azure Entra ID](/fr/docs/iam-administration/providers/entra/)
+- [Configuration du fournisseur Okta](/fr/docs/iam-administration/providers/okta/)
+- [Configuration du fournisseur Keycloak](/fr/docs/iam-administration/providers/keycloak/)
+- [Configuration du fournisseur AWS Cognito](/fr/docs/iam-administration/providers/cognito/)
+- [Configuration du fournisseur RFC 7592](/fr/docs/iam-administration/providers/rfc7592/)

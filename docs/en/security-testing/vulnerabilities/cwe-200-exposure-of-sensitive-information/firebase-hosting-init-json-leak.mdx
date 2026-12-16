@@ -1,0 +1,46 @@
+---
+title: "Firebase Hosting: /__/firebase/init.json Config Exposed"
+description: "GET /__/firebase/init.json returns the Firebase web config. This is standard and useful for recon/auto-config; it is flagged only when it exposes more than the standard public web config (e.g. service-account fields)."
+vulnerability:
+  finding: "hosting-init-json-leak"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.hosting.init_json_leak"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","hosting","information-disclosure"]
+---
+GET /__/firebase/init.json returns the Firebase web config. This is standard and useful for recon/auto-config; it is flagged only when it exposes more than the standard public web config (e.g. service-account fields).
+
+## Example
+
+The standard response contains only the public web config:
+
+```bash
+$ curl https://<project-id>.web.app/__/firebase/init.json
+{ "apiKey": "AIza...", "authDomain": "...", "projectId": "...", "storageBucket": "..." }
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Hosting backend:
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The config is public by design, but it gives an attacker the identifiers needed to probe every service. If the response contains anything more, such as a service-account field, that data leaks.
+
+## How to remediate?
+
+Do not rely on hiding the config. Protect services with rules and App Check, restrict the API key, and make sure no secret ends up in the hosted files or reserved URLs.

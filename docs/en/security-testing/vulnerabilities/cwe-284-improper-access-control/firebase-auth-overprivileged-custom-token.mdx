@@ -1,0 +1,50 @@
+---
+title: "Firebase Authentication: Over-Privileged signInWithCustomToken"
+description: "Exchanging an operator-supplied custom token yields an ID token carrying broad claims (admin:true, wildcard scopes), so the custom-token minting flow hands elevated privilege to a low-trust caller."
+vulnerability:
+  finding: "auth-overprivileged-custom-token"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-269: Improper Privilege Management","href":"https://cwe.mitre.org/data/definitions/269.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.auth.overprivileged_custom_token"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","access-control","privilege-escalation"]
+---
+Exchanging an operator-supplied custom token yields an ID token carrying broad claims (admin:true, wildcard scopes), so the custom-token minting flow hands elevated privilege to a low-trust caller.
+
+## Example
+
+A custom token minted for a low-trust caller carries broad claims, and they land in the ID token:
+
+```js
+// vulnerable: claims taken from the request body
+const token = await getAuth().createCustomToken(uid, req.body.claims)
+// attacker sends { "claims": { "admin": true } }
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --custom-token <token>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The caller escalates to admin, or to any scope the rules and functions read from claims, and takes over data and operations of other users.
+
+## How to remediate?
+
+Set claims on the server from trusted data only, keep them minimal, and never copy client-supplied values into custom claims.
+
+```js
+const role = await lookupRoleFor(uid)             // from your database
+const token = await getAuth().createCustomToken(uid, { role })
+```

@@ -1,0 +1,137 @@
+---
+title: "Firebase Vulnerabilities"
+description: "The Firebase security misconfigurations BaaSGuard detects, with their severity, classification and how to test for them."
+sidebar:
+  order: 2
+---
+
+import { CardGrid, LinkCard } from '@/components/docs';
+
+BaaSGuard runs 74 checks across 9 Firebase services. Each one probes the live backend over HTTPS, the way an attacker holding the public web config would.
+
+## Cloud Firestore
+
+<CardGrid>
+  <LinkCard title="Firebase Firestore: Global Public Read" description="Critical · firebase.firestore.global_public_read" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-firestore-global-public-read/" />
+  <LinkCard title="Firebase Firestore: Global Public Write" description="Critical · firebase.firestore.global_public_write" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-firestore-global-public-write/" />
+  <LinkCard title="Firebase Firestore: Expired Test-Mode Rules" description="High · firebase.firestore.expired_test_mode" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-firestore-expired-test-mode/" />
+  <LinkCard title="Firebase Firestore: Missing Ownership Check" description="High · firebase.firestore.cross_user_overwrite" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-firestore-cross-user-overwrite/" />
+  <LinkCard title="Firebase Firestore: Field-Level Exposure" description="Medium · firebase.firestore.field_exposure" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-firestore-field-exposure/" />
+  <LinkCard title="Firebase Firestore: Recursive Wildcard Over-Grant" description="High · firebase.firestore.recursive_wildcard" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-firestore-recursive-wildcard/" />
+  <LinkCard title="Firebase Firestore: Existence-Only Validation (Type Confusion)" description="Medium · firebase.firestore.type_confusion" href="/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/firebase-firestore-type-confusion/" />
+  <LinkCard title="Firebase Firestore: email_verified Not Enforced" description="High · firebase.firestore.email_verified_not_enforced" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-firestore-email-verified/" />
+  <LinkCard title="Firebase Firestore: Over-Broad auth != null" description="High · firebase.firestore.cross_project_token" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-firestore-cross-project-token/" />
+  <LinkCard title="Firebase Firestore: get()-based TOCTOU Race" description="Low · firebase.firestore.toctou_race" href="/docs/security-testing/vulnerabilities/cwe-362-race-condition/firebase-firestore-toctou-race/" />
+  <LinkCard title="Firebase Firestore: Document-Path Traversal" description="Medium · firebase.firestore.path_traversal" href="/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/firebase-firestore-path-traversal/" />
+  <LinkCard title="Firebase Firestore: Unrestricted List" description="High · firebase.firestore.unrestricted_list" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-firestore-unrestricted-list/" />
+</CardGrid>
+
+## Realtime Database
+
+<CardGrid>
+  <LinkCard title="Firebase Realtime Database: Root Public Read" description="Critical · firebase.rtdb.root_public_read" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-rtdb-root-public-read/" />
+  <LinkCard title="Firebase Realtime Database: Root Public Write" description="Critical · firebase.rtdb.root_public_write" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-rtdb-root-public-write/" />
+  <LinkCard title="Firebase Realtime Database: Unauthenticated REST Endpoint" description="High · firebase.rtdb.unauth_rest_endpoint" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-rtdb-unauth-rest-endpoint/" />
+  <LinkCard title="Firebase Realtime Database: Cascade Trap" description="High · firebase.rtdb.cascade_trap" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-rtdb-cascade-trap/" />
+  <LinkCard title="Firebase Realtime Database: Over-Broad $variable Wildcard" description="Medium · firebase.rtdb.wildcard_overbroad" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-rtdb-wildcard-overbroad/" />
+  <LinkCard title="Firebase Realtime Database: Missing .validate" description="Medium · firebase.rtdb.missing_validate" href="/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/firebase-rtdb-missing-validate/" />
+  <LinkCard title="Firebase Realtime Database: Single-Request Full Dump" description="High · firebase.rtdb.no_read_rate_limit" href="/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/firebase-rtdb-no-read-rate-limit/" />
+  <LinkCard title="Firebase Realtime Database: Structure Enumeration via shallow=true" description="Medium · firebase.rtdb.shallow_enumeration" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-rtdb-shallow-enumeration/" />
+  <LinkCard title="Firebase Realtime Database: .indexOn Reveals Sensitive Queryable Fields" description="Low · firebase.rtdb.indexon_sensitive" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-rtdb-indexon-sensitive/" />
+</CardGrid>
+
+## Firebase Authentication
+
+<CardGrid>
+  <LinkCard title="Firebase Authentication: Anonymous Authentication Enabled" description="Medium · firebase.auth.anonymous_auth_enabled" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-auth-anonymous-enabled/" />
+  <LinkCard title="Firebase Authentication: Email Verification Not Enforced Before Data Access" description="High · firebase.auth.email_verification_not_enforced" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-auth-email-verification-not-enforced/" />
+  <LinkCard title="Firebase Authentication: Open Self-Registration" description="Medium · firebase.auth.self_registration_open" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-auth-self-registration-open/" />
+  <LinkCard title="Firebase Authentication: Weak Password Policy" description="Low · firebase.auth.weak_password_policy" href="/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/firebase-auth-weak-password-policy/" />
+  <LinkCard title="Firebase Authentication: Account Enumeration via Distinct Errors" description="Medium · firebase.auth.account_enumeration" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-auth-account-enumeration/" />
+  <LinkCard title="Firebase Authentication: No Brute-Force Rate Limiting on Sign-In" description="Medium · firebase.auth.no_bruteforce_ratelimit" href="/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/firebase-auth-no-bruteforce-ratelimit/" />
+  <LinkCard title="Firebase Authentication: Over-Privileged signInWithCustomToken" description="High · firebase.auth.overprivileged_custom_token" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-auth-overprivileged-custom-token/" />
+  <LinkCard title="Firebase Authentication: OAuth Open Redirect / Unvalidated continueUri" description="High · firebase.auth.oauth_open_redirect" href="/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/firebase-auth-oauth-open-redirect/" />
+  <LinkCard title="Firebase Authentication: Phone-Auth SMS Pumping" description="High · firebase.auth.sms_pumping" href="/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/firebase-auth-sms-pumping/" />
+  <LinkCard title="Firebase Authentication: email_verified Missing in Rules" description="High · firebase.auth.email_verified_missing_rules" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-auth-email-verified-missing-rules/" />
+  <LinkCard title="Firebase Authentication: Google Sign-In Without Domain Restriction" description="Medium · firebase.auth.google_signin_no_domain" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-auth-google-signin-no-domain/" />
+  <LinkCard title="Firebase Authentication: Session Not Invalidated After Password Change" description="Medium · firebase.auth.session_not_invalidated" href="/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/firebase-auth-session-not-invalidated/" />
+  <LinkCard title="Firebase Authentication: Refresh Token Not Revoked on Credential Change" description="Medium · firebase.auth.refresh_not_revoked" href="/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/firebase-auth-refresh-not-revoked/" />
+  <LinkCard title="Firebase Authentication: App Check Not Enforced on Auth Endpoints" description="Medium · firebase.auth.appcheck_not_enforced" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-auth-appcheck-not-enforced/" />
+  <LinkCard title="Firebase Authentication: Deprecated Dynamic Links" description="Low · firebase.auth.dynamic_links_deprecated" href="/docs/security-testing/vulnerabilities/cwe-16-configuration/firebase-auth-dynamic-links-deprecated/" />
+</CardGrid>
+
+## Cloud Storage for Firebase
+
+<CardGrid>
+  <LinkCard title="Firebase Cloud Storage: Public Read/Write" description="Critical · firebase.storage.public_read_write" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-storage-public-read-write/" />
+  <LinkCard title="Firebase Cloud Storage: Test-Mode Rules Still Active" description="High · firebase.storage.test_mode_rules" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-storage-test-mode-rules/" />
+  <LinkCard title="Firebase Cloud Storage: Missing Ownership Check" description="High · firebase.storage.missing_ownership" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-storage-missing-ownership/" />
+  <LinkCard title="Firebase Cloud Storage: No File-Type Validation" description="Medium · firebase.storage.no_filetype_validation" href="/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/firebase-storage-no-filetype-validation/" />
+  <LinkCard title="Firebase Cloud Storage: No File-Size Limit" description="Medium · firebase.storage.no_filesize_limit" href="/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/firebase-storage-no-filesize-limit/" />
+  <LinkCard title="Firebase Cloud Storage: contentType Not Validated (MIME Spoofing)" description="Low · firebase.storage.contenttype_not_validated" href="/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/firebase-storage-contenttype-not-validated/" />
+  <LinkCard title="Firebase Cloud Storage: Predictable Path Enumeration" description="Medium · firebase.storage.predictable_path_enum" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-storage-predictable-path-enum/" />
+  <LinkCard title="Firebase Cloud Storage: Long-Lived Download URLs" description="Medium · firebase.storage.insecure_download_urls" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-storage-insecure-download-urls/" />
+  <LinkCard title="Firebase Cloud Storage: No CORS Restriction" description="Low · firebase.storage.no_cors_restriction" href="/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/firebase-storage-no-cors-restriction/" />
+  <LinkCard title="Firebase Cloud Storage: Default Bucket Reachable" description="Info · firebase.storage.default_bucket_exposed" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-storage-default-bucket-exposed/" />
+</CardGrid>
+
+## Cloud Functions for Firebase
+
+<CardGrid>
+  <LinkCard title="Firebase Cloud Functions: HTTP Function With No Auth" description="High · firebase.functions.http_no_auth" href="/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/firebase-functions-http-no-auth/" />
+  <LinkCard title="Firebase Cloud Functions: Callable Function Not Enforcing context.auth" description="High · firebase.functions.callable_no_auth" href="/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/firebase-functions-callable-no-auth/" />
+  <LinkCard title="Firebase Cloud Functions: App Check Not Enforced on Callables" description="Medium · firebase.functions.callable_no_appcheck" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-functions-callable-no-appcheck/" />
+  <LinkCard title="Firebase Cloud Functions: Function Name Enumeration" description="Low · firebase.functions.function_enumeration" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-functions-name-enumeration/" />
+  <LinkCard title="Firebase Cloud Functions: SSRF via User-Supplied URL Fetch" description="High · firebase.functions.ssrf" href="/docs/security-testing/vulnerabilities/cwe-918-server-side-request-forgery/firebase-functions-ssrf/" />
+  <LinkCard title="Firebase Cloud Functions: Injection into Firestore Queries from Unsanitised Input" description="Medium · firebase.functions.query_injection" href="/docs/security-testing/vulnerabilities/cwe-74-injection/firebase-functions-query-injection/" />
+  <LinkCard title="Firebase Cloud Functions: Secrets Leaked in Function Error Output" description="Medium · firebase.functions.secrets_in_errors" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-functions-secrets-in-errors/" />
+  <LinkCard title="Firebase Cloud Functions: Auto-Scaling / Concurrency Cost Amplification" description="Info · firebase.functions.autoscaling_dos" href="/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/firebase-functions-autoscaling-dos/" />
+  <LinkCard title="Firebase Cloud Functions: Trigger-Chaining Infinite Loop" description="Info · firebase.functions.trigger_loop" href="/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/firebase-functions-trigger-loop/" />
+  <LinkCard title="Firebase Cloud Functions: Admin SDK With Over-Broad Service Account" description="Info · firebase.functions.admin_sdk_broad" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-functions-admin-sdk-broad/" />
+  <LinkCard title="Firebase Cloud Functions: Prototype Pollution / Node Injection" description="Medium · firebase.functions.prototype_pollution" href="/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/firebase-functions-prototype-pollution/" />
+  <LinkCard title="Firebase Cloud Functions: CORS Misconfiguration on HTTP Functions" description="Medium · firebase.functions.cors_misconfig" href="/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/firebase-functions-cors-misconfig/" />
+</CardGrid>
+
+## Remote Config
+
+<CardGrid>
+  <LinkCard title="Firebase Remote Config: Fetch Without App Check" description="Medium · firebase.remoteconfig.fetch_no_appcheck" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-remoteconfig-fetch-no-appcheck/" />
+  <LinkCard title="Firebase Remote Config: Sensitive Parameters" description="High · firebase.remoteconfig.sensitive_parameters" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-remoteconfig-sensitive-parameters/" />
+  <LinkCard title="Firebase Remote Config: Conditional Values Exposed to Anonymous Clients" description="Medium · firebase.remoteconfig.conditional_values_exposed" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-remoteconfig-conditional-values-exposed/" />
+  <LinkCard title="Firebase Remote Config: Values Are Client-Overridable" description="Info · firebase.remoteconfig.no_parameter_validation" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-remoteconfig-no-parameter-validation/" />
+</CardGrid>
+
+## API Keys & Project Configuration
+
+<CardGrid>
+  <LinkCard title="Firebase Project Configuration: Unrestricted API Key" description="Medium · firebase.apikeys.unrestricted_api_key" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-apikeys-unrestricted/" />
+  <LinkCard title="Firebase Project Configuration: google-services.json / GoogleService-Info.plist in Public Repo" description="Info · firebase.apikeys.service_account_in_repo" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-apikeys-service-account-in-repo/" />
+  <LinkCard title="Firebase Project Configuration: Web Config Embedded in Client JS" description="Info · firebase.apikeys.web_config_in_js" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-apikeys-web-config-in-js/" />
+  <LinkCard title="Firebase Project Configuration: GCP Project Over-Exposure (Broad IAM)" description="Info · firebase.apikeys.gcp_overexposure" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-apikeys-gcp-overexposure/" />
+  <LinkCard title="Firebase Project Configuration: Admin SDK Service-Account Key Publicly Served" description="Critical · firebase.apikeys.service_account_key_exposed" href="/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/firebase-apikeys-service-account-key-exposed/" />
+</CardGrid>
+
+## Firebase Hosting
+
+<CardGrid>
+  <LinkCard title="Firebase Hosting: Missing Security Headers" description="Low · firebase.hosting.missing_security_headers" href="/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/firebase-hosting-missing-security-headers/" />
+  <LinkCard title="Firebase Hosting: firebase.json Rewrite Bypassing Auth" description="Medium · firebase.hosting.rewrite_auth_bypass" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-hosting-rewrite-auth-bypass/" />
+  <LinkCard title="Firebase Hosting: /__/firebase/init.json Config Exposed" description="Low · firebase.hosting.init_json_leak" href="/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/firebase-hosting-init-json-leak/" />
+  <LinkCard title="Firebase Hosting: No Rate Limiting on CDN" description="Info · firebase.hosting.no_cdn_rate_limit" href="/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/firebase-hosting-no-cdn-rate-limit/" />
+</CardGrid>
+
+## Firebase App Check
+
+<CardGrid>
+  <LinkCard title="Firebase App Check: Not Enabled on Any Service" description="Medium · APPCHECK-001" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-appcheck-not-enabled-any/" />
+  <LinkCard title="Firebase App Check: Debug Token Left in Production" description="Info · APPCHECK-002" href="/docs/security-testing/vulnerabilities/cwe-16-configuration/firebase-appcheck-debug-token-in-prod/" />
+  <LinkCard title="Firebase App Check: Partial Enforcement Gap" description="Medium · APPCHECK-003" href="/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/firebase-appcheck-partial-enforcement-gap/" />
+</CardGrid>
+
+## How to test
+
+Run every check against a project at once with the `scan` command:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```

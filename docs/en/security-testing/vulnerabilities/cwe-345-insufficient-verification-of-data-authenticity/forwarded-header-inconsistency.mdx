@@ -1,0 +1,43 @@
+---
+title: "Forwarded Header Inconsistent With Legacy Headers"
+description: "The RFC 7239 Forwarded header and the legacy X-Forwarded-For header are handled differently by the proxy chain."
+vulnerability:
+  finding: "forwarded-header-inconsistency"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-348: Use of Less Trusted Source","href":"https://cwe.mitre.org/data/definitions/348.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.forwarded_consistency"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+The RFC 7239 Forwarded header and the legacy X-Forwarded-For header are handled differently by the proxy chain.
+
+## Example
+
+One part of the chain reads `Forwarded`, another reads `X-Forwarded-For`, and the client gives each a different address:
+
+```bash
+curl https://app.example.com/ -H "Forwarded: for=203.0.113.9" -H "X-Forwarded-For: 127.0.0.1"
+# WAF evaluates 203.0.113.9, the application authorizes 127.0.0.1
+```
+
+## What is the impact?
+
+When two formats are treated differently, a request can pick whichever header favors it, which undermines any control that relies on the client address.
+
+## How to detect it?
+
+The check sends a distinctive, non-routable marker value in the header and looks for it in the response body or headers. A response with no reflection does not prove the header is handled safely, so treat the result as a signal to investigate.
+
+Sends distinct spoofed values in the RFC 7239 `Forwarded` header and the legacy `X-Forwarded-For` header in the same request, and checks whether both, one, or neither is reflected — inconsistent handling between the two formats means a request can pick whichever header favors it.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Normalize to a single authoritative source (typically `Forwarded` per RFC 7239, or `X-Forwarded-For` if that's what the stack already relies on) and ignore the other.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/forwarded-header-inconsistency/) for the impact and how it is detected by each tool.

@@ -1,0 +1,46 @@
+---
+title: "Firebase Hosting: No Rate Limiting on CDN"
+description: "CDN-fronted Hosting can be a DDoS-amplification target, but BaaSGuard never stress-tests. Manual-review item only."
+vulnerability:
+  finding: "hosting-no-cdn-rate-limit"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.hosting.no_cdn_rate_limit"]}
+  tags: ["firebase","hosting","rate-limiting"]
+---
+CDN-fronted Hosting can be a DDoS-amplification target, but BaaSGuard never stress-tests. Manual-review item only.
+
+## Example
+
+Hosting serves cached files from its CDN, but dynamic rewrites to Functions or Cloud Run reach the origin on every request:
+
+```bash
+hey -n 50000 -c 200 "https://<project-id>.web.app/api/search?q=$RANDOM"   # cache miss each time
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Hosting backend:
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+BaaSGuard never stress-tests a target. Review the limits in front of every dynamic rewrite and the egress and invocation budgets of the project.
+
+## What is the impact?
+
+Hosting offers no built-in rate limiting. A flood of requests that bypass the cache costs money and can overload the origin.
+
+## How to remediate?
+
+Put a rate limiter or WAF in front of dynamic routes (Cloud Armor, App Check, per-user limits in the function), cache what can be cached with `Cache-Control`, and set `maxInstances` and budget alerts.

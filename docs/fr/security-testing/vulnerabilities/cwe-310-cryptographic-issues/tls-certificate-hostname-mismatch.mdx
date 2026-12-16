@@ -1,0 +1,50 @@
+---
+title: "Nom d'hôte du certificat TLS non concordant"
+description: "Le certificat ne couvre pas le nom d'hôte auquel le client s'est connecté."
+vulnerability:
+  finding: "tls-certificate-hostname-mismatch"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-297: Improper Validation of Certificate with Host Mismatch","href":"https://cwe.mitre.org/data/definitions/297.html"}]
+  checks: {"vulnapi":["tls.certificate_hostname_mismatch"],"proxyaudit":["proxy.tls.certificate"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+Le certificat ne couvre pas le nom d'hôte auquel le client s'est connecté.
+
+## Exemple
+
+Les noms du certificat n’incluent pas celui auquel le client se connecte :
+
+```bash
+$ echo | openssl s_client -connect api.example.com:443 -servername api.example.com 2>/dev/null \
+    | openssl x509 -noout -ext subjectAltName
+DNS:www.example.com, DNS:example.com        # no api.example.com
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans tls.certificate_hostname_mismatch
+```
+
+### Avec ProxyAudit
+
+Analysez le reverse proxy ou la passerelle d'API :
+
+```bash
+proxyaudit scan [url]
+```
+
+## Quel est l'impact ?
+
+Les clients ne peuvent pas distinguer le serveur d'un imposteur disposant d'un certificat pour un autre nom : ils échouent ou sont configurés pour ignorer la vérification du nom d'hôte.
+
+## Comment corriger ?
+
+Émettez un certificat dont les noms alternatifs couvrent chaque nom d'hôte par lequel l'API est atteinte.

@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Storage: No File-Size Limit"
+description: "A single capped-size upload (1 MB, not unbounded) is accepted where a small limit was expected, indicating Storage rules do not constrain object size — a storage/cost DoS vector. Aggressive-only; the object is deleted immediately."
+vulnerability:
+  finding: "storage-no-filesize-limit"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.storage.no_filesize_limit"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","denial-of-service"]
+---
+A single capped-size upload (1 MB, not unbounded) is accepted where a small limit was expected, indicating Storage rules do not constrain object size — a storage/cost DoS vector. Aggressive-only; the object is deleted immediately.
+
+## Example
+
+The rules accept an upload of any size:
+
+```bash
+dd if=/dev/zero bs=1M count=1000 | curl -X POST ".../o?name=users%2F<uid>%2Fbig.bin" \
+  -H "Authorization: Firebase <id-token>" --data-binary @-
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+One account can fill the bucket and inflate storage and bandwidth costs, which is a denial-of-wallet attack.
+
+## How to remediate?
+
+Set a maximum size in the rules and add per-user quotas, with budget alerts.
+
+```txt
+allow write: if request.auth.uid == userId
+             && request.resource.size < 10 * 1024 * 1024;
+```

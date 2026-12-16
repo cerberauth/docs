@@ -1,0 +1,59 @@
+---
+title: "Firebase Realtime Database: Cascade Trap"
+description: "A deep child node is readable identically to its parent, indicating no child rule overrides a permissive parent — the RTDB rule-cascade trap."
+vulnerability:
+  finding: "rtdb-cascade-trap"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.cascade_trap"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","access-control"]
+---
+A deep child node is readable identically to its parent, indicating no child rule overrides a permissive parent — the RTDB rule-cascade trap.
+
+## Example
+
+A permissive parent rule cannot be tightened by a child. The child rule below is never consulted:
+
+```json
+{
+  "rules": {
+    "profiles": {
+      ".read": true,                                    // grants every child
+      "$uid": { "private": { ".read": "auth.uid === $uid" } }   // no effect
+    }
+  }
+}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Developers believe a nested node is protected when it is not, and the private data stays readable by anyone with access to the parent.
+
+## How to remediate?
+
+Move the grant down: give each node the narrowest rule it needs, and never put `.read` or `.write` on a parent whose children have different audiences.
+
+```json
+"profiles": {
+  "$uid": {
+    "public": { ".read": "auth != null" },
+    "private": { ".read": "auth.uid === $uid" }
+  }
+}
+```

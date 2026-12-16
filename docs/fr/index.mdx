@@ -1,0 +1,88 @@
+---
+title: Documentation CerberAuth
+description: Documentation des outils de test de sécurité, des produits d'administration IAM et des projets open source d'identité de CerberAuth.
+template: splash
+hero:
+  tagline: Trouvez les problèmes de sécurité de vos API et backends, administrez vos fournisseurs d'identité et construisez sur des outils d'identité open source.
+  actions:
+    - text: Tests de sécurité
+      link: /fr/docs/security-testing/
+      icon: right-arrow
+      variant: primary
+    - text: Administration IAM
+      link: /fr/docs/iam-administration/
+      icon: right-arrow
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+## Que voulez-vous faire ?
+
+<CardGrid>
+  <LinkCard
+    title="Analyser une API"
+    description="Lancez VulnAPI sur une API REST ou GraphQL."
+    href="/fr/docs/vulnapi/"
+  />
+  <LinkCard
+    title="Tester la gestion des JWT d'un service"
+    description="Décodez, vérifiez, cassez et exploitez des jetons avec JWTop."
+    href="/fr/docs/jwtop/"
+  />
+  <LinkCard
+    title="Auditer un backend Firebase"
+    description="Détectez les erreurs de configuration Firestore, Auth, Storage et Functions avec BaaSGuard."
+    href="/fr/docs/baasguard/"
+  />
+  <LinkCard
+    title="Auditer un reverse proxy ou un cache"
+    description="Contrôlez les passerelles avec ProxyAudit et les CDN avec Cache Detective."
+    href="/fr/docs/proxyaudit/"
+  />
+  <LinkCard
+    title="Consulter une vulnérabilité"
+    description="Sévérité, classification, détection et correction pour chaque résultat."
+    href="/fr/docs/security-testing/vulnerabilities/"
+  />
+  <LinkCard
+    title="Gérer utilisateurs et clients OAuth"
+    description="Administrez votre fournisseur d'identité avec AUMS et Taco."
+    href="/fr/docs/iam-administration/"
+  />
+</CardGrid>
+
+## Outils d'identité
+
+<CardGrid>
+  <LinkCard
+    title="StubIdP"
+    description="Un serveur OpenID Connect factice pour les développeurs. Zéro configuration, OIDC instantané."
+    href="/fr/docs/stubidp/"
+  />
+  <LinkCard
+    title="iamigrate"
+    description="Exportez des identités dans un format canonique, mappez, validez et importez-les dans votre fournisseur cible."
+    href="/fr/docs/iamigrate/"
+  />
+  <LinkCard
+    title="SCIMply"
+    description="Un serveur SCIM 2.0 complet pour Go, en bibliothèque et en serveur autonome."
+    href="/fr/docs/scimply/"
+  />
+</CardGrid>
+
+## Bibliothèques et open source
+
+<CardGrid>
+  <LinkCard
+    title="Bibliothèques"
+    description="harnessx, reportx et scimply : des bibliothèques Go sur lesquelles construire."
+    href="/fr/docs/libraries/"
+  />
+  <LinkCard
+    title="Open source"
+    description="Projets plus petits : Baffao et openapi-oathkeeper."
+    href="/fr/docs/open-source/"
+  />
+</CardGrid>

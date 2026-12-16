@@ -1,0 +1,47 @@
+---
+title: Marque blanche
+description: Personnalisez le tableau de bord AUMS avec votre propre logo, vos couleurs et votre domaine. Plan Business uniquement.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="caution">
+  La marque blanche est une fonctionnalité du **plan Business**. Elle n'est pas
+  disponible sur les plans Lite ou Team.
+</Aside>
+
+La personnalisation de marque vous permet de remplacer l'apparence par défaut d'AUMS par votre propre identité visuelle. Vous pouvez configurer la marque au niveau de l'instance et la remplacer par organisation.
+
+## Marque au niveau de l'instance
+
+Configurez la marque globale sous **Paramètres → Marque** :
+
+| Paramètre            | Description                                                                     |
+| -------------------- | ------------------------------------------------------------------------------- |
+| Logo                 | Téléchargez une image de logo. Affiché dans l'en-tête et la page de connexion.  |
+| Couleur principale   | Couleur d'accent utilisée pour les boutons, les liens et les mises en évidence. |
+| Domaine personnalisé | Servez AUMS depuis votre propre domaine (ex. `admin.example.com`).              |
+| Favicon              | Icône d'onglet de navigateur personnalisée.                                     |
+
+## Marque au niveau de l'organisation
+
+Sur le plan Business, chaque organisation peut avoir sa propre marque qui remplace les valeurs par défaut de l'instance. Configurez sous **Organisations → [Org] → Marque** :
+
+| Paramètre          | Description                                  |
+| ------------------ | -------------------------------------------- |
+| Logo               | Logo spécifique à l'organisation             |
+| Couleur principale | Couleur d'accent spécifique à l'organisation |
+
+La marque de l'organisation est appliquée lorsqu'un utilisateur est limité à la vue du tableau de bord de cette organisation.
+
+## Domaine personnalisé
+
+Pour servir AUMS depuis un domaine personnalisé :
+
+1. Définissez `BASE_URL` sur votre domaine personnalisé (ex. `https://admin.example.com`).
+2. Pointez un enregistrement DNS `CNAME` vers le nom d'hôte de votre déploiement AUMS.
+3. Assurez-vous que votre plateforme de déploiement gère la terminaison TLS pour le domaine personnalisé.
+
+Pour Vercel, ajoutez le domaine dans le tableau de bord Vercel. Pour Cloudflare Workers, ajoutez une route de domaine personnalisé. Pour les déploiements cloud (AWS/GCP/Azure), configurez l'équilibreur de charge avec le certificat TLS de votre domaine.

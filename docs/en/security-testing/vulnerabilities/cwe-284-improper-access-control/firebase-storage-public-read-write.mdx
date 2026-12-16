@@ -1,0 +1,63 @@
+---
+title: "Firebase Cloud Storage: Public Read/Write"
+description: "Tests whether a Cloud Storage bucket is listable or writable without authentication (allow read, write: if true), exposing or accepting stored files from anyone."
+vulnerability:
+  finding: "storage-public-read-write"
+  severity: "Critical"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.public_read_write"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","public-access"]
+---
+Tests whether a Cloud Storage bucket is listable or writable without authentication (allow read, write: if true), exposing or accepting stored files from anyone.
+
+## Example
+
+A Storage rule that allows everything makes the bucket listable and writable by anyone:
+
+```txt
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if true;
+    }
+  }
+}
+
+$ curl "https://firebasestorage.googleapis.com/v0/b/<bucket>/o"
+$ curl -X POST "https://firebasestorage.googleapis.com/v0/b/<bucket>/o?name=pwned.html" \
+    -H "Content-Type: text/html" --data-binary @pwned.html
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Anyone can download every file, upload content under your domain for phishing or malware hosting, and overwrite existing files. Storage and egress costs fall on you.
+
+## How to remediate?
+
+Deny by default and allow each path to its owner, with limits on size and content type.
+
+```txt
+match /users/{userId}/{file=**} {
+  allow read: if request.auth != null && request.auth.uid == userId;
+  allow write: if request.auth != null && request.auth.uid == userId
+               && request.resource.size < 5 * 1024 * 1024
+               && request.resource.contentType.matches('image/.*');
+}
+```

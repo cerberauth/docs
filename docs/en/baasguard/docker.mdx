@@ -1,0 +1,70 @@
+---
+title: Docker
+description: Run BaaSGuard from a container, with no local installation.
+sidebar:
+  order: 11
+---
+
+import { Steps, Aside } from '@/components/docs';
+
+`baasguard` is published on Docker Hub and GHCR. The entrypoint is the `baasguard` binary itself, so any CLI command works after the image name.
+
+## Quick start
+
+```sh
+docker run --rm ghcr.io/cerberauth/baasguard scan --project-id my-app --api-key AIza...
+```
+
+```sh
+docker run --rm cerberauth/baasguard scan --project-id my-app --api-key AIza...
+```
+
+Images are published for `linux/amd64`, `linux/arm64` and `linux/arm/v7`, tagged `latest`, `vX`, `vX.Y` and `vX.Y.Z`.
+
+<Aside type="caution">
+  Only scan projects you own or have explicit written permission to test.
+</Aside>
+
+## Mounting wordlists and writing reports
+
+Commands that read a file (`scan --wordlist`) or write one (`scan --output`) need it inside the container. Mount the containing directory as a volume and reference the in-container path:
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/baasguard \
+  scan --project-id my-app --api-key AIza... \
+  --wordlist /data/names.txt --output /data/report.json
+```
+
+## Build from source
+
+<Steps>
+
+1. Clone the repository:
+
+   ```sh
+   git clone https://github.com/cerberauth/baasguard.git
+   cd baasguard
+   ```
+
+2. Build the image using the dev Dockerfile:
+
+   ```sh
+   docker build -f .docker/Dockerfile-build -t baasguard .
+   ```
+
+3. Run it:
+
+   ```sh
+   docker run --rm baasguard scan --project-id my-app --api-key AIza...
+   ```
+
+</Steps>
+
+## GitHub Actions
+
+To use the container image in a workflow step:
+
+```yaml
+- name: Scan Firebase project
+  run: docker run --rm ghcr.io/cerberauth/baasguard scan --project-id my-app --api-key "${{ secrets.FIREBASE_API_KEY }}"
+```

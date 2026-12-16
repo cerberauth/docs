@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Storage : Pas de restriction CORS"
+description: "Une requête préliminaire inter-origines sur une URL d'objet ou de listage Storage reçoit Access-Control-Allow-Origin: * (ou une origine arbitraire reflétée) : n'importe quel site peut lire les réponses Storage dans le navigateur de la victime."
+vulnerability:
+  finding: "storage-no-cors-restriction"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.no_cors_restriction"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","cors"]
+---
+Une requête préliminaire inter-origines sur une URL d'objet ou de listage Storage reçoit Access-Control-Allow-Origin: * (ou une origine arbitraire reflétée) : n'importe quel site peut lire les réponses Storage dans le navigateur de la victime.
+
+## Exemple
+
+Le bucket répond à un preflight cross-origin avec une origine générique :
+
+```bash
+$ curl -si -X OPTIONS "https://firebasestorage.googleapis.com/v0/b/<bucket>/o" \
+    -H "Origin: https://evil.example" -H "Access-Control-Request-Method: GET"
+access-control-allow-origin: *
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un site malveillant peut lire le bucket dans le navigateur d’un visiteur. Pour des fichiers publics l’effet est limité, mais avec des URL à jeton ou des identifiants il expose du contenu privé.
+
+## Comment corriger ?
+
+Définissez sur le bucket une configuration CORS limitée à vos propres origines et méthodes.
+
+```json
+[{ "origin": ["https://app.example.com"], "method": ["GET"], "maxAgeSeconds": 3600 }]
+
+# gsutil cors set cors.json gs://<bucket>
+```

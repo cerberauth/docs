@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database : Export complet en une seule requête"
+description: "Une lecture de la racine sans authentification ni restriction signifie qu'un seul GET /.json renverrait l'arbre entier. BaaSGuard confirme le risque par une lecture superficielle et ne récupère jamais l'arbre complet."
+vulnerability:
+  finding: "rtdb-no-read-rate-limit"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.no_read_rate_limit"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","rate-limiting"]
+---
+Une lecture de la racine sans authentification ni restriction signifie qu'un seul GET /.json renverrait l'arbre entier. BaaSGuard confirme le risque par une lecture superficielle et ne récupère jamais l'arbre complet.
+
+## Exemple
+
+Une seule requête non limitée télécharge tout l’arbre, et Realtime Database n’offre aucune limite par requête pour les données lisibles :
+
+```bash
+curl "https://<project-id>-default-rtdb.firebaseio.com/.json" -o dump.json
+ls -lh dump.json   # the entire database in one response
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Realtime Database :
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les exports volumineux sont facturés comme de la bande passante téléchargée : quelques requêtes peuvent coûter cher et ralentir tous les clients. Avec une racine lisible, tout le jeu de données sort en un seul appel.
+
+## Comment corriger ?
+
+Fermez la racine et n’exposez que des chemins limités. Gardez des nœuds petits, fractionnez les grandes listes et configurez des alertes de budget sur le projet.
+
+```json
+{ "rules": { ".read": false, "feed": { ".read": "auth != null", ".indexOn": ["createdAt"] } } }
+```

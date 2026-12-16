@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication : Vérification de l'e-mail non exigée avant l'accès aux données"
+description: "Un compte fraîchement créé et non vérifié obtient un jeton d'identité et écrit dans le magasin de données configuré : la vérification de l'e-mail n'est pas exigée avant l'accès aux données."
+vulnerability:
+  finding: "auth-email-verification-not-enforced"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-285: Improper Authorization","href":"https://cwe.mitre.org/data/definitions/285.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.auth.email_verification_not_enforced"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+Un compte fraîchement créé et non vérifié obtient un jeton d'identité et écrit dans le magasin de données configuré : la vérification de l'e-mail n'est pas exigée avant l'accès aux données.
+
+## Exemple
+
+Un nouveau compte ne confirme jamais son adresse, mais son jeton est accepté par la base de données :
+
+```bash
+# sign up with an address the attacker does not own, then write with the token
+curl -X PATCH ".../documents/notes/n1" -H "Authorization: Bearer <id-token>" -d '{...}'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Chacun peut revendiquer une adresse e-mail qu’il ne contrôle pas et utiliser l’application sous cette identité, ce qui contourne les accès basés sur le domaine ou l’invitation.
+
+## Comment corriger ?
+
+Envoyez des e-mails de vérification à l’inscription et exigez `email_verified` dans les règles et dans le code serveur avant d’accorder l’accès aux données.
+
+```txt
+allow read, write: if request.auth != null && request.auth.token.email_verified == true;
+```

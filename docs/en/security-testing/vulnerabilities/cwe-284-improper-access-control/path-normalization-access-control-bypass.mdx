@@ -1,0 +1,44 @@
+---
+title: "Access Control Bypass via Path Normalization"
+description: "Access control that matches the raw request path can be bypassed with a variant of the path (case, duplicate slashes, encoded traversal, null byte, matrix parameter) that the backend resolves to the same handler."
+vulnerability:
+  finding: "path-normalization-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.path_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+Access control that matches the raw request path can be bypassed with a variant of the path (case, duplicate slashes, encoded traversal, null byte, matrix parameter) that the backend resolves to the same handler.
+
+## Example
+
+The access rule matches the raw path, while the backend resolves variants of it to the same handler:
+
+```bash
+curl -i https://app.example.com/admin            # 403
+curl -i https://app.example.com/ADMIN               # 200
+curl -i https://app.example.com//admin              # 200
+curl -i https://app.example.com/public/..%2fadmin   # 200
+curl -i https://app.example.com/admin;x=1           # 200
+```
+
+## What is the impact?
+
+An attacker reaches administrative or internal routes the proxy was meant to protect, without any credentials, simply by requesting a differently spelled path.
+
+## How to detect it?
+
+Probes a fixed list of common protected paths (`/admin`, `/internal`, `/private`). For any that deny a plain `GET`, it retries case/encoding/traversal variants of the same path — uppercase, a duplicate leading slash, a trailing slash or dot segment, a partially percent-encoded traversal back to itself, a double-encoded first byte, a trailing null byte, and a matrix (`;`) parameter — that a backend commonly normalizes away before routing. A variant that succeeds where the plain path was denied means the access control is matching on the raw, unnormalized path instead of the path the backend will actually resolve.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Decode and canonicalize the path (case-fold, resolve `.`/`..` segments, collapse duplicate slashes, strip matrix parameters) using the same logic the backend router uses, before making the access-control decision — ideally by enforcing the check at the same layer that does the routing, rather than in front of it.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/path-normalization-access-control-bypass/) for the impact and how it is detected by each tool.

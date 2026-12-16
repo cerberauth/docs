@@ -1,0 +1,123 @@
+---
+title: "JWT X5C Header Injection"
+description: "The JWT X5C Header Injection vulnerability occurs when a server trusts a self-signed certificate embedded in the token's x5c header instead of validating it against a pinned CA or certificate store."
+vulnerability:
+  finding: "jwt-x5c-injection"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-295: Improper Certificate Validation","href":"https://cwe.mitre.org/data/definitions/295.html"}]
+  capec: [{"text":"CAPEC-194: Fake the Source of Data","href":"https://capec.mitre.org/data/definitions/194.html"}]
+  checks: {"vulnapi":["jwt.x5c_injection"],"jwtop":["jwt.x5c_injection"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","injection","key-injection"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Example
+
+### VulnAPI
+
+1. The attacker generates a key pair and a self-signed certificate.
+2. They build a token with the desired claims and a header `"x5c": ["<attacker certificate>"]`.
+3. They sign it with the matching private key.
+4. The server extracts the certificate from `x5c`, uses its public key to verify the signature, and accepts the token.
+
+### JWTop
+
+Here is a valid JWT signed with RS256 by the server's real key:
+
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.<signature>
+```
+
+The attacker generates a fresh RSA key pair and a self-signed certificate, embeds the certificate in `x5c`, sets `kid` to match, and re-signs with the private half:
+
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT",
+  "kid": "x5c-injection",
+  "x5c": ["MIIC5jCCAc6gAwIBAgIQ..."]
+}
+```
+
+A vulnerable server decodes the certificate out of `x5c`, extracts its public key, verifies the signature against it (which succeeds — the attacker signed with the matching private key), and treats the token as authentic — without checking whether the certificate chains up to a CA it actually trusts.
+
+## How to detect it?
+
+### With VulnAPI
+
+The "JWT X5C Header Injection" vulnerability occurs when a server verifies a token using the X.509 certificate chain supplied in the token's own `x5c` header, without checking that the certificate chains to a trusted CA. Because the attacker controls the header, they can embed a self-signed certificate for a key pair they generated and sign the token with the matching private key.
+
+If you want to test only the "JWT X5C Header Injection" vulnerability, you can use the following command:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.x5c_injection
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.x5c_injection --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.x5c_injection [url]
+```
+  </TabItem>
+</Tabs>
+
+This check only runs when the token under test uses an asymmetric algorithm and a live server is available.
+
+VulnAPI supports scanning against various types of other [vulnerabilities](/docs/vulnapi/vulnerabilities/) as well.
+
+### With JWTop
+
+The `x5c` JWT header field (RFC 7515 §4.1.6) lets a token embed the X.509 certificate chain corresponding to the key used to sign it, base64-encoded (not base64url). It exists so a verifier can validate the signer's certificate against a trust store without a separate lookup. Servers that extract the public key from `x5c` and use it to verify the signature — without also validating the certificate chain up to a pinned, trusted root — will accept a certificate the attacker generated themselves.
+
+An attacker who controls this trust gap generates their own key pair and a throwaway self-signed certificate, embeds the certificate in the `x5c` header, and signs the token with the matching private key. Since the server extracts and uses the attacker-supplied certificate's public key to verify the attacker-supplied signature, the check always passes — for any claims the attacker chooses.
+
+This is the same class of trust failure as [JWK header injection](/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-jwk-injection/) (CVE-2018-0114) — the difference is the key format: a raw JWK versus an X.509 certificate. It's also closely related to [X5U header injection](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/jwt-x5u-injection/), which fetches the certificate from an attacker-hosted URL instead of embedding it directly.
+
+If you want to test if your server is vulnerable to the "JWT X5C Header Injection" vulnerability, you can use the `crack` command:
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+The check only runs against RSA/ECDSA (`RS*`/`ES*`/`PS*`) tokens — a server that trusts an embedded `x5c` certificate has no reason to do so for HMAC-signed tokens.
+
+To generate a token with a self-signed `x5c` certificate injected, use the `exploit x5cinjection` command:
+
+<Tabs>
+  <TabItem label="Generate a new key pair">
+```bash
+jwtop exploit x5cinjection [token]
+```
+  </TabItem>
+  <TabItem label="Choose the algorithm">
+```bash
+jwtop exploit x5cinjection [token] --alg ES256
+```
+  </TabItem>
+  <TabItem label="Re-sign with an existing key">
+```bash
+jwtop exploit x5cinjection [token] --key /path/to/private.pem
+```
+  </TabItem>
+</Tabs>
+
+## What is the impact?
+
+- **Full Authentication Bypass**: An attacker can forge tokens for any user, including administrative accounts.
+- **Account Takeover**: Impersonating any user in the system.
+- **Unauthorized Access**: Access to sensitive data and privileged functionality.
+
+## How to remediate?
+
+- **Never resolve the verification key from the token itself.** Ignore the `x5c` (and `jwk`, `jku`, `x5u`) header fields when verifying, and use a key or certificate configured out of band. Look up the key server-side by `kid` against a pinned key set or certificate store.
+- **If `x5c` support is unavoidable**, validate the full certificate chain up to a pinned, trusted root CA, and check that it matches the expected subject. Never trust a certificate merely because it parses successfully or is internally self-consistent.
+- **Pin the expected algorithm and key(s) per issuer** so a token cannot dictate which key, algorithm family or certificate verifies it.

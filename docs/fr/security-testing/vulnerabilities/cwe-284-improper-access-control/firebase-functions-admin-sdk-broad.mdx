@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Functions : Admin SDK avec un compte de service trop large"
+description: "Une fonction utilisant l'Admin SDK avec le compte de service par défaut, trop large, peut agir sur tous les locataires. C'est une question d'IAM et de code source ; point à vérifier manuellement, sauf si un autre contrôle a démontré un privilège large en pratique."
+vulnerability:
+  finding: "functions-admin-sdk-broad"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-250: Execution with Unnecessary Privileges","href":"https://cwe.mitre.org/data/definitions/250.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.functions.admin_sdk_broad"]}
+  tags: ["firebase","cloud-functions","access-control","privilege-escalation"]
+---
+Une fonction utilisant l'Admin SDK avec le compte de service par défaut, trop large, peut agir sur tous les locataires. C'est une question d'IAM et de code source ; point à vérifier manuellement, sauf si un autre contrôle a démontré un privilège large en pratique.
+
+## Exemple
+
+Une fonction qui lit seulement une collection s’exécute avec le compte de service par défaut, qui peut faire bien plus :
+
+```js
+// runs as <project-id>@appspot.gserviceaccount.com (Editor)
+exports.report = onRequest(async (req, res) => {
+  const snap = await getFirestore().collection('stats').get()   // Admin SDK bypasses rules
+})
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Functions for Firebase :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+Cela ne s’observe pas de l’extérieur : c’est signalé pour revue manuelle. Comparez les rôles du compte de service de chaque fonction avec ce dont elle a réellement besoin.
+
+## Quel est l'impact ?
+
+L’Admin SDK ignore les règles de sécurité. Tout défaut dans la fonction, comme une injection ou une SSRF, s’exécute avec les privilèges de ce compte sur tout le projet.
+
+## Comment corriger ?
+
+Donnez à chaque fonction son propre compte de service avec les rôles minimaux, et préférez le SDK client avec l’identité de l’appelant quand les règles doivent s’appliquer.
+
+```js
+exports.report = onRequest({ serviceAccount: 'report-fn@<project-id>.iam.gserviceaccount.com' }, handler)
+```

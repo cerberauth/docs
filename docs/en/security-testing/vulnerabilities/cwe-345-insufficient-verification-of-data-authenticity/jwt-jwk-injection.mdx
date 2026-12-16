@@ -1,0 +1,127 @@
+---
+title: "JWT JWK Header Injection"
+description: "The JWT JWK Header Injection vulnerability occurs when a server trusts a self-signed key embedded in the token's jwk header instead of validating the signature against a known key set."
+vulnerability:
+  finding: "jwt-jwk-injection"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-345: Insufficient Verification of Data Authenticity","href":"https://cwe.mitre.org/data/definitions/345.html"}]
+  capec: [{"text":"CAPEC-194: Fake the Source of Data","href":"https://capec.mitre.org/data/definitions/194.html"}]
+  cves: [{"text":"CVE-2018-0114","href":"https://www.cve.org/CVERecord?id=CVE-2018-0114"}]
+  checks: {"vulnapi":["jwt.jwk_injection"],"jwtop":["jwt.jwk_injection"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","injection","key-injection"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+The "JWT JWK Header Injection" vulnerability occurs when a server verifies an asymmetrically signed JWT using the public key supplied in the token's own `jwk` header, rather than a key it already trusts. Because the attacker controls that header, they can generate their own key pair, embed the public key in `jwk`, and sign the token with the matching private key. The signature is internally consistent, so a naive verifier accepts it.
+
+## Example
+
+### VulnAPI
+
+An application expects tokens signed with `RS256` and verified against a fixed public key. If it is vulnerable, an attacker can:
+
+1. Generate a fresh RSA key pair.
+2. Build a token with the desired claims and a header containing `"jwk": { ...attacker public key... }`.
+3. Sign it with the attacker's private key.
+4. Send the forged token; the server verifies it with the embedded key and accepts it.
+
+### JWTop
+
+Here is a valid JWT signed with RS256 by the server's real key:
+
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.<signature>
+```
+
+The attacker generates a fresh RSA key pair, embeds the public key in the `jwk` header, sets `kid` to match, and re-signs with the private half:
+
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT",
+  "kid": "jwk-injection",
+  "jwk": {
+    "kty": "RSA",
+    "use": "sig",
+    "kid": "jwk-injection",
+    "alg": "RS256",
+    "n": "xXMZbZPrGVs550WbJ0FJRMLijFY7wDDME1dV88KGQPzJ...",
+    "e": "AQAB"
+  }
+}
+```
+
+A vulnerable server reads the public key straight out of `jwk`, verifies the signature against it (which succeeds — the attacker signed with the matching private key), and treats the token as authentic.
+
+## How to detect it?
+
+### With VulnAPI
+
+If you want to test only the "JWT JWK Header Injection" vulnerability, you can use the following command:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.jwk_injection
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.jwk_injection --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.jwk_injection [url]
+```
+  </TabItem>
+</Tabs>
+
+This check only runs when the token under test uses an asymmetric algorithm and a live server is available.
+
+VulnAPI supports scanning against various types of other [vulnerabilities](/docs/vulnapi/vulnerabilities/) as well.
+
+### With JWTop
+
+If you want to test if your server is vulnerable to the "JWT JWK Header Injection" vulnerability, you can use the `crack` command:
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+The check only runs against RSA/ECDSA (`RS*`/`ES*`/`PS*`) tokens — a server that trusts an embedded `jwk` has no reason to do so for HMAC-signed tokens.
+
+To generate a token with a self-signed `jwk` injected, use the `exploit jwkinjection` command:
+
+<Tabs>
+  <TabItem label="Generate a new key pair">
+```bash
+jwtop exploit jwkinjection [token]
+```
+  </TabItem>
+  <TabItem label="Choose the algorithm">
+```bash
+jwtop exploit jwkinjection [token] --alg ES256
+```
+  </TabItem>
+  <TabItem label="Re-sign with an existing key">
+```bash
+jwtop exploit jwkinjection [token] --key /path/to/private.pem
+```
+  </TabItem>
+</Tabs>
+
+## What is the impact?
+
+- **Full Authentication Bypass**: An attacker can forge tokens for any user, including administrative accounts.
+- **Account Takeover**: Impersonating any user in the system.
+- **Unauthorized Access**: Access to sensitive data and privileged functionality.
+
+## How to remediate?
+
+- **Never resolve the verification key from the token itself.** Ignore the `jwk` (and `jku`, `x5c`, `x5u`) header fields when verifying, and use a key or key set configured out of band. Look up the key server-side by `kid` against a pinned key set or your own JWKS endpoint.
+- **If `jwk` or `jku` support is unavoidable**, restrict it to an explicit allowlist of trusted keys or issuers, and never accept a key the token itself supplies as proof of its own authenticity.
+- **Pin the expected algorithm and key(s) per issuer** so a token cannot dictate which key or algorithm family verifies it.

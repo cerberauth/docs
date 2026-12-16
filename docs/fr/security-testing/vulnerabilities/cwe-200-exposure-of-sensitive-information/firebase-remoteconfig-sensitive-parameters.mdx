@@ -1,0 +1,48 @@
+---
+title: "Firebase Remote Config : Paramètres sensibles"
+description: "Un paramètre Remote Config récupéré ressemble à un identifiant ou à un interrupteur d'urgence (clé d'API, secret, jeton, motifs bearer/AIza, URL avec identifiants) qui ne devrait pas parvenir aux clients. Les valeurs sont masquées dans les preuves."
+vulnerability:
+  finding: "remoteconfig-sensitive-parameters"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-312: Cleartext Storage of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/312.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.sensitive_parameters"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","remote-config","information-disclosure"]
+---
+Un paramètre Remote Config récupéré ressemble à un identifiant ou à un interrupteur d'urgence (clé d'API, secret, jeton, motifs bearer/AIza, URL avec identifiants) qui ne devrait pas parvenir aux clients. Les valeurs sont masquées dans les preuves.
+
+## Exemple
+
+Un paramètre qui contient un identifiant est livré à chaque client :
+
+```json
+{
+  "parameters": {
+    "stripe_secret_key": { "defaultValue": { "value": "sk_live_..." } },
+    "admin_api_url": { "defaultValue": { "value": "https://user:pass@internal.example.com" } }
+  }
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Remote Config :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les valeurs Remote Config atteignent tous les clients, donc tous les attaquants. Un secret ou un identifiant dans un paramètre est public dès sa publication.
+
+## Comment corriger ?
+
+Supprimez la valeur, renouvelez l’identifiant et gardez les secrets côté serveur dans Secret Manager. N’utilisez Remote Config que pour des réglages non sensibles.

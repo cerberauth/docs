@@ -1,0 +1,51 @@
+---
+title: "Cookie sans Secure"
+description: "Un cookie est défini sans l'attribut Secure : les navigateurs l'envoient aussi en HTTP en clair."
+vulnerability:
+  finding: "cookie-missing-secure"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-614: Sensitive Cookie in HTTPS Session Without 'Secure' Attribute","href":"https://cwe.mitre.org/data/definitions/614.html"}]
+  checks: {"vulnapi":["misconfiguration.http_cookies_not_secure"],"proxyaudit":["proxy.headers.cookie_flags"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cookies"]
+---
+Un cookie est défini sans l'attribut Secure : les navigateurs l'envoient aussi en HTTP en clair.
+
+## Exemple
+
+Sans `Secure`, le navigateur envoie aussi le cookie en HTTP en clair, où toute personne sur le réseau peut le lire :
+
+```http
+Set-Cookie: session=9f8e7d6c; Path=/; HttpOnly
+
+GET http://app.example.com/ HTTP/1.1
+Cookie: session=9f8e7d6c          # sent in clear text
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_cookies_not_secure
+```
+
+### Avec ProxyAudit
+
+Analysez le reverse proxy ou la passerelle d'API :
+
+```bash
+proxyaudit scan [url]
+```
+
+## Quel est l'impact ?
+
+Le cookie circule sans chiffrement sur toute requête HTTP, où un attaquant sur le réseau peut le capturer et détourner la session.
+
+## Comment corriger ?
+
+Ajoutez `Secure` à chaque cookie et servez l'API uniquement en HTTPS.

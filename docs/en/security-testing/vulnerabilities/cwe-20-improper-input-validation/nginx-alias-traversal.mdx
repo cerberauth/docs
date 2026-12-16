@@ -1,0 +1,50 @@
+---
+title: "Nginx Off-by-Slash Alias Traversal"
+description: "An nginx location without a trailing slash combined with an alias directive lets an attacker traverse out of the aliased directory."
+vulnerability:
+  finding: "nginx-alias-traversal"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.nginx_alias_traversal"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["path-traversal"]
+---
+An nginx location without a trailing slash combined with an alias directive lets an attacker traverse out of the aliased directory.
+
+## Example
+
+The `location` has no trailing slash and the `alias` has one, so the path after `/static` is appended without a separator:
+
+```txt
+location /static {
+    alias /srv/app/static/;
+}
+
+$ curl http://example.com/static../secrets.env
+# resolves to /srv/app/static/../secrets.env
+```
+
+## What is the impact?
+
+Files outside the aliased directory become readable, which can expose source code, configuration and secrets stored next to the static files.
+
+## How to detect it?
+
+Skipped for targets that don't fingerprint as nginx via the `Server` header. For a fixed list of common alias-style location prefixes (`/files`, `/static`, `/assets`, `/media`, `/public`, `/uploads`, `/download`), fetches `<prefix>/index.html` and, if that returns `200`, also fetches `<prefix>index.html` — the same filename appended directly onto the prefix with no `/` separator. Identical content on both means the `location` matching that prefix has no trailing slash, so nginx strips only the literal prefix and appends the remainder of the request path verbatim to the `alias` directory — from there, an attacker can substitute a `../` traversal for the filename to escape the aliased directory entirely (the classic [Gixy `alias_traversal`](https://github.com/yandex/gixy/blob/master/docs/en/plugins/aliastraversal.md) finding).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Add a trailing slash to the `location` (e.g. `location /files/ { alias ...; }`), or use `root` instead of `alias` when the location and filesystem paths are meant to line up.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/nginx-alias-traversal/) for the impact and how it is detected by each tool.
+
+## References
+
+- [Gixy alias_traversal](https://github.com/yandex/gixy/blob/master/docs/en/plugins/aliastraversal.md)

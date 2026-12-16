@@ -1,0 +1,41 @@
+---
+title: "IP-Based Access Control Bypassed via Spoofed Client-IP Header"
+description: "An IP allowlist or deny rule that trusts X-Forwarded-For or X-Real-IP can be bypassed by spoofing a loopback address."
+vulnerability:
+  finding: "ip-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-290: Authentication Bypass by Spoofing","href":"https://cwe.mitre.org/data/definitions/290.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.acl_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+An IP allowlist or deny rule that trusts X-Forwarded-For or X-Real-IP can be bypassed by spoofing a loopback address.
+
+## Example
+
+The rule trusts a header the client can set, so the attacker presents the allowed address:
+
+```bash
+curl -i https://app.example.com/internal                              # 403
+curl -i https://app.example.com/internal -H "X-Forwarded-For: 127.0.0.1"   # 200
+```
+
+## What is the impact?
+
+Internal and administrative paths protected only by the client address become reachable from anywhere on the internet.
+
+## How to detect it?
+
+Unlike the reflection-based checks above, this one probes a fixed list of common internal/admin paths and compares the response with and without a spoofed loopback `X-Forwarded-For`/`X-Real-IP` header — a direct test of whether an IP-based access control (or a downstream rate limit keyed on the same header) can be bypassed, rather than just a signal that the header is trusted somewhere.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Enforce IP-based access controls and rate limits on the actual TCP peer address, not a client-supplied header; if a trusted proxy legitimately needs to forward the original client IP, overwrite (don't append/trust) the header at the edge.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/ip-access-control-bypass/) for the impact and how it is detected by each tool.

@@ -1,0 +1,45 @@
+---
+title: "Firebase Remote Config: Fetch Without App Check"
+description: "The Remote Config firebase:fetch endpoint returns configuration parameters to a non-app client that sends no X-Firebase-AppCheck token, so App Check is not enforced on Remote Config."
+vulnerability:
+  finding: "remoteconfig-fetch-no-appcheck"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.fetch_no_appcheck"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","remote-config","access-control"]
+---
+The Remote Config firebase:fetch endpoint returns configuration parameters to a non-app client that sends no X-Firebase-AppCheck token, so App Check is not enforced on Remote Config.
+
+## Example
+
+The fetch endpoint answers a script with no App Check token:
+
+```bash
+curl -X POST "https://firebaseremoteconfig.googleapis.com/v1/projects/<project-number>/namespaces/firebase:fetch?key=<api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"appId":"<app-id>","appInstanceId":"x"}'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Remote Config backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Anyone can read the configuration values, including flags, endpoints and unreleased features, without running the app.
+
+## How to remediate?
+
+Enforce App Check on Remote Config, and keep secrets out of Remote Config.

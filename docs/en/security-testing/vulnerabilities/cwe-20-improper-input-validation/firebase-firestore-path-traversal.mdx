@@ -1,0 +1,54 @@
+---
+title: "Firebase Firestore: Document-Path Traversal"
+description: "Reads with encoded traversal (%2e%2e%2f) in the document id segment reach data in an adjacent collection that is otherwise denied, indicating path handling can be abused to escape a rule's scope."
+vulnerability:
+  finding: "firestore-path-traversal"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {"baasguard":["firebase.firestore.path_traversal"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","path-traversal"]
+---
+Reads with encoded traversal (%2e%2e%2f) in the document id segment reach data in an adjacent collection that is otherwise denied, indicating path handling can be abused to escape a rule's scope.
+
+## Example
+
+An encoded traversal in the document ID reaches a path the rules deny when it is addressed directly:
+
+```bash
+# denied
+curl ".../documents/private/secret"
+# allowed collection, encoded traversal in the id
+curl ".../documents/public/%2e%2e%2fprivate%2fsecret"
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+If custom code builds paths from user input or a proxy decodes them differently from the rules engine, data from collections the rules protect becomes readable.
+
+## How to remediate?
+
+Never build document paths from raw input: validate IDs against a strict pattern, reject `/`, `.` and encoded variants, and do not decode the path twice.
+
+```js
+const id = String(req.params.id)
+if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpsError('invalid-argument', 'bad id')
+const snap = await db.collection('public').doc(id).get()
+```

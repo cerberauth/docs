@@ -1,0 +1,41 @@
+---
+title: "Cookie sans expiration"
+description: "Un cookie de session est défini sans Expires ni Max-Age : sa durée de vie dépend du navigateur et il peut survivre à la session."
+vulnerability:
+  finding: "cookie-without-expiration"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  checks: {"vulnapi":["misconfiguration.http_cookies_without_expires"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cookies"]
+---
+Un cookie de session est défini sans Expires ni Max-Age : sa durée de vie dépend du navigateur et il peut survivre à la session.
+
+## Exemple
+
+Un cookie sans `Expires` ni `Max-Age` est un cookie de session. Les navigateurs qui restaurent les sessions le gardent des jours, et le serveur ne fixe aucune limite :
+
+```http
+Set-Cookie: session=9f8e7d6c; Path=/; Secure; HttpOnly
+# no Max-Age: the lifetime is decided by the browser, not by the server
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_cookies_without_expires
+```
+
+## Quel est l'impact ?
+
+Les navigateurs qui restaurent les sessions conservent le cookie indéfiniment : un appareil partagé ou volé reste connecté.
+
+## Comment corriger ?
+
+Donnez aux cookies de session un `Max-Age` correspondant à la durée de la session et expirez aussi la session côté serveur.

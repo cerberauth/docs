@@ -1,0 +1,48 @@
+---
+title: "Firebase Cloud Functions: App Check Not Enforced on Callables"
+description: "A callable that succeeds without an X-Firebase-AppCheck token (as shown by the callable-without-authentication check, which sends none) can be invoked by bots and scripts outside the app."
+vulnerability:
+  finding: "functions-callable-no-appcheck"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.functions.callable_no_appcheck"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","access-control"]
+---
+A callable that succeeds without an X-Firebase-AppCheck token (as shown by the callable-without-authentication check, which sends none) can be invoked by bots and scripts outside the app.
+
+## Example
+
+The callable answers a call that has no App Check token:
+
+```bash
+curl -X POST ".../sendInvite" -H "Content-Type: application/json" -d '{"data":{}}'
+# no X-Firebase-AppCheck header, still processed
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Scripts and bots can call the function as freely as the app does, which makes abuse, scraping and cost amplification easy.
+
+## How to remediate?
+
+Enable App Check enforcement on the callable.
+
+```js
+exports.sendInvite = onCall({ enforceAppCheck: true }, async (request) => { /* ... */ })
+```

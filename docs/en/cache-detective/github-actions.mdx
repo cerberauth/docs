@@ -1,0 +1,123 @@
+---
+title: GitHub Actions
+description: Run Cache Detective in GitHub Actions to catch cache misconfigurations and cache-config drift before they reach production.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs';
+
+Run `cache-detective` in your GitHub Actions workflows to catch cache misconfigurations before they reach production.
+
+There is no `cerberauth/cache-detective-action` action yet: install the CLI in a workflow step, with `go install` or the Docker image.
+
+## Using the CLI directly
+
+```yaml
+- name: Install cache-detective
+  run: go install github.com/cerberauth/cache-detective@latest
+
+- name: Scan for cache misconfigurations
+  run: cache-detective scan --url https://staging.example.com/
+```
+
+Or use the Docker image to avoid needing Go:
+
+```yaml
+- name: Scan for cache misconfigurations
+  run: docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://staging.example.com/
+```
+
+`cache-detective scan` exits non-zero when a check fails to execute (network errors, etc). Findings themselves don't fail the build: assert on the JSON report or use `diff`, as in the [use cases](#common-use-cases) below.
+
+### Example: scan on pull request
+
+```yaml
+name: Cache behavior scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cache-detective:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install cache-detective
+        run: go install github.com/cerberauth/cache-detective@latest
+
+      - name: Scan staging deployment
+        run: cache-detective scan --url ${{ vars.STAGING_URL }}
+```
+
+### Example: upload SARIF to code scanning
+
+```yaml
+- name: Scan for cache misconfigurations
+  run: cache-detective scan --url ${{ vars.STAGING_URL }} --output cache-detective.sarif --output-format sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: cache-detective.sarif
+```
+
+<Aside type="caution">
+  `--aggressive` intentionally probes for exploitable cache poisoning/deception behavior. Only point it at systems you own or have explicit written permission to test, and store target URLs/credentials in [encrypted secrets](https://docs.github.com/en/actions/security-guides/encrypted-secrets).
+</Aside>
+
+## Common use cases
+
+### Fail the build on a specific finding
+
+The JSON report lists every check result: a vulnerability found has the `active` status.
+
+```yaml
+- name: Assert no cache deception findings
+  run: |
+    cache-detective scan --url ${{ vars.STAGING_URL }} --aggressive \
+      --output-format json --output report.json --quiet
+    count=$(jq '[.findings[] | select(.status == "active" and .title == "Cache deception via path confusion")] | length' report.json)
+    if [ "$count" -gt 0 ]; then
+      echo "::error::Cache deception detected"
+      exit 1
+    fi
+```
+
+### Detect cache-config drift between deploys
+
+Save each scan's JSON output as a build artifact, then diff the current scan against the previous one. Downloading an artifact of another workflow run needs its `run-id` and a `github-token` with `actions: read`:
+
+```yaml
+- name: Download previous scan
+  uses: actions/download-artifact@v8
+  with:
+    name: cache-scan-baseline
+    path: baseline
+    run-id: ${{ vars.BASELINE_RUN_ID }}
+    github-token: ${{ secrets.GITHUB_TOKEN }}
+
+- name: Scan current deployment
+  run: cache-detective scan --url ${{ vars.STAGING_URL }} --output-format json --output after.json --quiet
+
+- name: Compare against baseline
+  run: cache-detective diff baseline/after.json after.json
+
+- name: Upload as new baseline
+  uses: actions/upload-artifact@v7
+  with:
+    name: cache-scan-baseline
+    path: after.json
+```
+
+`cache-detective diff` exits non-zero when findings were added or changed severity, so it can gate the build directly. See [`diff`](/docs/cache-detective/reference/cli/diff/) for details.
+
+### Crawl a site instead of scanning one URL
+
+```yaml
+- name: Crawl and scan
+  run: |
+    cache-detective scan --url ${{ vars.STAGING_URL }} --crawl --path-prefix /blog \
+      --output-format json --output report.json
+```

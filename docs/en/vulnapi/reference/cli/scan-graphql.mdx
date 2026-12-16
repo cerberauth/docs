@@ -1,0 +1,45 @@
+---
+title: scan graphql
+description: Scan a GraphQL endpoint for security vulnerabilities.
+---
+
+Run security scans against a GraphQL endpoint, including checks for introspection exposure and other GraphQL-specific vulnerabilities.
+
+## Usage
+
+```sh
+vulnapi scan graphql <ENDPOINT> [flags]
+```
+
+Accepts all [common flags](/docs/vulnapi/reference/cli/#common-flags).
+
+## Examples
+
+**Scan a GraphQL endpoint with a bearer token**
+```sh
+vulnapi scan graphql https://api.example.com/graphql \
+  -H "Authorization: Bearer <token>"
+```
+
+**Scan through a proxy**
+```sh
+vulnapi scan graphql https://api.example.com/graphql \
+  -H "Authorization: Bearer <token>" \
+  --proxy http://localhost:8080
+```
+
+**Output results as JSON**
+```sh
+vulnapi scan graphql https://api.example.com/graphql \
+  --report-format json \
+  --report-file report.json
+```
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Scan completed with no finding at or above `--severity-threshold` |
+| `1` | At least one finding reached `--severity-threshold`, or a fatal error (invalid URL, network failure, etc.) |
+
+The report is also written to stderr when a finding reaches `--severity-threshold`. See [exit behaviour](/docs/vulnapi/reference/cli/#exit-behaviour).

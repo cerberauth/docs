@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Functions: Auto-Scaling / Concurrency Cost Amplification"
+description: "Unbounded concurrency/maxInstances can be abused for cost-amplification DoS. BaaSGuard never load-tests the target; this is a manual-review item to verify maxInstances and rate limits."
+vulnerability:
+  finding: "functions-autoscaling-dos"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.functions.autoscaling_dos"]}
+  tags: ["firebase","cloud-functions","denial-of-service"]
+---
+Unbounded concurrency/maxInstances can be abused for cost-amplification DoS. BaaSGuard never load-tests the target; this is a manual-review item to verify maxInstances and rate limits.
+
+## Example
+
+A public function with no instance cap scales out under load, and every instance is billed:
+
+```bash
+# 100,000 requests in a minute against a function without maxInstances or rate limit
+hey -n 100000 -c 500 "https://us-central1-<project-id>.cloudfunctions.net/search"
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+BaaSGuard never load-tests a target. Check the `maxInstances`, concurrency and rate limits of your public functions, and the billing alerts of the project.
+
+## What is the impact?
+
+An attacker raises the bill, a denial-of-wallet attack, or exhausts quotas and downstream databases so that legitimate traffic fails.
+
+## How to remediate?
+
+Set `maxInstances` and a sensible concurrency on every function, require authentication and App Check, rate limit by caller, and add budget alerts.
+
+```js
+exports.search = onRequest({ maxInstances: 10, concurrency: 40 }, handler)
+```

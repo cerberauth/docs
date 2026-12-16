@@ -1,0 +1,90 @@
+---
+title: Identity index
+description: A copy of your directory's users, organizations and sessions, kept current, so filters and statistics work the same with every CIAM provider. Business plan.
+sidebar:
+  order: 9
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="note">
+  The identity index is part of the **Business** plan and needs a database
+  (`DATABASE_URL`).
+</Aside>
+
+Most providers can't filter their users on everything an admin asks about. Ory, for example, has no way to list the identities with MFA enabled: its user list doesn't even say which credentials an identity has. The identity index reads the directory into AUMS's database, a little at a time, and answers those questions itself.
+
+## What it reads
+
+Every 15 minutes, within a time budget, AUMS:
+
+1. **Reads the users.** The whole directory once in a while (every hour, or every day for providers that can list what changed), and only the changed users in between where the provider allows it. A user who hasn't changed costs no write: AUMS keeps a fingerprint of each user and compares it. A long read that doesn't fit in one run continues at the next.
+2. **Reads what the user list leaves out**, such as the credentials and second factors, one call per user: for new and changed users first, then for the others once a week.
+3. **Reads the sessions** of the users who signed in since the last read, and of the others once a day.
+4. **Reads the organizations** every hour, and the members of the new or changed ones (all of them once a day).
+
+Users a full read no longer finds are marked deleted, after a check. Every difference found is kept in a change log (180 days), field by field: the groundwork for activity, risk and fraud signals (an email changed then MFA removed, a dormant account signing in again, a new session from an unknown address).
+
+Changes made through AUMS are written to the index at once.
+
+## What it adds
+
+- **Filters** in the users list that the provider can't apply itself, over the whole directory instead of the first 2,000 users: MFA enabled or not, enrolled second factor, sign-in method, and two that only the index answers: **active session** and **member of an organization** (`organizationId` in the API and the URL).
+- New views: **Without MFA** and **Signed in now**.
+- The **dashboard** user numbers are computed on every user instead of a sample, and an **Active sessions** card: how many sessions are open across how many users, the newest ones, and when they were last read. Sessions are read at most once a day per user (and again after an action on the user), so the card is a recent picture, not a live one. It shows for the providers listed under _Active sessions_ below, and only to people who see the whole directory.
+- **Settings → Identity index** (instance admins): when it last ran, what it read, MFA adoption, sign-in methods, and what changed in the last 7 days. **Sync now** runs it at once.
+
+Filtered lists are served from the index for instance admins and for organizations that see the whole directory. An organization bound to a slice of the directory (a connection, a tenant) keeps the provider's own filters.
+
+## Managing the job
+
+**Settings → Identity index** (instance admins) shows the job:
+
+- **Status**: running, idle, paused, or _Last run failed_ with the reason, the last success and failure, and when the next scheduled run starts.
+- **Current run**: its phase (users, sign-in methods and MFA, sessions, organizations), how far the full read of the directory got, and what the run did so far. The page follows it live.
+- **Coverage**: how many users are indexed out of the directory, and how many have their MFA, sign-in methods and sessions read, with the number of runs left at the current budgets.
+- **Runs**: every run of the last 90 days: when, how it was started (scheduled, or manual and by whom), how long it took, what it read and how it ended. _Succeeded_; _Finished with errors_ (some users could not be read, for example on a rate limit: they are read again by the next run); _Failed_ (the run stopped on an error, such as the provider refusing the credentials); _Cancelled_; _Interrupted_ (the server stopped during the run). Open a run to see its errors.
+
+Its actions, each recorded in the settings audit log:
+
+- **Run now** starts a run at once, and **Cancel run** stops the running one within seconds. What it read is kept, and the next run continues from there.
+- **Pause** skips the scheduled runs until **Resume**.
+- **Restart the full read** reads every user again from the start, dropping a full read in progress.
+- **Read MFA and sessions again** reads every user's sign-in methods, second factors and sessions again, within each run's budget.
+- **Reset the index** deletes everything the index holds for the provider (not the runs' history). Lists fall back to the provider until the next full read completes.
+
+A manual run goes on after the page is closed on a Node server. On a serverless deployment it may stop with the request; the scheduled runs then continue from where it stopped.
+
+## Provider support
+
+| Provider    | Changed users only | Sign-in methods | MFA | Active sessions | Organizations and members |
+| ----------- | :----------------: | :-------------: | :-: | :-------------: | :-----------------------: |
+| Auth0       |         ✅         |       ✅        | ✅  |       ✅        |            ✅             |
+| Keycloak    |         —          |       ✅        | ✅  |       ✅        |            ✅             |
+| Ory         |         —          |       ✅        | ✅  |       ✅        |     ✅ (Ory Network)      |
+| Cognito     |         —          |        —        |  —  |        —        |             —             |
+| Firebase    |         —          |       ✅        | ✅  |        —        |            ✅             |
+| Entra ID    |         —          |        —        |  —  |        —        |            ✅             |
+| SCIM        |         —          |        —        |  —  |        —        |            ✅             |
+| SuperTokens |         —          |       ✅        |  —  |        —        |            ✅             |
+| Better Auth |         —          |        —        |  —  |       ✅        |    ✅ (own, see below)    |
+
+- **Changed users only**: Auth0's user search takes an update time. The other providers have no such query, so their directory is read in full every hour (a read that writes nothing when nothing changed).
+- **Sign-in methods and MFA**: Auth0 reads the enrolled authentication methods of each user (the user list only gives the connections), Keycloak its credentials and brokered logins, Ory its credentials (its identity list has none). Firebase and SuperTokens put them in the user list. Cognito, Entra ID, SCIM and Better Auth tell neither in a way AUMS reads yet.
+- **Active sessions**: the providers that let AUMS list a user's sessions.
+- **Better Auth organizations** are the ones its service account belongs to, and need `BETTERAUTH_ORGANIZATIONS=true` (see the [Better Auth setup](/docs/iam-administration/providers/betterauth/)).
+- **Ory organizations** need an Ory Network API key (`ORY_API_KEY`); self-hosted Kratos has none.
+
+## Settings
+
+| Variable                               | Default | What it does                                               |
+| -------------------------------------- | ------- | ---------------------------------------------------------- |
+| `IDENTITY_INDEX`                       | on      | `off` turns the index off.                                 |
+| `IDENTITY_INDEX_RUN_MINUTES`           | 4       | How long a run may work.                                   |
+| `IDENTITY_INDEX_FULL_INTERVAL_MINUTES` | 60      | How often the whole directory is read (no change listing). |
+| `IDENTITY_INDEX_DETAIL_CALLS`          | 300     | Per-user detail reads per run (credentials, MFA).          |
+| `IDENTITY_INDEX_SESSION_CALLS`         | 200     | Session reads per run.                                     |
+| `IDENTITY_INDEX_MEMBER_CALLS`          | 100     | Organization member lists read per run.                    |
+| `IDENTITY_INDEX_CHANGES_DAYS`          | 180     | How long the change log is kept.                           |
+
+The per-run budgets keep the index within the provider's rate limits: with the defaults, 10,000 Ory identities take about 34 runs (8 hours) for their first credentials read, after which only changed identities are read again. Raise `IDENTITY_INDEX_DETAIL_CALLS` if your provider allows it. Filters on MFA and sign-in methods answer from the first completed full read of the users; until then they show a message.

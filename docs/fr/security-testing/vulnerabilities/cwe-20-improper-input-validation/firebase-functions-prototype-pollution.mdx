@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Functions : Pollution de prototype / injection Node"
+description: "Envoyer des clés __proto__ ou constructor.prototype dans des corps JSON pollue des propriétés par défaut qui ressortent dans les réponses, signe d'une fusion d'objets non sûre dans une fonction Node. Mode agressif uniquement, marqueurs inoffensifs, nombre limité."
+vulnerability:
+  finding: "functions-prototype-pollution"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1321: Improperly Controlled Modification of Object Prototype Attributes ('Prototype Pollution')","href":"https://cwe.mitre.org/data/definitions/1321.html"}]
+  capec: [{"text":"CAPEC-77: Manipulating User-Controlled Variables","href":"https://capec.mitre.org/data/definitions/77.html"}]
+  checks: {"baasguard":["firebase.functions.prototype_pollution"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","injection"]
+---
+Envoyer des clés __proto__ ou constructor.prototype dans des corps JSON pollue des propriétés par défaut qui ressortent dans les réponses, signe d'une fusion d'objets non sûre dans une fonction Node. Mode agressif uniquement, marqueurs inoffensifs, nombre limité.
+
+## Exemple
+
+Un corps contenant `__proto__` fusionné dans un objet modifie les valeurs par défaut de tous les objets du processus :
+
+```bash
+curl -X POST ".../updateSettings" -H "Content-Type: application/json" \
+  -d '{"__proto__":{"isAdmin":true}}'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Functions for Firebase :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Des valeurs par défaut polluées modifient les décisions d’autorisation, cassent la fonction pour les appelants suivants et peuvent mener à une exécution de code à distance via des gadgets dans les dépendances.
+
+## Comment corriger ?
+
+Ne fusionnez pas récursivement des objets non fiables. Validez l’entrée avec un schéma, supprimez les clés `__proto__`, `constructor` et `prototype`, utilisez `Object.create(null)` ou `Map` pour les dictionnaires et mettez à jour les dépendances.
+
+```js
+const settings = z.object({ theme: z.string(), locale: z.string() }).strict().parse(req.body)
+```

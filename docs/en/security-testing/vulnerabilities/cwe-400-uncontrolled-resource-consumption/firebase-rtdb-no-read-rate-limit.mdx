@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database: Single-Request Full Dump"
+description: "An unauthenticated root read with no scoping means a single unscoped GET /.json would return the entire tree. BaaSGuard confirms the risk via a shallow read and never fetches the full tree."
+vulnerability:
+  finding: "rtdb-no-read-rate-limit"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.no_read_rate_limit"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","rate-limiting"]
+---
+An unauthenticated root read with no scoping means a single unscoped GET /.json would return the entire tree. BaaSGuard confirms the risk via a shallow read and never fetches the full tree.
+
+## Example
+
+A single unscoped request downloads the whole tree, and Realtime Database offers no per-request cap for readable data:
+
+```bash
+curl "https://<project-id>-default-rtdb.firebaseio.com/.json" -o dump.json
+ls -lh dump.json   # the entire database in one response
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Large exports are billed as downloaded bandwidth, so a few requests can cost real money and slow every client. Combined with a readable root, the entire dataset leaves in a single call.
+
+## How to remediate?
+
+Close the root and expose only scoped paths. Keep nodes small, shard large lists, and set budget alerts on the project.
+
+```json
+{ "rules": { ".read": false, "feed": { ".read": "auth != null", ".indexOn": ["createdAt"] } } }
+```

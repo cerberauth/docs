@@ -1,0 +1,50 @@
+---
+title: "TLS Certificate Hostname Mismatch"
+description: "The certificate does not cover the hostname the client connected to."
+vulnerability:
+  finding: "tls-certificate-hostname-mismatch"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-297: Improper Validation of Certificate with Host Mismatch","href":"https://cwe.mitre.org/data/definitions/297.html"}]
+  checks: {"vulnapi":["tls.certificate_hostname_mismatch"],"proxyaudit":["proxy.tls.certificate"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+The certificate does not cover the hostname the client connected to.
+
+## Example
+
+The names in the certificate do not include the one the client connects to:
+
+```bash
+$ echo | openssl s_client -connect api.example.com:443 -servername api.example.com 2>/dev/null \
+    | openssl x509 -noout -ext subjectAltName
+DNS:www.example.com, DNS:example.com        # no api.example.com
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.certificate_hostname_mismatch
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+Clients cannot tell the server from an impostor holding a certificate for another name, so they either fail or are configured to skip hostname checks.
+
+## How to remediate?
+
+Issue a certificate whose subject alternative names cover every hostname the API is reached by.

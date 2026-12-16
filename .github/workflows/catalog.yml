@@ -1,0 +1,42 @@
+name: Catalog
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types:
+      - checks-changed
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Vulnerability catalog matches the checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Fetch the security tools
+        run: |
+          jq -r '.tools[].repo' scripts/vulnerability-sources.json | while read -r repo; do
+            git clone --depth 1 "https://github.com/${repo}.git" "${RUNNER_TEMP}/sources/${repo#*/}"
+          done
+
+      - run: node scripts/vulnerability-sync.mjs --sources "${RUNNER_TEMP}/sources" --require-all

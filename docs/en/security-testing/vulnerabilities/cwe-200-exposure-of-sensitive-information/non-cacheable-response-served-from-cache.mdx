@@ -1,0 +1,45 @@
+---
+title: "Non-Cacheable Response Served From Cache"
+description: "A response that is not supposed to be cacheable is served from a cache, usually because the CDN configuration drifted from the origin headers."
+vulnerability:
+  finding: "non-cacheable-response-served-from-cache"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.live_state"]}
+  tags: ["caching"]
+---
+The response declares itself non-cacheable, or has a status such as `500` or `503` with no default cache semantics under [RFC 9110 section 15.1](https://www.rfc-editor.org/rfc/rfc9110#section-15.1) and no `Cache-Control` or `Expires`, yet at least one sample is a cache `HIT`.
+
+## Example
+
+The origin marks the response as non-cacheable, yet the CDN serves it from cache:
+
+```http
+# origin
+Cache-Control: no-store
+
+# through the CDN
+HTTP/2 200
+x-cache: HIT
+age: 842
+```
+
+## What is the impact?
+
+The CDN overrides the origin’s intent. Private content can be shared, and a transient origin failure can be replayed after the origin recovers, because the cache invents a heuristic lifetime.
+
+## How to detect it?
+
+### With Cache Detective
+
+The live cache state check sends `--requests` samples (default `3`) per resource and classifies each response with the cache-status headers of known CDNs, falling back to `Age` and timing heuristics. The opposite case, a response that declares itself cacheable but never gets cached, is reported as Low.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## How to remediate?
+
+Align the CDN configuration with the origin’s `Cache-Control` headers, and configure the CDN not to cache non-cacheable statuses or to honor the origin’s directives.

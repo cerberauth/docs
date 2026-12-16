@@ -1,0 +1,154 @@
+---
+title: Installation
+description: Installez VulnAPI sur Linux, macOS ou Windows, ou exécutez-le avec Docker.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@/components/docs'
+
+VulnAPI est un binaire unique pour Linux, macOS et Windows, également publié sous forme d'image Docker. Choisissez la méthode d'installation qui correspond le mieux à votre environnement, puis [vérifiez l'installation](#vérifier-linstallation).
+
+## Linux
+
+### Snap
+
+```bash
+sudo snap install vulnapi
+```
+
+### Debian et Ubuntu
+
+Téléchargez le paquet `.deb` de la dernière [version de VulnAPI](https://github.com/cerberauth/vulnapi/releases/latest) et installez-le avec `dpkg` :
+
+```bash
+sudo dpkg -i vulnapi_*_amd64.deb
+```
+
+### Fedora, RHEL et openSUSE
+
+Téléchargez le paquet `.rpm` de la dernière [version de VulnAPI](https://github.com/cerberauth/vulnapi/releases/latest) et installez-le avec `rpm` :
+
+```bash
+sudo rpm -i vulnapi-*.x86_64.rpm
+```
+
+### Alpine
+
+Téléchargez le paquet `.apk` de la dernière [version de VulnAPI](https://github.com/cerberauth/vulnapi/releases/latest) et installez-le avec `apk` :
+
+```bash
+sudo apk add --allow-untrusted vulnapi_*_x86_64.apk
+```
+
+### Arch Linux
+
+Installez le paquet [`vulnapi-bin`](https://aur.archlinux.org/packages/vulnapi-bin) depuis l'AUR, par exemple avec `yay` :
+
+```bash
+yay -S vulnapi-bin
+```
+
+### Autres distributions
+
+Téléchargez l'archive `vulnapi_Linux_<arch>.tar.gz` de la dernière [version de VulnAPI](https://github.com/cerberauth/vulnapi/releases/latest), extrayez-la et déplacez le binaire `vulnapi` dans un répertoire de votre `PATH` :
+
+```bash
+tar -xzf vulnapi_Linux_x86_64.tar.gz vulnapi
+sudo mv vulnapi /usr/local/bin/
+```
+
+## macOS
+
+### Homebrew
+
+```bash
+brew install cerberauth/tap/vulnapi
+```
+
+## Windows
+
+### Chocolatey
+
+```bash
+choco install vulnapi
+```
+
+### Scoop
+
+```bash
+scoop bucket add cerberauth https://github.com/cerberauth/scoop-bucket
+scoop install cerberauth/vulnapi
+```
+
+### Autre
+
+Téléchargez l'archive `vulnapi_Windows_<arch>.zip` de la dernière [version de VulnAPI](https://github.com/cerberauth/vulnapi/releases/latest), extrayez-la et exécutez `vulnapi.exe` depuis la ligne de commande.
+
+## Docker
+
+VulnAPI est publié sur [Docker Hub](https://hub.docker.com/r/cerberauth/vulnapi) et GHCR :
+
+```bash
+docker run --rm cerberauth/vulnapi scan curl [API_URL] [CURL_OPTIONS]
+```
+
+Consultez le [guide Docker](/fr/docs/vulnapi/docker/) pour les montages de volumes, le réseau et Compose.
+
+## Go
+
+```bash
+go install github.com/cerberauth/vulnapi@latest
+```
+
+Nécessite Go 1.27 ou une version ultérieure.
+
+## Depuis les sources
+
+<Steps>
+
+1. Clonez le dépôt :
+
+   ```bash
+   git clone https://github.com/cerberauth/vulnapi.git
+   cd vulnapi
+   ```
+
+2. Compilez le binaire :
+
+   ```bash
+   go build -o vulnapi .
+   ```
+
+3. Déplacez-le dans votre `PATH` :
+
+   ```bash
+   sudo mv vulnapi /usr/local/bin/
+   ```
+
+</Steps>
+
+## Vérifier l'installation
+
+```bash
+vulnapi --version
+```
+
+## GitHub Actions
+
+Pour analyser vos API dans un pipeline CI/CD, utilisez la [GitHub Action VulnAPI](/fr/docs/vulnapi/github-action/) : elle installe VulnAPI et lance l'analyse, afin que vos API soient testées **avant leur déploiement en production**.
+
+## Mise à jour
+
+Gardez VulnAPI à jour pour bénéficier des derniers contrôles et corrections de bugs.
+
+| Méthode | Commande |
+|---|---|
+| Snap | `sudo snap refresh vulnapi` |
+| Homebrew | `brew upgrade cerberauth/tap/vulnapi` |
+| Chocolatey | `choco upgrade vulnapi` |
+| Scoop | `scoop update vulnapi` |
+| Docker | `docker pull cerberauth/vulnapi` |
+| Go | `go install github.com/cerberauth/vulnapi@latest` |
+
+Pour les paquets et archives Linux, téléchargez la dernière version et installez-la avec la même commande que ci-dessus.

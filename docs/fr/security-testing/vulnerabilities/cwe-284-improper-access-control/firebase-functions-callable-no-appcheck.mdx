@@ -1,0 +1,48 @@
+---
+title: "Firebase Cloud Functions : App Check non appliqué sur les fonctions appelables"
+description: "Une fonction appelable qui répond sans jeton X-Firebase-AppCheck (comme le montre le contrôle des fonctions appelables sans authentification, qui n'en envoie aucun) peut être invoquée par des bots et des scripts hors de l'application."
+vulnerability:
+  finding: "functions-callable-no-appcheck"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.functions.callable_no_appcheck"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","access-control"]
+---
+Une fonction appelable qui répond sans jeton X-Firebase-AppCheck (comme le montre le contrôle des fonctions appelables sans authentification, qui n'en envoie aucun) peut être invoquée par des bots et des scripts hors de l'application.
+
+## Exemple
+
+La fonction appelable répond à un appel sans jeton App Check :
+
+```bash
+curl -X POST ".../sendInvite" -H "Content-Type: application/json" -d '{"data":{}}'
+# no X-Firebase-AppCheck header, still processed
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Functions for Firebase :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les scripts et bots peuvent appeler la fonction aussi librement que l’application, ce qui facilite l’abus, le scraping et l’amplification des coûts.
+
+## Comment corriger ?
+
+Activez l’application d’App Check sur la fonction appelable.
+
+```js
+exports.sendInvite = onCall({ enforceAppCheck: true }, async (request) => { /* ... */ })
+```

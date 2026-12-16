@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Storage: contentType Not Validated (MIME Spoofing)"
+description: "An upload whose declared Content-Type (image/png) mismatches its payload (plain text) is accepted, indicating no server-side content-type validation — MIME spoofing. Aggressive-only, inert canary, deleted."
+vulnerability:
+  finding: "storage-contenttype-not-validated"
+  severity: "Low"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-646: Reliance on File Name or Extension of Externally-Supplied File","href":"https://cwe.mitre.org/data/definitions/646.html"}]
+  capec: [{"text":"CAPEC-209: XSS Using MIME Type Mismatch","href":"https://capec.mitre.org/data/definitions/209.html"}]
+  checks: {"baasguard":["firebase.storage.contenttype_not_validated"]}
+  cvss: {"score":"2.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","input-validation"]
+---
+An upload whose declared Content-Type (image/png) mismatches its payload (plain text) is accepted, indicating no server-side content-type validation — MIME spoofing. Aggressive-only, inert canary, deleted.
+
+## Example
+
+A file whose bytes are text is accepted as `image/png`, so the declared type is not backed by the content:
+
+```bash
+curl -X POST ".../o?name=users%2F<uid>%2Favatar.png" -H "Content-Type: image/png" \
+  --data-binary 'this is plain text, not a PNG'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The `contentType` check in rules only trusts the header sent by the client. An attacker can upload a malicious file under an allowed type and bypass the filter.
+
+## How to remediate?
+
+Verify the real content after the upload with a Storage-triggered function, using magic bytes or an image library, and delete or quarantine files that do not match. Serve files with `X-Content-Type-Options: nosniff`.
+
+```js
+exports.verifyUpload = onObjectFinalized(async (event) => {
+  const [head] = await bucket.file(event.data.name).download({ start: 0, end: 11 })
+  if (!isPng(head)) await bucket.file(event.data.name).delete()
+})
+```

@@ -1,0 +1,43 @@
+---
+title: "Config or Secrets File Exposed"
+description: "Configuration or secrets files such as .env, nginx.conf, docker-compose.yml or .git/config served from the web root."
+vulnerability:
+  finding: "config-file-exposure"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-538: Insertion of Sensitive Information into Externally-Accessible File or Directory","href":"https://cwe.mitre.org/data/definitions/538.html"}]
+  checks: {"vulnapi":["discover.exposed_files"],"proxyaudit":["proxy.disclosure.config_exposure"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Configuration or secrets files such as .env, nginx.conf, docker-compose.yml or .git/config served from the web root.
+
+## Example
+
+Files that were deployed with the application are served from the web root:
+
+```bash
+$ curl https://app.example.com/.env
+DB_PASSWORD=S3cr3t
+STRIPE_SECRET_KEY=sk_live_...
+$ curl https://app.example.com/.git/config
+```
+
+## What is the impact?
+
+These files commonly hold credentials, API keys, internal hostnames and repository history, which hand an attacker a direct path into the backend.
+
+## How to detect it?
+
+Probes a fixed list of config-adjacent paths (`.env`, `nginx.conf`, `docker-compose.yml`, `.git/config`, `web.config`) for content that looks like configuration or secrets rather than the backend's ordinary not-found response.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Ensure config files, `.env`, and `.git` are never served from a web root; deny access to dotfiles and known config filenames at the proxy.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/config-file-exposure/) for the impact and how it is detected by each tool.

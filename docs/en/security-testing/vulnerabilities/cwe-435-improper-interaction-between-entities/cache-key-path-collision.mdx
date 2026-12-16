@@ -1,0 +1,53 @@
+---
+title: "Cache-Key Path Collision via Path Traversal"
+description: "The cache normalizes ../ before computing its key while the origin routes the raw path, so one request can overwrite the cache entry of any other path."
+vulnerability:
+  finding: "cache-key-path-collision"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-436: Interpretation Conflict","href":"https://cwe.mitre.org/data/definitions/436.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.key_collision"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+The poisoning counterpart of [static-directory deception](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/static-directory-path-traversal-deception/), from [Gotta cache ’em all](https://portswigger.net/research/gotta-cache-em-all): the cache normalizes `../` before computing its key, while the origin routes the raw path. `/static/x/../../account` is served by the origin as static content but stored under the key `/account`.
+
+## Example
+
+The cache normalizes the dots before building the key, while the origin treats them as part of the path:
+
+```bash
+curl "https://app.example.com/static/..%2fpublic/home" -H "X-Evil: <script>..."
+# cache key: /public/home   origin response: for /static/..%2fpublic/home (attacker-controlled)
+curl https://app.example.com/public/home        # serves the poisoned entry
+```
+
+## What is the impact?
+
+One request overwrites any other path’s cache entry with attacker-influenced content (“cache what/where”).
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+The probe never touches a real entry. It collides onto a random, never-requested path: it requests `/static/<seg>/../../<rand>`, and if the origin answered with content that differs from a nonexistent path, requests `/<rand>` plainly. Getting the static content back from a path nothing ever served proves the cache keyed the first request as `/<rand>`. Plain and `%2f`-encoded separators are tried against `/static` and `/assets`. It needs a static route that returns `2xx` for an arbitrary filename.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## How to remediate?
+
+Make the cache and the origin resolve paths the same way: normalize before routing and before keying, or reject traversal sequences at the edge.
+
+## References
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

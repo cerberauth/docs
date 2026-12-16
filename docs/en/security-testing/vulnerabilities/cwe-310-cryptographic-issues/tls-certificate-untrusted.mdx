@@ -1,0 +1,51 @@
+---
+title: "TLS Certificate Not Trusted"
+description: "The certificate is self-signed or does not chain to a trusted certificate authority, so clients cannot authenticate the server."
+vulnerability:
+  finding: "tls-certificate-untrusted"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-295: Improper Certificate Validation","href":"https://cwe.mitre.org/data/definitions/295.html"}]
+  checks: {"vulnapi":["tls.certificate_untrusted"],"proxyaudit":["proxy.tls.certificate"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+The certificate is self-signed or does not chain to a trusted certificate authority, so clients cannot authenticate the server.
+
+## Example
+
+The certificate is self-signed, or its chain does not reach a trusted authority:
+
+```bash
+$ curl https://api.example.com/
+curl: (60) SSL certificate problem: self-signed certificate
+$ echo | openssl s_client -connect api.example.com:443 2>&1 | grep -E "verify error|Verify return"
+verify error:num=18:self-signed certificate
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.certificate_untrusted
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+Clients either reject the connection or are taught to ignore certificate errors, which lets an attacker in the middle present their own certificate and read the traffic.
+
+## How to remediate?
+
+Use a certificate issued by a trusted certificate authority, such as [Let's Encrypt](https://letsencrypt.org/), and serve the full intermediate chain.

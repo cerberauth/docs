@@ -1,0 +1,48 @@
+---
+title: "Error Response Is Cacheable"
+description: "A 4xx or 5xx response carries cache directives that let a shared cache store it and replay a transient error to other users."
+vulnerability:
+  finding: "error-response-caching"
+  severity: "Medium"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.error_caching"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["caching","denial-of-service"]
+---
+import { Aside } from '@/components/docs'
+
+An error response that a shared cache stores is served to every visitor for as long as the entry lives, even after the origin recovers.
+
+## Example
+
+A transient error is stored and replayed to every visitor until it expires:
+
+```http
+HTTP/1.1 503 Service Unavailable
+Cache-Control: public, max-age=3600
+Age: 1800                    # the outage is over, the error is still served
+```
+
+## What is the impact?
+
+A transient failure turns into a lasting outage of the resource, and error pages can disclose internal details to everyone.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`.
+</Aside>
+
+Provokes a 4xx or 5xx response, through an out-of-range `Range` request, and checks whether the error response itself carries cache directives that make it cacheable.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## How to remediate?
+
+Send `Cache-Control: no-store` on error responses, or configure the CDN not to cache error statuses, or to cache them only for a few seconds.

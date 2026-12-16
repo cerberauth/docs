@@ -1,0 +1,50 @@
+---
+title: "Conflicting or Confusing Cache-Control Directives"
+description: "Cache-Control, Expires and Pragma are combined in ways that contradict each other or rely on legacy behavior."
+vulnerability:
+  finding: "cache-control-misconfiguration"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.cacheability"]}
+  tags: ["caching"]
+---
+Contradictory caching headers mean different caches, browsers and CDNs can behave differently for the same response.
+
+## Example
+
+These directives contradict each other. Browsers and caches resolve them differently:
+
+```http
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=3600, no-store
+Expires: 0
+Pragma: no-cache
+```
+
+## What is the impact?
+
+Each issue is Low or Info on its own, but they point to a caching policy that nobody checked, and are where the more serious cache misconfigurations tend to hide.
+
+## How to detect it?
+
+### With Cache Detective
+
+The cacheability analysis parses the headers per [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111) and reports:
+
+| Finding | Severity |
+|---|---|
+| Conflicting directives, such as `no-store` with `max-age` or `s-maxage`, or `public` with `private` | Low |
+| Confusing directives, such as `private` with `s-maxage` (the latter has no effect) | Low |
+| Cacheable response missing validators (neither `ETag` nor `Last-Modified`) | Low |
+| Redundant directives, such as `no-cache` next to `no-store` | Info |
+| Legacy `Pragma: no-cache` relied on with no `Cache-Control` | Info |
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## How to remediate?
+
+Define one explicit `Cache-Control` policy per response type, drop the redundant legacy headers, and add `ETag` or `Last-Modified` to cacheable responses.

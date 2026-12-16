@@ -1,0 +1,11 @@
+flowchart LR
+    subgraph cookie["session.mode: cookie"]
+        direction LR
+        b2["Navigateur<br/>cookie(s) : toute la session,<br/>chiffrée, jusqu'à cookie_max_chunks"] -->|"cookie chiffré"| f2["Baffao<br/>déchiffre le cookie"]
+        f2 --> mk[("stockage partagé :<br/>marqueurs de révocation uniquement")]
+    end
+    subgraph server["session.mode: server (par défaut, recommandé)"]
+        direction LR
+        b1["Navigateur<br/>cookie : ID de session aléatoire"] -->|"ID de session"| f1["Baffao"]
+        f1 --> st[("mémoire, Redis ou PostgreSQL<br/>enregistrement de session chiffré<br/>(tokens inclus)")]
+    end

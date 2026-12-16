@@ -1,0 +1,49 @@
+---
+title: "Firebase Cloud Functions: CORS Misconfiguration on HTTP Functions"
+description: "An HTTP function's CORS response reflects an arbitrary origin or combines Access-Control-Allow-Origin: * with Access-Control-Allow-Credentials: true, letting a malicious site make credentialed cross-origin calls."
+vulnerability:
+  finding: "functions-cors-misconfig"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.functions.cors_misconfig"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","cors"]
+---
+An HTTP function's CORS response reflects an arbitrary origin or combines Access-Control-Allow-Origin: * with Access-Control-Allow-Credentials: true, letting a malicious site make credentialed cross-origin calls.
+
+## Example
+
+The function reflects any origin and allows credentials:
+
+```bash
+$ curl -si "https://us-central1-<project-id>.cloudfunctions.net/profile" -H "Origin: https://evil.example"
+access-control-allow-origin: https://evil.example
+access-control-allow-credentials: true
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+A malicious website can call the function from a signed-in visitor’s browser and read the response, which exposes the visitor’s data.
+
+## How to remediate?
+
+Allow only a fixed list of origins, never reflect the `Origin` header, and never combine `*` with credentials.
+
+```js
+exports.profile = onRequest({ cors: ['https://app.example.com'] }, handler)
+```

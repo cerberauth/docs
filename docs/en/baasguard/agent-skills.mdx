@@ -1,0 +1,80 @@
+---
+title: Agent Skills
+description: Drive BaaSGuard from a coding agent with plain-language requests — find a Firebase config, scan a project and get a remediation plan.
+sidebar:
+  order: 12
+---
+
+import { Card, CardGrid, Aside, Tabs, TabItem } from '@/components/docs';
+
+`baasguard` ships three [Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills) in [`skills/`](https://github.com/cerberauth/baasguard/tree/main/skills) — portable `SKILL.md` packages that teach a coding agent how to audit a Firebase project from a plain-language request instead of a typed command. The format is open, not tied to any single tool — Claude Code, Cursor, OpenCode, Codex, and other agents that load `SKILL.md` packages can all use them.
+
+<CardGrid>
+  <Card title="baasguard" icon="setting">
+    General driver for the CLI: builds the `scan` command from a `firebaseConfig`, picks the identity and aggressive flags, reads the JSON report.
+  </Card>
+  <Card title="firebase-security-audit" icon="warning">
+    Runs a scan and turns the raw findings into a ranked verdict with the security-rule, Auth or API key change that fixes each one.
+  </Card>
+  <Card title="firebase-config-recon" icon="magnifier">
+    Recovers an app's public Firebase config from its site, bundles, `init.json`, `google-services.json` or `GoogleService-Info.plist`. Read-only — never probes the backends.
+  </Card>
+</CardGrid>
+
+## Install
+
+<Tabs>
+  <TabItem label="npx skills (any agent)">
+
+[`npx skills`](https://github.com/vercel-labs/skills) is an open installer for `SKILL.md` packages — it detects which agent you're running and drops the skill into that agent's directory for you:
+
+```sh
+npx skills add cerberauth/baasguard --skill baasguard
+npx skills add cerberauth/baasguard --skill firebase-security-audit
+npx skills add cerberauth/baasguard --skill firebase-config-recon
+```
+
+  </TabItem>
+  <TabItem label="Claude Code (manual)">
+
+Claude Code auto-discovers skills from `.claude/skills/` (project-level) or `~/.claude/skills/` (personal, all projects). Inside a `baasguard` checkout, symlink the repo's `skills/` directory in:
+
+```sh
+git clone https://github.com/cerberauth/baasguard.git
+cd baasguard
+ln -s ../skills .claude/skills
+```
+
+In any other project, copy them into your personal skills directory:
+
+```sh
+git clone https://github.com/cerberauth/baasguard.git /tmp/baasguard
+cp -r /tmp/baasguard/skills/* ~/.claude/skills/
+```
+
+  </TabItem>
+  <TabItem label="Other agents (manual)">
+
+The skills are plain `SKILL.md` packages — a `name`/`description` frontmatter header plus Markdown instructions, optionally with a `references/` subfolder the agent reads on demand. Point your agent's skills directory at the folders under `skills/`.
+
+  </TabItem>
+</Tabs>
+
+Each skill assumes `baasguard` is on `PATH` — see [Installation](/docs/baasguard/installation/).
+
+## Example prompts
+
+| You say | Skill that fires | What happens |
+|---|---|---|
+| "Here's our firebaseConfig, scan our project" | `baasguard` | Maps the config onto flags, runs `baasguard scan`, summarizes the JSON report |
+| "Is our Firebase secure before launch?" | `firebase-security-audit` | Scans, ranks the findings by real impact, gives the rule or setting that fixes each one |
+| "What Firebase project does our site use?" | `firebase-config-recon` | Reads `/__/firebase/init.json` or the JS bundles and prints the scan command |
+
+<Aside type="caution">
+  A scan sends live requests, writes canary data and may create test accounts. The skills only scan a project when you've established it's yours or in scope of an authorized engagement — never a third party's project found by recon.
+</Aside>
+
+## Under the hood
+
+- `baasguard/references/flags.md` — every `scan` flag and the checks it feeds
+- `firebase-security-audit/references/remediation.md` — meaning, severity and fix of every finding, keyed by spec code

@@ -1,0 +1,42 @@
+---
+title: "Referrer-Policy Header Missing"
+description: "The response does not set a Referrer-Policy header, so browsers decide how much of the URL to send to other sites."
+vulnerability:
+  finding: "missing-referrer-policy"
+  severity: "Info"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"proxyaudit":["proxy.headers.referrer_policy"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+The `Referrer-Policy` header controls how much of the page URL a browser sends in the `Referer` header when a user follows a link or loads a resource from another site.
+
+## Example
+
+Without a policy, the browser sends the full URL, including tokens in the query string, to other sites:
+
+```http
+# page: https://app.example.com/reset?token=abc123
+# clicking a link to https://other.example sends
+Referer: https://app.example.com/reset?token=abc123
+```
+
+## What is the impact?
+
+URLs that contain identifiers, tokens or search terms can leak to third parties. The finding is informational.
+
+## How to detect it?
+
+### With ProxyAudit
+
+Tests for the presence of a `Referrer-Policy` header.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Add `Referrer-Policy: strict-origin-when-cross-origin`, or a stricter value such as `no-referrer`, depending on what the application needs to share.

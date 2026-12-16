@@ -1,0 +1,50 @@
+---
+title: "Oracle de bourrage RSA (ROBOT)"
+description: "Le serveur répond différemment aux échanges de clés RSA selon le bourrage, un oracle de Bleichenbacher qui permet à un attaquant de déchiffrer les sessions à échange de clés RSA."
+vulnerability:
+  finding: "tls-robot"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-203: Observable Discrepancy","href":"https://cwe.mitre.org/data/definitions/203.html"}]
+  checks: {"vulnapi":["tls.robot"],"proxyaudit":["proxy.tls.robot"]}
+  cvss: {"score":"8.2","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+Le serveur répond différemment aux échanges de clés RSA selon le bourrage, un oracle de Bleichenbacher qui permet à un attaquant de déchiffrer les sessions à échange de clés RSA.
+
+## Exemple
+
+Le serveur distingue un bourrage PKCS#1 valide d’un invalide dans sa gestion des erreurs, ce qui constitue l’oracle de l’attaque ROBOT :
+
+```bash
+$ python3 robot-detect api.example.com
+VULNERABLE! Oracle with different TLS alerts and timing:
+  valid padding → Handshake failure   invalid padding → Connection reset
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans tls.robot
+```
+
+### Avec ProxyAudit
+
+Analysez le reverse proxy ou la passerelle d'API :
+
+```bash
+proxyaudit scan [url]
+```
+
+## Quel est l'impact ?
+
+Un attaquant peut déchiffrer des sessions enregistrées à échange de clés RSA, ou signer des messages avec la clé du serveur.
+
+## Comment corriger ?
+
+Désactivez les suites à échange de clés RSA, ou mettez à jour la bibliothèque TLS vers une version au déchiffrement RSA à temps constant.

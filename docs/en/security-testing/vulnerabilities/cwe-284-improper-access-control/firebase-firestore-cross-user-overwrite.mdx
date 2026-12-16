@@ -1,0 +1,54 @@
+---
+title: "Firebase Firestore: Missing Ownership Check"
+description: "Tests whether one authenticated user can overwrite another user's document, indicating rules do not enforce ownership (request.auth.uid == resource owner)."
+vulnerability:
+  finding: "firestore-cross-user-overwrite"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.firestore.cross_user_overwrite"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","access-control"]
+---
+Tests whether one authenticated user can overwrite another user's document, indicating rules do not enforce ownership (request.auth.uid == resource owner).
+
+## Example
+
+The rule checks that the caller is signed in, not that the document is theirs. Any user can overwrite another user’s profile:
+
+```txt
+match /users/{userId} {
+  allow write: if request.auth != null;   // missing: request.auth.uid == userId
+}
+
+// Alice (uid: alice) writes Bob's document
+await setDoc(doc(db, 'users', 'bob'), { role: 'admin' })
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+A single account can tamper with every other user’s data: change emails, escalate roles stored in documents, or destroy records. This is a broken object level authorization flaw.
+
+## How to remediate?
+
+Bind each document to its owner in the rule, and keep privileged fields out of reach of the client.
+
+```txt
+match /users/{userId} {
+  allow read, write: if request.auth != null && request.auth.uid == userId;
+}
+```

@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Storage : URL de téléchargement de longue durée"
+description: "Les URL Firebase avec downloadTokens donnent un accès ouvert et durable qui n'expire pas. Quand le bucket est listable publiquement, ces URL sont découvrables et persistantes. Résultat incertain ; signale le motif, pas le contenu des fichiers."
+vulnerability:
+  finding: "storage-insecure-download-urls"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.insecure_download_urls"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage"]
+---
+Les URL Firebase avec downloadTokens donnent un accès ouvert et durable qui n'expire pas. Quand le bucket est listable publiquement, ces URL sont découvrables et persistantes. Résultat incertain ; signale le motif, pas le contenu des fichiers.
+
+## Exemple
+
+Une URL de téléchargement contient un jeton qui n’expire jamais et fonctionne sans qu’aucune règle ne soit évaluée :
+
+```txt
+https://firebasestorage.googleapis.com/v0/b/<bucket>/o/report.pdf?alt=media&token=3f1c9e0a-....
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Une fois l’URL divulguée dans un journal, une conversation partagée ou un en-tête referrer, quiconque la possède lit le fichier indéfiniment, même après le départ de l’utilisateur.
+
+## Comment corriger ?
+
+Révoquez les jetons des fichiers sensibles dans la console, servez les fichiers privés via des règles avec `getDownloadURL` pour les seuls utilisateurs autorisés, ou renvoyez des URL signées de courte durée depuis une fonction. Ne stockez pas ces URL dans des documents publics.
+
+```js
+const [url] = await bucket.file(path).getSignedUrl({
+  action: 'read',
+  expires: Date.now() + 5 * 60 * 1000,
+})
+```

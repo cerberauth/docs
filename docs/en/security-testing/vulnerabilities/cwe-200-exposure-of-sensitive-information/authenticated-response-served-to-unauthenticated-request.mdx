@@ -1,0 +1,40 @@
+---
+title: "Authenticated Response Served to Unauthenticated Request"
+description: "A cache that ignores Authorization or Cookie in its key replays a personalized response to a request that carries no credentials."
+vulnerability:
+  finding: "authenticated-response-served-to-unauthenticated-request"
+  severity: "Info"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"proxyaudit":["proxy.caching.vary_consistency"],"cache-detective":["cache.vary_key"]}
+  tags: ["caching","access-control","information-disclosure"]
+---
+A cache that ignores `Authorization` or `Cookie` gives the same response for a different valid token, and for no token at all. This is the missing `Vary: Cookie` case: a personalized page cached under a shared key.
+
+## Example
+
+The cache key ignores credentials, so the response generated for Alice is replayed to a request without any:
+
+```bash
+curl -s https://app.example.com/api/me -H "Authorization: Bearer <alice-token>"   # MISS, stored
+curl -s https://app.example.com/api/me                                                      # HIT, returns Alice's data
+```
+
+## What is the impact?
+
+Anyone can read content that the origin only serves to authenticated users. The finding is Critical when the origin withholds the content from a credential-less request and the cache replayed it anyway, and High when the cache also ignores the query string so the origin could not be observed in isolation.
+
+## How to detect it?
+
+### With Cache Detective
+
+When the scan carries credentials (`--bearer`, `--cookie` or an auth profile), the check repeats the request with `Authorization` and `Cookie` stripped. If that request comes back identical, a second credential-less request against a cache-buster-isolated URL tells a public page from a cache replay. It costs two requests from the `--max-aggressive-requests` budget and does not need `--aggressive`.
+
+```bash
+cache-detective scan --url https://example.com/account --bearer "$TOKEN"
+```
+
+## How to remediate?
+
+Add the credential headers that change the response to `Vary` (for example `Vary: Cookie` or `Vary: Authorization`), or mark personalized responses `private, no-store` so that no shared cache stores them.

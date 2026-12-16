@@ -1,0 +1,111 @@
+---
+title: Votre première analyse
+description: Testez un JSON Web Token à la recherche de vulnérabilités en moins d'une minute avec jwtop crack.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+Le moyen le plus rapide d'essayer JWTop est d'utiliser `jwtop crack`. Donnez-lui un jeton et il lance tous les contrôles JWT, hors ligne ou contre le point de terminaison qui l'accepte.
+
+## Analyse de base
+
+```bash
+jwtop crack eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+C'est tout. Sans cible, JWTop n'exécute que les contrôles qui ont seulement besoin du jeton, comme un secret HMAC faible ou vide, et n'envoie aucune requête.
+
+## Analyser un point de terminaison réel
+
+La plupart des vulnérabilités JWT se trouvent dans la façon dont le serveur valide le jeton. Indiquez un point de terminaison qui l'exige avec `--url` :
+
+```bash
+jwtop crack eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9... \
+  --url https://api.example.com/protected
+```
+
+JWTop apprend comment le serveur répond à un jeton invalide, puis envoie des jetons forgés (`alg=none`, signature supprimée, confusion de clé, injection d'en-tête, ...) et rapporte chacun de ceux que le serveur accepte.
+
+<Aside type="caution">
+  N'exécutez `crack --url` que contre des systèmes qui vous appartiennent ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+## Envoyer le jeton ailleurs
+
+Par défaut, le jeton est envoyé dans un en-tête `Authorization: Bearer`. Utilisez `--token-in`, `--token-name` et `--token-prefix` quand le serveur le lit dans un cookie, un paramètre de requête ou un corps de formulaire :
+
+```bash
+jwtop crack eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9... \
+  --url https://api.example.com/protected \
+  --token-in cookie --token-name session
+```
+
+## Lire le rapport
+
+Une fois l'analyse terminée, JWTop affiche un rapport comme celui-ci :
+
+```
+JWT Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     (offline)
+  Tool:       jwtop 0.10.1
+  Scan date:  2026-12-15T07:59:04Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     1
+  HIGH         0
+  MEDIUM       0
+  LOW          0
+  INFO         0
+──────────────────────────────
+  Total        1
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  6 run, 17 skipped, 0 errored
+
+CRITICAL FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Weak Secret
+    CWE:        CWE-345 – Insufficient Data Authenticity
+    CVSS 4.0:   9.3  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API2:2023
+    Status:     active
+    Tags:       hmac, brute-force
+
+    Description
+      Tests if the server accepts tokens signed with a commonly used weak
+      secret.
+```
+
+| Champ | Signification |
+|-------|---------------|
+| **Titre** | La vulnérabilité trouvée, regroupée par niveau de risque : Critical / High / Medium / Low / Info |
+| **CWE** | La faiblesse CWE de la vulnérabilité |
+| **CVSS 4.0** | Score numérique de 0.0 à 10.0, et son vecteur |
+| **OWASP** | La catégorie OWASP API Security Top 10 |
+| **Evidence** | Ce que JWTop a envoyé et ce que le serveur a répondu, quand il y en a une |
+| **Description** | Une brève description du résultat |
+
+<Aside type="tip">
+Le résumé en haut du rapport compte les résultats par niveau de risque. Commencez par là pour évaluer rapidement si le jeton ou le serveur présente des problèmes critiques.
+</Aside>
+
+## Aucun résultat ?
+
+Une analyse sans résultat signifie que JWTop n'a trouvé aucune des vulnérabilités qu'il recherche. C'est un bon signe, mais pas une garantie — JWTop recherche un ensemble spécifique de [vulnérabilités connues](/fr/docs/jwtop/vulnerabilities/), et la ligne de couverture indique combien de contrôles ont été ignorés : lancez l'analyse avec `--url`, `--key` (pour la confusion de clé) ou `--wordlist` (pour la force brute du secret) pour en exécuter davantage.
+
+`crack` se termine avec le code `0` quand il trouve une vulnérabilité et `1` quand il n'en trouve aucune. Voir la [référence de la CLI](/fr/docs/jwtop/reference/cli/crack/#codes-de-sortie).
+
+## Prochaines étapes
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/fr/docs/jwtop/github-actions/" description="Automatiser les analyses sur chaque pull request." />
+  <LinkCard title="Formats de sortie" href="/fr/docs/jwtop/reference/output-formats/" description="Exporter les résultats en JSON, SARIF et plus." />
+  <LinkCard title="Référence de la CLI" href="/fr/docs/jwtop/reference/cli/" description="Toutes les options de crack et leurs valeurs par défaut." />
+  <LinkCard title="Vulnérabilités" href="/fr/docs/jwtop/vulnerabilities/" description="Toutes les vulnérabilités vérifiées par JWTop." />
+</CardGrid>

@@ -1,0 +1,48 @@
+---
+title: "Firebase App Check : Jeton de débogage laissé en production"
+description: "Un jeton ou fournisseur de débogage App Check laissé actif dans un build de production contourne App Check, mais ce n'est pas observable en boîte noire. Point à vérifier manuellement."
+vulnerability:
+  finding: "appcheck-debug-token-in-prod"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-489: Active Debug Code","href":"https://cwe.mitre.org/data/definitions/489.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.appcheck.debug_token_in_prod"]}
+  tags: ["firebase","app-check"]
+---
+Un jeton ou fournisseur de débogage App Check laissé actif dans un build de production contourne App Check, mais ce n'est pas observable en boîte noire. Point à vérifier manuellement.
+
+## Exemple
+
+Un fournisseur de débogage laissé dans une version de production accepte un jeton que n’importe qui peut enregistrer ou extraire :
+
+```js
+// shipped in production
+initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(key) })
+self.FIREBASE_APPCHECK_DEBUG_TOKEN = 'A1B2C3D4-....'   // debug token committed in the app
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase App Check :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+Cela ne s’observe pas de l’extérieur. Recherchez `FIREBASE_APPCHECK_DEBUG_TOKEN`, `AppCheckDebugProviderFactory` et `DebugAppCheckProviderFactory` dans le code et les bundles, et passez en revue les jetons de débogage enregistrés dans la console.
+
+## Quel est l'impact ?
+
+Le jeton passe App Check sur tous les services où il est imposé : la protection par attestation est contournée par quiconque l’obtient.
+
+## Comment corriger ?
+
+Utilisez le fournisseur de débogage uniquement dans les builds de développement, gardez les jetons de débogage hors du dépôt, supprimez les jetons inutilisés dans la console et renouvelez tout jeton qui a été commité.

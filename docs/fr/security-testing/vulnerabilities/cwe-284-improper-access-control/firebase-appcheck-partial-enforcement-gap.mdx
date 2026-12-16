@@ -1,0 +1,45 @@
+---
+title: "Firebase App Check : Application partielle"
+description: "App Check est appliqué sur certains services mais pas sur d'autres (par exemple sur Firestore mais pas sur Storage ni Remote Config). Cette incohérence laisse les services non protégés accessibles aux clients hors application."
+vulnerability:
+  finding: "appcheck-partial-enforcement-gap"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.appcheck.partial_enforcement_gap"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","app-check"]
+---
+App Check est appliqué sur certains services mais pas sur d'autres (par exemple sur Firestore mais pas sur Storage ni Remote Config). Cette incohérence laisse les services non protégés accessibles aux clients hors application.
+
+## Exemple
+
+App Check est imposé sur Firestore mais pas sur les autres services, qui restent accessibles depuis un script :
+
+```txt
+Firestore         enforced      → 403 without a token
+Cloud Storage     unenforced    → 200 without a token
+Remote Config     unenforced    → 200 without a token
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase App Check :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un attaquant utilise les services non protégés pour atteindre des données ou faire monter les coûts, alors que l’équipe croit à tort le projet couvert.
+
+## Comment corriger ?
+
+Imposez App Check sur chaque service utilisé par votre application. Vérifiez l’état d’application de chaque produit dans la console et gardez la liste dans votre checklist de release.

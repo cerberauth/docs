@@ -1,0 +1,51 @@
+---
+title: "SSLv2 Enabled (DROWN, CVE-2016-0800)"
+description: "The server answers SSLv2 handshakes, which lets an attacker decrypt TLS sessions that use the same RSA key."
+vulnerability:
+  finding: "tls-drown"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"}]
+  checks: {"vulnapi":["tls.drown"],"proxyaudit":["proxy.tls.drown"]}
+  cvss: {"score":"8.2","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+The server answers SSLv2 handshakes, which lets an attacker decrypt TLS sessions that use the same RSA key.
+
+## Example
+
+The server (or another one with the same RSA key) still speaks SSLv2:
+
+```bash
+$ nmap -sV --script sslv2-drown -p 443 api.example.com
+| sslv2-drown:
+|   ciphers: SSL2_RC4_128_WITH_MD5 ...
+|_  VULNERABLE: DROWN (CVE-2016-0800)
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.drown
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+An attacker who records TLS sessions can decrypt them using the server, or any other server sharing its RSA key, as an SSLv2 oracle.
+
+## How to remediate?
+
+Disable SSLv2 on every server that shares the certificate's RSA key, including mail and other non-HTTP services.

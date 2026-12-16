@@ -1,0 +1,79 @@
+---
+title: Get Started
+description: Admin User Management System. A modern dashboard for managing users and organizations across Auth0, Firebase, AWS Cognito, Keycloak, Azure Entra ID, SuperTokens, Ory, Better Auth, and SCIM. Deploy in minutes, manage at scale.
+hero:
+  tagline: Admin user management for Auth0, Firebase, Cognito, Keycloak, Entra ID, SuperTokens, Ory, Better Auth, and SCIM. Deploy in minutes, manage at scale.
+  actions:
+    - text: Quick start
+      link: ./installation/
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid } from '@/components/docs'
+
+AUMS is an open-source admin dashboard that sits on top of your existing CIAM provider. It gives you a unified interface to manage users, organizations, roles, and audit logs — without building one yourself.
+
+<CardGrid>
+  <Card title="User Management">
+    List, create, edit, and delete users. View sessions, linked identities, and
+    metadata. Reset passwords and verify emails in one click.
+  </Card>
+  <Card title="Organization Management">
+    Create organizations, invite members, assign roles (member / admin / owner),
+    and manage org-level settings. Available on Team and Business plans.
+  </Card>
+  <Card title="Multi-Provider">
+    Connects to Auth0, Firebase, AWS Cognito, Keycloak, Azure Entra ID,
+    SuperTokens, Ory, Better Auth, or any SCIM 2.0 service. Point AUMS at your
+    existing provider — no migration needed.
+  </Card>
+  <Card title="Audit Logs">
+    View a full activity log with filtering by user, event type, and date range.
+    Availability depends on provider.
+  </Card>
+  <Card title="White-label Branding">
+    Customize logo, colors, and domain. Override branding per organization.
+    Available on the Business plan.
+  </Card>
+  <Card title="SSO / OIDC Login">
+    Protect the dashboard behind your own OIDC provider. Works with any
+    compliant identity provider.
+  </Card>
+</CardGrid>
+
+## Plan tiers
+
+| Feature              | Lite               | Team               | Business           |
+| -------------------- | ------------------ | ------------------ | ------------------ |
+| User management      | ✅                 | ✅                 | ✅                 |
+| Max users (1)        | —                  | 20                 | 50                 |
+| Organizations        | ❌                 | ✅ (1)             | ✅ (unlimited)     |
+| Onboarding wizard    | ❌                 | ✅                 | ✅                 |
+| Teams                | ❌                 | ❌                 | ✅                 |
+| White-label branding | ❌                 | ❌                 | ✅                 |
+| Audit logs           | provider-dependent | provider-dependent | provider-dependent |
+
+(1) Users and organizations are limited per AUMS instance: the accounts that sign in to AUMS and the organizations they belong to. The users and organizations AUMS manages in your identity provider are not counted.
+
+## Provider feature matrix
+
+| Feature         | Auth0     | Firebase     | Cognito | Keycloak  | Entra ID          | SuperTokens      | Ory             | SCIM      | Better Auth         |
+| --------------- | --------- | ------------ | ------- | --------- | ----------------- | ---------------- | --------------- | --------- | ------------------- |
+| User management | ✅        | ✅           | ✅      | ✅        | ✅                | ✅               | ✅              | ✅        | ✅                  |
+| Organizations   | ✅ Native | ⚠️ Firestore | ❌      | ✅ Native | ⚠️ Groups or Attr | ✅ Multi-tenancy | ⚠️ Network only | ⚠️ Groups | ⚠️ Plugin, own only |
+| Audit logs      | ✅        | ❌           | ❌      | ✅        | ⚠️ Sign-ins only  | ❌               | ❌              | ❌        | ❌                  |
+
+Each feature page has a **provider support** section with the details: [users](/docs/aums/features/users/) (search, sort, filters, actions, roles, metadata), [organizations](/docs/iam-administration/platform/organizations/), [audit logs](/docs/aums/features/audit-logs/) and [delegated administration](/docs/aums/features/delegated-administration/).
+
+## Next steps
+
+- [Configuration](/docs/iam-administration/reference/configuration/) — full environment variable reference
+- [Auth0 provider setup](/docs/iam-administration/providers/auth0/)
+- [Firebase provider setup](/docs/iam-administration/providers/firebase/)
+- [Cognito provider setup](/docs/iam-administration/providers/cognito/)
+- [Keycloak provider setup](/docs/iam-administration/providers/keycloak/)
+- [Azure Entra ID provider setup](/docs/iam-administration/providers/entra/)
+- [Ory provider setup](/docs/iam-administration/providers/ory/)
+- [Better Auth provider setup](/docs/iam-administration/providers/betterauth/)
+- [SCIM provider setup](/docs/iam-administration/providers/scim/)

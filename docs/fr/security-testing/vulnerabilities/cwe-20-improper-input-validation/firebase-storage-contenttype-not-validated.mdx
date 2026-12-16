@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Storage : contentType non validé (usurpation MIME)"
+description: "Un envoi dont le Content-Type déclaré (image/png) ne correspond pas au contenu (texte brut) est accepté, signe d'une absence de validation du type de contenu côté serveur : usurpation MIME. Mode agressif uniquement, canari inerte, supprimé."
+vulnerability:
+  finding: "storage-contenttype-not-validated"
+  severity: "Low"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-646: Reliance on File Name or Extension of Externally-Supplied File","href":"https://cwe.mitre.org/data/definitions/646.html"}]
+  capec: [{"text":"CAPEC-209: XSS Using MIME Type Mismatch","href":"https://capec.mitre.org/data/definitions/209.html"}]
+  checks: {"baasguard":["firebase.storage.contenttype_not_validated"]}
+  cvss: {"score":"2.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","input-validation"]
+---
+Un envoi dont le Content-Type déclaré (image/png) ne correspond pas au contenu (texte brut) est accepté, signe d'une absence de validation du type de contenu côté serveur : usurpation MIME. Mode agressif uniquement, canari inerte, supprimé.
+
+## Exemple
+
+Un fichier dont les octets sont du texte est accepté comme `image/png` : le type déclaré n’est pas appuyé par le contenu :
+
+```bash
+curl -X POST ".../o?name=users%2F<uid>%2Favatar.png" -H "Content-Type: image/png" \
+  --data-binary 'this is plain text, not a PNG'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Le contrôle de `contentType` dans les règles ne fait confiance qu’à l’en-tête envoyé par le client. Un attaquant peut téléverser un fichier malveillant sous un type autorisé et contourner le filtre.
+
+## Comment corriger ?
+
+Vérifiez le contenu réel après le téléversement avec une fonction déclenchée par Storage, en utilisant les octets magiques ou une bibliothèque d’images, et supprimez ou mettez en quarantaine les fichiers non conformes. Servez les fichiers avec `X-Content-Type-Options: nosniff`.
+
+```js
+exports.verifyUpload = onObjectFinalized(async (event) => {
+  const [head] = await bucket.file(event.data.name).download({ start: 0, end: 11 })
+  if (!isPng(head)) await bucket.file(event.data.name).delete()
+})
+```

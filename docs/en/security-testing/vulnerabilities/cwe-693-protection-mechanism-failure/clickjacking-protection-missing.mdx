@@ -1,0 +1,50 @@
+---
+title: "Clickjacking Protection Missing"
+description: "The response sets neither X-Frame-Options nor a CSP frame-ancestors directive, so any site can embed it in a frame."
+vulnerability:
+  finding: "clickjacking-protection-missing"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_csp_frame_ancestors_missing","misconfiguration.http_headers_frame_options_missing"],"proxyaudit":["proxy.headers.frame_options"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+Clickjacking tricks a user into clicking on a page that is invisibly framed inside a malicious one. Browsers prevent it when the response carries `X-Frame-Options` or a `frame-ancestors` directive in its `Content-Security-Policy`.
+
+## Example
+
+Any site can load the page in an invisible frame and trick users into clicking on it:
+
+```html
+<iframe src="https://app.example.com/settings/delete-account"
+        style="opacity:0.0001; position:absolute; top:0; left:0; width:100%; height:100%"></iframe>
+<button>Win a prize</button>   <!-- the click lands on the hidden "Delete" button -->
+```
+
+## What is the impact?
+
+An attacker can make a user perform actions in an authenticated application, such as confirming a payment or changing a setting, without realizing it.
+
+## How to detect it?
+
+### With VulnAPI
+
+The `misconfiguration.http_headers` scan reports `X-Frame-Options Header Not Set` and `CSP Frame Ancestors Not Set`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### With ProxyAudit
+
+Tests for `X-Frame-Options` **or** a CSP `frame-ancestors` directive. Either is sufficient.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Set `X-Frame-Options: DENY` (or `SAMEORIGIN`), or `Content-Security-Policy: frame-ancestors 'none'` (or a specific origin).

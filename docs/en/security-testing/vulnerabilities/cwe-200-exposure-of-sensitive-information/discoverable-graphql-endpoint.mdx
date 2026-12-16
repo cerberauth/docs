@@ -1,0 +1,41 @@
+---
+title: "Discoverable GraphQL Endpoint"
+description: "A GraphQL endpoint answers at a well-known path such as /graphql."
+vulnerability:
+  finding: "discoverable-graphql-endpoint"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.graphql"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["graphql","information-disclosure"]
+---
+A GraphQL endpoint reachable at a predictable path such as `/graphql` is the entry point for querying, and sometimes mutating, the whole data graph. Finding it is the first step of most GraphQL attacks.
+
+## Example
+
+The endpoint answers at a well-known path, with no authentication, to a trivial query:
+
+```bash
+$ curl -s https://api.example.com/graphql -H "Content-Type: application/json" -d '{"query":"{ __typename }"}'
+{"data":{"__typename":"Query"}}
+```
+
+## What is the impact?
+
+On its own it is informational. Combined with [introspection](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/graphql-introspection/) or weak authorization, the endpoint gives full visibility of the schema and its data.
+
+## How to detect it?
+
+### With VulnAPI
+
+The `discover.well_known_paths` discovery scan checks for GraphQL and other common paths.
+
+```bash
+vulnapi discover api [url]
+```
+
+## How to remediate?
+
+Require authentication and authorization on the endpoint and on every resolver, disable introspection in production, and apply depth and cost limits to queries.

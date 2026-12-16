@@ -1,0 +1,43 @@
+---
+title: "X-Forwarded-Host Value Trusted"
+description: "The application builds absolute URLs from a client-supplied X-Forwarded-Host header."
+vulnerability:
+  finding: "x-forwarded-host-trust"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.x_forwarded_host"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+The application builds absolute URLs from a client-supplied X-Forwarded-Host header.
+
+## Example
+
+The application trusts `X-Forwarded-Host` to build absolute URLs, which an attacker can set when the proxy does not overwrite it:
+
+```bash
+curl https://app.example.com/ -H "X-Forwarded-Host: evil.example"
+# <link rel="canonical" href="https://evil.example/">, redirects and emailed links point to evil.example
+```
+
+## What is the impact?
+
+Password reset links, redirects and canonical links can be pointed at an attacker-controlled host, and the poisoned response can be stored by a cache.
+
+## How to detect it?
+
+The check sends a distinctive, non-routable marker value in the header and looks for it in the response body or headers. A response with no reflection does not prove the header is handled safely, so treat the result as a signal to investigate.
+
+Sends a spoofed `X-Forwarded-Host` and checks for reflection — e.g. in a redirect `Location` header or a canonical link, which would indicate a host-header-poisoning-style trust issue (password reset links, cache poisoning).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Don't use client-supplied `X-Forwarded-Host` to build absolute URLs unless it's set (and can't be overridden) by the proxy itself.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/x-forwarded-host-trust/) for the impact and how it is detected by each tool.

@@ -1,0 +1,52 @@
+---
+title: "Firebase Realtime Database : .indexOn révélant des champs sensibles interrogeables"
+description: "Une requête orderBy sur un champ d'apparence sensible renvoie 200 au lieu de 400 « Index not defined », ce qui implique que le champ est indexé et interrogeable. Indicateur incertain d'un .indexOn révélateur."
+vulnerability:
+  finding: "rtdb-indexon-sensitive"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.indexon_sensitive"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","information-disclosure"]
+---
+Une requête orderBy sur un champ d'apparence sensible renvoie 200 au lieu de 400 « Index not defined », ce qui implique que le champ est indexé et interrogeable. Indicateur incertain d'un .indexOn révélateur.
+
+## Exemple
+
+Une requête avec `orderBy` sur un champ ne répond 200 que si un index existe. Cela indique à un attaquant quels champs sont destinés à être interrogés :
+
+```txt
+// rules
+"users": { ".indexOn": ["email", "phone"], ".read": "auth != null" }
+
+$ curl ".../users.json?orderBy=%22email%22&equalTo=%22alice@example.com%22"
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Realtime Database :
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un index sur un champ sensible le rend interrogeable. Un attaquant peut rechercher des comptes par e-mail ou téléphone et s’en servir d’oracle pour savoir si une personne a un compte.
+
+## Comment corriger ?
+
+N’indexez que les champs dont les clients ont besoin et limitez qui peut interroger le nœud. Déplacez les recherches sur les champs sensibles dans une fonction qui contrôle l’appelant.
+
+```json
+"users": { ".indexOn": ["displayName"], ".read": "auth != null" }
+```

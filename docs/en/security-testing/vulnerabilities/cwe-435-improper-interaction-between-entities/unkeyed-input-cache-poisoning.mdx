@@ -1,0 +1,71 @@
+---
+title: "Cache Poisoning via Unkeyed Input"
+description: "The origin uses a header, cookie or query parameter that the cache leaves out of its key, so a single request can plant a response that other users receive."
+vulnerability:
+  finding: "unkeyed-input-cache-poisoning"
+  severity: "Critical"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"proxyaudit":["proxy.caching.cache_poisoning"],"cache-detective":["cache.unkeyed_header_injection"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+This is classic [web cache poisoning](https://portswigger.net/web-security/web-cache-poisoning). A fronting cache ignores some inputs when it builds its key, but the origin still reads them. An attacker sends a request with a malicious value in such an input, the response is stored, and every user who requests the same URL receives it.
+
+## Example
+
+The origin writes an unkeyed header into the page, and the cache stores the result for every visitor:
+
+```bash
+curl -s "https://app.example.com/?cb=1" -H "X-Forwarded-Scheme: http" -H "X-Forwarded-Host: evil.example"
+# <script src="//evil.example/app.js"> is stored in the cache
+curl -s "https://app.example.com/?cb=1"       # HIT, same poisoned page
+```
+
+## What is the impact?
+
+Whatever the origin builds from the unkeyed input is served to every visitor: injected scripts, redirects, wrong hosts. See [cache poisoning exploitation via unkeyed header](/docs/security-testing/vulnerabilities/cwe-74-injection/unkeyed-header-exploitation/) for the concrete outcomes.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`: a positive result means the probe planted content in a shared cache that other users may be served. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Wordlist-driven mining across three input surfaces for candidates the cache leaves out of its key. A marker is injected through each candidate, behind a fresh cache-buster token, and a follow-up plain request to the same isolated URL checks whether it receives the poisoned response. Each surface has a bundled default wordlist:
+
+- **Headers**: `X-Forwarded-Host`, `X-Forwarded-Scheme`, `X-Forwarded-Proto`, `X-Forwarded-Server`, `X-Host`, `X-Original-URL`, `X-Rewrite-URL`
+- **Cookies**: `debug`, `beta`, `preview`, `test`, `lang`, `language`, `locale`, `region`, `country`, `currency`, `theme`, `mobile`
+- **Query parameters**: `debug`, `test`, `preview`, `callback`, `jsonp`, `redirect`, `return_url`, `next`, `utm_source`, `utm_campaign`, `ref`, `lang`, `locale`
+
+[`--unkeyed-wordlist`](/docs/cache-detective/reference/cli/scan/#unkeyed-input-mining-wordlist) adds application-specific candidates. `--max-aggressive-requests` is shared across the three surfaces, so mining deep into a wordlist may need it raised well past `10`. All findings are Critical (CWE-444).
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+### With ProxyAudit
+
+<Aside type="caution">
+  Requires `--aggressive`: a positive result has planted content in a shared cache that other users may be served.
+</Aside>
+
+Injects a marker via a header commonly left out of the cache key (`X-Forwarded-Host`, `X-Original-URL`, `Accept-Language`) and checks whether a follow-up plain request, without that header, receives the poisoned response.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## How to remediate?
+
+Either strip these inputs before they can influence the response, or include them in the cache key. Remove unused headers such as `X-Forwarded-Host` and `X-Original-URL` at the edge, and do not reflect request headers into cacheable responses.
+
+## References
+
+- [Practical Web Cache Poisoning](https://portswigger.net/research/practical-web-cache-poisoning)

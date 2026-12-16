@@ -1,0 +1,16 @@
+---
+title: JWT Vulnerabilities
+description: List of all vulnerabilities detected by JWTop.
+sidebar:
+  order: 100
+---
+
+import { VulnerabilityTable } from '@/components/docs'
+
+JWTop detects a wide range of JSON Web Token vulnerabilities, from weak signing secrets to signature bypasses and header injections. Each one is documented in the [vulnerability catalog](/docs/security-testing/vulnerabilities/): what it is, the impact, how to detect it and how to remediate it. The [JWT overview](/docs/security-testing/vulnerabilities/jwt/) groups them by attack.
+
+<VulnerabilityTable tool="jwtop" />
+
+A vulnerability whose page says JWTop has no automated check for it yet is listed for completeness and has to be tested manually.
+
+[VulnAPI](/docs/vulnapi/) runs the same JWT checks when it scans an API.

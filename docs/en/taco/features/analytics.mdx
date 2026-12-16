@@ -1,0 +1,38 @@
+---
+title: Analytics
+description: Aggregated client and user statistics. Requires the Team or Business plan.
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="caution">
+  Analytics require the **Team or Business plan**. This feature is not available
+  on the Lite plan.
+</Aside>
+
+The dashboard (`/dashboard`) shows aggregated stats computed on a schedule, not live queries against the provider:
+
+- **Applications** — total OAuth2 client count
+- **Users** — registered account count
+- **Active Users (7d / 30d)** — unique users with activity in the window
+- **Organizations** — active organization count (Team/Business only)
+
+Client counts are further broken down by grant type, application type, and classification.
+
+## Aggregation
+
+Stats are computed by `POST /api/cron/aggregation`, intended to be called on a schedule (e.g. a Kubernetes CronJob or platform cron trigger).
+
+| Variable                             | Description                                                                                                                         |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `STATS_CRON_SECRET`                  | Required bearer token for the aggregation endpoint                                                                                  |
+| `STATS_AGGREGATION_INTERVAL_MINUTES` | Business tier only — minimum interval between runs (default `1440`)                                                                 |
+| `STATS_WEBHOOK_SECRET`               | Required to enable `/api/events/ingest` (sent as `X-Webhook-Secret` or bearer token); the endpoint rejects every request when unset |
+
+<Aside type="note">
+  Client-side stats (counts by grant type, application type, classification)
+  come from the provider's client API. If the provider is temporarily
+  unreachable during aggregation, the previous computed values are kept.
+</Aside>

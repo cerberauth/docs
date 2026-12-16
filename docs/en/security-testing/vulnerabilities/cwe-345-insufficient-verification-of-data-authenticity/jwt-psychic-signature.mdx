@@ -1,0 +1,120 @@
+---
+title: "JWT Psychic Signature"
+description: "The JWT Psychic Signature vulnerability occurs when a server accepts ECDSA-signed tokens whose signature is entirely zero (r=0, s=0), per CVE-2022-21449."
+vulnerability:
+  finding: "jwt-psychic-signature"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-347: Improper Verification of Cryptographic Signature","href":"https://cwe.mitre.org/data/definitions/347.html"},{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"}]
+  capec: [{"text":"CAPEC-475: Signature Spoofing by Improper Validation","href":"https://capec.mitre.org/data/definitions/475.html"}]
+  cves: [{"text":"CVE-2022-21449","href":"https://www.cve.org/CVERecord?id=CVE-2022-21449"}]
+  checks: {"vulnapi":["jwt.psychic_signature"],"jwtop":["jwt.psychic_signature"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","signature-verification"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Example
+
+### VulnAPI
+
+An application issues tokens signed with `ES256`. If it is vulnerable, an attacker can:
+
+1. Take any header and payload (for example, one claiming `"sub": "admin"`).
+2. Set the signature segment to an encoding of `r = 0`, `s = 0`.
+3. Send the forged token to the server.
+
+The broken verifier returns "valid" and the server trusts the forged claims.
+
+### JWTop
+
+A valid ES256 JWT has a 64-byte raw `R || S` signature. The psychic-signature attack replaces those 64 bytes with all zeros (`r = 0`, `s = 0`) while keeping the header and payload untouched:
+
+```json
+{
+  "alg": "ES256",
+  "typ": "JWT"
+}
+```
+
+```json
+{
+  "sub": "1234567890",
+  "iat": 1516239022
+}
+```
+
+Signature (base64url of 64 zero bytes):
+
+```bash
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+```
+
+Signature length scales with the curve: 64 bytes for `ES256`, 96 bytes for `ES384`, and 132 bytes for `ES512`.
+
+## How to detect it?
+
+### With VulnAPI
+
+The "JWT Psychic Signature" vulnerability (also known as the "Psychic Signature" attack, CVE-2022-21449) affects JWT verification code that uses a broken ECDSA implementation. An all-zero signature (`r = 0`, `s = 0`) is mathematically invalid, but affected implementations — notably Java 15 through 18 — accept it for any message and any public key. An attacker can therefore forge any ECDSA-signed token (`ES256`, `ES384`, `ES512`) without knowing the private key.
+
+If you want to test only the "JWT Psychic Signature" vulnerability, you can use the following command:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.psychic_signature
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.psychic_signature --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.psychic_signature [url]
+```
+  </TabItem>
+</Tabs>
+
+This check only runs when the token under test uses an ECDSA algorithm (`ES256`, `ES384`, `ES512`) and a live server is available.
+
+VulnAPI supports scanning against various types of other [vulnerabilities](/docs/vulnapi/vulnerabilities/) as well.
+
+### With JWTop
+
+The "Psychic Signature" vulnerability, tracked as CVE-2022-21449 and popularised by Neil Madden's blog post ["Psychic Signatures in Java"](https://neilmadden.blog/2022/04/19/psychic-signatures-in-java/), affects ECDSA signature verification in Java 15 through 18 (the `SunEC` provider).
+
+ECDSA verification checks an equation of the form `r == (something involving r and s)`. The very first step of the algorithm is required to reject signatures where `r` or `s` is zero — otherwise the equation degenerates to `0 == 0`, which is trivially true for **any** message and **any** public key. Java's from-scratch rewrite of its EC crypto code (moving off native C++ in JDK 15) omitted this check, so a signature consisting entirely of zero bytes verifies successfully against any ECDSA public key, for any payload.
+
+For JWTs signed with `ES256`, `ES384`, or `ES512`, this means an attacker who can submit an arbitrary signature can forge a token with any claims, without ever knowing the private (or even public) key, as long as the verifier runs on an affected JDK.
+
+If you want to test if your server is vulnerable to the "JWT Psychic Signature" vulnerability, you can use the `crack` command:
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+The `psychicsig` probe is skipped automatically for non-ECDSA tokens, and requires a live server (the vulnerability is a property of the verifier's runtime, not something detectable offline from the token alone).
+
+To generate a token with an all-zero ECDSA signature, use the `exploit psychicsig` command:
+
+```bash
+jwtop exploit psychicsig [token]
+```
+
+## What is the impact?
+
+- **Full Authentication Bypass**: An attacker can forge tokens for any user, including administrative accounts.
+- **Account Takeover**: Impersonating any user in the system without knowing any key.
+- **Unauthorized Access**: Access to sensitive data and privileged functionality.
+
+## How to remediate?
+
+- **Patch the runtime**: Upgrade to a Java version with the fix for CVE-2022-21449 (JDK 18.0.1, 17.0.3, 15.0.7 or later), or to the fixed version of whatever crypto library performs ECDSA verification.
+- **Validate signature components**: Make sure the verifier rejects signatures where `r` or `s` is zero or out of the range `[1, n-1]`, in particular when implementing or auditing ECDSA verification directly.
+- **Pin the expected algorithm(s)** when verifying a JWT.
+- **Use vetted libraries and test suites**: Cross-check custom or in-house crypto code against [Project Wycheproof](https://github.com/google/wycheproof), which includes test vectors for this exact class of bug, and include an all-zero-signature token in your authentication test suite.
+- **Defense in depth**: Do not rely solely on signature verification passing. Also validate claims (`iss`, `aud`, `exp`) and consider algorithm and key pinning.

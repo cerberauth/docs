@@ -1,0 +1,43 @@
+---
+title: "Shared Cache Serving Session-Specific Content"
+description: "A response carrying a session cookie, a CSRF token or another session-specific marker was observed being served from a shared cache."
+vulnerability:
+  finding: "session-content-served-from-cache"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.info_disclosure"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching","information-disclosure","session-management"]
+---
+This is what was actually observed, not a declared misconfiguration: a resource served as a cache `HIT` while its response carries `Set-Cookie`, a CSRF token or another session-specific marker.
+
+## Example
+
+A response carrying a session cookie or a CSRF token comes back from the shared cache:
+
+```http
+HTTP/2 200
+set-cookie: session=9f8e7d6c
+x-csrf-token: 51a9...
+x-cache: HIT                  # the same values are given to every visitor
+```
+
+## What is the impact?
+
+Visitors receive each other’s session identifiers or tokens, which leads to account takeover.
+
+## How to detect it?
+
+### With Cache Detective
+
+A broad, non-aggressive pass across every crawled resource. It analyses the results of the cacheability and live cache state checks and issues no extra requests of its own.
+
+```bash
+cache-detective scan --url https://example.com/ --crawl
+```
+
+## How to remediate?
+
+Send `Cache-Control: private, no-store` on responses that carry session material, and configure the CDN to bypass its cache for them.

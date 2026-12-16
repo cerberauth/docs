@@ -1,0 +1,55 @@
+---
+title: "Firebase Authentication: Google Sign-In Without Domain Restriction"
+description: "Google Sign-In is enabled; if a hosted-domain restriction was expected (--expected-domain), any Google account may be able to register. Tentative without the domain hint."
+vulnerability:
+  finding: "auth-google-signin-no-domain"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-16: Dictionary-based Password Attack","href":"https://capec.mitre.org/data/definitions/16.html"}]
+  checks: {"baasguard":["firebase.auth.google_signin_no_domain"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+Google Sign-In is enabled; if a hosted-domain restriction was expected (--expected-domain), any Google account may be able to register. Tentative without the domain hint.
+
+## Example
+
+Google Sign-In is enabled with no hosted-domain restriction, so any Google account can sign in to an internal tool:
+
+```js
+const provider = new GoogleAuthProvider()
+// provider.setCustomParameters({ hd: 'acme.com' })   // missing, and only a UI hint
+await signInWithPopup(auth, provider)
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --expected-domain <domain>
+```
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Anyone with a Google account gets a valid session. If rules only check for a signed-in user, they reach internal data.
+
+## How to remediate?
+
+Enforce the domain on the server side: a blocking function or a rule on the verified email domain. The `hd` parameter is a hint for the picker, not a control.
+
+```js
+exports.domainOnly = beforeUserSignedIn((event) => {
+  if (!event.data.email?.endsWith('@acme.com') || !event.data.emailVerified) {
+    throw new HttpsError('permission-denied', 'Unauthorized domain')
+  }
+})
+```

@@ -1,0 +1,62 @@
+---
+title: "Firebase Hosting : Réécriture firebase.json contournant l'authentification"
+description: "Une route qui devrait exiger une authentification est servie (200) sans authentification, ce que peut provoquer une réécriture générique ou SPA dans firebase.json. La configuration n'est pas lisible directement, donc le résultat est incertain."
+vulnerability:
+  finding: "hosting-rewrite-auth-bypass"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.hosting.rewrite_auth_bypass"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","hosting","access-control"]
+---
+Une route qui devrait exiger une authentification est servie (200) sans authentification, ce que peut provoquer une réécriture générique ou SPA dans firebase.json. La configuration n'est pas lisible directement, donc le résultat est incertain.
+
+## Exemple
+
+Une réécriture générale envoie tous les chemins vers l’application ou une fonction qui sert du contenu sans contrôler l’appelant :
+
+```json
+{
+  "hosting": {
+    "rewrites": [
+      { "source": "/admin/**", "function": "adminPanel" },   // function does not check the session
+      { "source": "**", "destination": "/index.html" }
+    ]
+  }
+}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Hosting :
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+`firebase.json` n’est pas lisible de l’extérieur : ce contrôle est donc indicatif. Comparez chaque réécriture de votre configuration avec l’authentification que la destination applique.
+
+## Quel est l'impact ?
+
+Les pages ou API destinées aux utilisateurs connectés sont servies à quiconque demande le chemin, car Hosting n’a pas d’authentification propre.
+
+## Comment corriger ?
+
+Appliquez l’authentification dans la fonction ou l’API de destination, pas dans le front-end. Hosting ne fait que réécrire ; il n’authentifie jamais.
+
+```js
+exports.adminPanel = onRequest(async (req, res) => {
+  const user = await verifySessionCookie(req)
+  if (!user?.admin) return res.status(403).send('Forbidden')
+  res.send(renderAdmin())
+})
+```

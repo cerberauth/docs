@@ -1,0 +1,50 @@
+---
+title: "RSA Padding Oracle (ROBOT)"
+description: "The server answers RSA key-exchange handshakes differently depending on the padding, a Bleichenbacher oracle that lets an attacker decrypt RSA key-exchange sessions."
+vulnerability:
+  finding: "tls-robot"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-203: Observable Discrepancy","href":"https://cwe.mitre.org/data/definitions/203.html"}]
+  checks: {"vulnapi":["tls.robot"],"proxyaudit":["proxy.tls.robot"]}
+  cvss: {"score":"8.2","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+The server answers RSA key-exchange handshakes differently depending on the padding, a Bleichenbacher oracle that lets an attacker decrypt RSA key-exchange sessions.
+
+## Example
+
+The server tells valid and invalid PKCS#1 padding apart in its error handling, which is the oracle of the ROBOT attack:
+
+```bash
+$ python3 robot-detect api.example.com
+VULNERABLE! Oracle with different TLS alerts and timing:
+  valid padding → Handshake failure   invalid padding → Connection reset
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.robot
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+An attacker can decrypt recorded RSA key-exchange sessions, or sign messages with the server's key.
+
+## How to remediate?
+
+Disable RSA key-exchange cipher suites, or upgrade the TLS library to a version with a constant-time RSA decryption path.

@@ -1,0 +1,56 @@
+---
+title: Security Testing
+description: Open source tools that find authentication, authorization and misconfiguration problems in APIs, JWTs, Firebase backends, reverse proxies and HTTP caches.
+sidebar:
+  order: 0
+---
+
+import { CardGrid, LinkCard } from '@/components/docs'
+
+CerberAuth security testing tools probe live targets the way an attacker would, and report what they find with its severity, its classification and how to fix it. Every tool runs from the command line and from GitHub Actions.
+
+## Pick a tool
+
+<CardGrid>
+  <LinkCard
+    title="VulnAPI"
+    description="Open source DAST that scans APIs for vulnerabilities and security risks."
+    href="/docs/vulnapi/"
+  />
+  <LinkCard
+    title="JWTop"
+    description="JWT operations toolkit: decode, verify, create, sign, crack and exploit JSON Web Tokens."
+    href="/docs/jwtop/"
+  />
+  <LinkCard
+    title="BaaSGuard"
+    description="Black-box DAST scanner for Firebase: Firestore, Realtime Database, Auth, Storage, Functions and more."
+    href="/docs/baasguard/"
+  />
+  <LinkCard
+    title="ProxyAudit"
+    description="Reverse proxy and API gateway scanner: TLS, security headers, header trust boundaries and exposed management interfaces."
+    href="/docs/proxyaudit/"
+  />
+  <LinkCard
+    title="Cache Detective"
+    description="HTTP cache and CDN behavior analysis: cacheability, cache keys, poisoning and deception."
+    href="/docs/cache-detective/"
+  />
+</CardGrid>
+
+| You want to test                              | Use                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| A REST or GraphQL API                         | [VulnAPI](/docs/vulnapi/)                          |
+| How a service handles JSON Web Tokens         | [JWTop](/docs/jwtop/) or [VulnAPI](/docs/vulnapi/) |
+| A Firebase project                            | [BaaSGuard](/docs/baasguard/)                      |
+| A reverse proxy or API gateway                | [ProxyAudit](/docs/proxyaudit/)                    |
+| A CDN or HTTP cache in front of your service  | [Cache Detective](/docs/cache-detective/)          |
+
+## Understand what was found
+
+The [vulnerability catalog](/docs/security-testing/vulnerabilities/) has one page per vulnerability: what it is, how severe it is, how to detect it with each tool, the impact and how to remediate it. The pages are common to the tools: a vulnerability detected by several of them, such as a missing security header, an exposed cache entry or a JWT weakness, has a single page with a detection section for each tool.
+
+## Build your own checks
+
+The [libraries](/docs/libraries/) section documents harnessx, a check orchestration engine for Go, and reportx, which turns raw findings into standardized reports.

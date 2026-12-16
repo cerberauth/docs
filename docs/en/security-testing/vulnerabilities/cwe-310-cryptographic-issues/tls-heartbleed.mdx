@@ -1,0 +1,50 @@
+---
+title: "Heartbleed (CVE-2014-0160)"
+description: "The server answers TLS heartbeat requests that declare a longer payload than they carry, leaking process memory such as private keys and session data."
+vulnerability:
+  finding: "tls-heartbleed"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-125: Out-of-bounds Read","href":"https://cwe.mitre.org/data/definitions/125.html"}]
+  checks: {"vulnapi":["tls.heartbleed"],"proxyaudit":["proxy.tls.heartbleed"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+The server answers TLS heartbeat requests that declare a longer payload than they carry, leaking process memory such as private keys and session data.
+
+## Example
+
+A heartbeat that claims 16 KB of payload and sends one byte is answered with memory of the process:
+
+```bash
+$ nmap -p 443 --script ssl-heartbleed api.example.com
+|   ssl-heartbleed:
+|     VULNERABLE: The Heartbleed Bug (CVE-2014-0160) in OpenSSL 1.0.1 through 1.0.1f
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.heartbleed
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+An unauthenticated attacker reads server memory repeatedly, recovering private keys, session cookies and credentials.
+
+## How to remediate?
+
+Upgrade OpenSSL to 1.0.1g or later, then revoke and reissue the certificate and rotate session secrets and credentials.

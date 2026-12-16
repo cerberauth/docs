@@ -1,0 +1,53 @@
+---
+title: "Cookie Without a Restrictive SameSite"
+description: "A cookie is set without SameSite, or with SameSite=None, so browsers send it with cross-site requests and expose it to cross-site request forgery."
+vulnerability:
+  finding: "cookie-weak-samesite"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1275: Sensitive Cookie with Improper SameSite Attribute","href":"https://cwe.mitre.org/data/definitions/1275.html"}]
+  checks: {"vulnapi":["misconfiguration.http_cookies_same_site_none","misconfiguration.http_cookies_without_same_site"],"proxyaudit":["proxy.headers.cookie_flags"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cookies"]
+---
+A cookie is set without SameSite, or with SameSite=None, so browsers send it with cross-site requests and expose it to cross-site request forgery.
+
+## Example
+
+Without a restrictive `SameSite`, another site can make the browser send the cookie with a forged request:
+
+```html
+<!-- on https://evil.example -->
+<form action="https://bank.example/transfer" method="POST">
+  <input name="to" value="attacker"><input name="amount" value="1000">
+</form>
+<script>document.forms[0].submit()</script>
+<!-- the session cookie is attached because SameSite is None or missing -->
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_cookies_same_site_none,misconfiguration.http_cookies_without_same_site
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+Requests forged from another site carry the user's session, which enables cross-site request forgery against state-changing endpoints.
+
+## How to remediate?
+
+Set `SameSite=Lax` or `SameSite=Strict` explicitly. Keep `SameSite=None; Secure` for cookies that must be sent cross-site, and protect those endpoints with CSRF tokens.

@@ -1,0 +1,40 @@
+---
+title: "Private Field Access"
+description: "An API returns or accepts object properties that should only be visible to the object’s owner or to privileged users."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-213: Exposure of Sensitive Information Due to Incompatible Policies","href":"https://cwe.mitre.org/data/definitions/213.html"},{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {}
+  tags: ["information-disclosure"]
+---
+Private field access happens when an API serializes whole objects and relies on the client to ignore the sensitive properties: password hashes, internal identifiers, personal data, flags set by moderators. The caller is allowed to read the object but not every property of it.
+
+## Example
+
+The API returns, or accepts, properties that only the owner or an administrator should handle:
+
+```json
+GET /api/users/42            (called by another user)
+{ "id": 42, "name": "Alice", "email": "alice@example.com", "role": "user",
+  "passwordHash": "$2b$10$...", "internalNotes": "VIP, refund risk" }
+```
+
+## What is the impact?
+
+Leakage of personal or internal data that the user interface never shows, but any client can read from the raw response.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI lists Private Field Access in its [API vulnerabilities](/docs/vulnapi/vulnerabilities/) but has no automated scan for it yet. Test for it manually.
+
+### Manually
+
+Compare the properties returned by each operation with what the interface displays and with what the caller’s role may see. Repeat with a low-privilege user and with a user who does not own the object.
+
+## How to remediate?
+
+Return explicit response types that list the properties each role may read, and filter properties on the server. Do not serialize persistence models directly.

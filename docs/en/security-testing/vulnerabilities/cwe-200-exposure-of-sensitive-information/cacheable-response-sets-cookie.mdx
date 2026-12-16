@@ -1,0 +1,43 @@
+---
+title: "Cacheable Response Sets a Cookie"
+description: "A response that sets a cookie can be stored by a shared cache, which then replays the first visitor’s Set-Cookie to everyone after."
+vulnerability:
+  finding: "cacheable-response-sets-cookie"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.session_cacheable"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching","cookies"]
+---
+A login page, dashboard or landing page that mints a session or CSRF cookie per visitor is dangerous when cached: a shared cache that stores it replays the first visitor’s `Set-Cookie`, and any session-bound token in the body, to everyone after. This is the unauthenticated counterpart of [authenticated response marked cacheable](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/authenticated-response-cacheable/).
+
+## Example
+
+A shared cache stores the first response with its `Set-Cookie`, and replays the same session cookie to every later visitor:
+
+```http
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=600
+Set-Cookie: session=9f8e7d6c; Path=/; HttpOnly
+Age: 120                                  # served from cache
+```
+
+## What is the impact?
+
+Session fixation or session sharing between visitors. Severity starts at Medium, rises to High when a cookie name looks like it carries a session or secret (`sess`, `sid`, `auth`, `token`, `jwt`, `csrf`, `xsrf`, `login`, `remember`), and to Critical when the body also carries a token or credential field.
+
+## How to detect it?
+
+### With Cache Detective
+
+The cacheability analysis reports a cacheable response that sets a cookie and has neither `private` nor `no-store`, when the request carried no credentials. Only cookie names appear in the evidence, never their values.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## How to remediate?
+
+Send `Cache-Control: private` or `no-store` on every response that sets a cookie, and do not let the CDN cache responses containing `Set-Cookie`.

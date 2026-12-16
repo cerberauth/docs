@@ -1,0 +1,148 @@
+---
+title: Getting started
+description: Register Baffao at your authorization server, run it in BFF mode and sign a user in from your frontend with three fetch calls.
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+This walkthrough runs Baffao in its recommended mode, the **Backend For Frontend** (`bff`), in front of one API. At the end, your frontend signs users in, calls the API and signs them out without ever seeing a token.
+
+![The browser sends every request to a reverse proxy on one origin, https://app.example.com. The proxy routes / to your frontend and /baffao/* to Baffao, which talks to the authorization server and to your API.](./deployment-same-origin.svg)
+
+You need:
+
+- An authorization server that supports the authorization code flow with PKCE and publishes OpenID Connect or OAuth 2.0 metadata, and permission to register a client there.
+- A Rust toolchain to build `baffao-server`, and `openssl` to generate a key.
+- A frontend and an API. The API accepts access tokens issued by your authorization server.
+
+<Steps>
+
+1. **Register Baffao at your authorization server**
+
+   Register a **confidential** client. The setting that matters most is the exact redirect URI, `https://<your-origin>/baffao/auth/callback`.
+
+   | Setting | Value |
+   |---|---|
+   | Client type | Confidential, with a client secret |
+   | Grant types | `authorization_code`, and `refresh_token` if sessions should outlive the first access token |
+   | Response type | `code` |
+   | Redirect URI | `https://app.example.com/baffao/auth/callback`, exact, no wildcard |
+   | PKCE | Required, method `S256` |
+
+   The [authorization server checklist](/docs/baffao/authorization-server-checklist/) lists every setting and why. Keep the client ID and the client secret.
+
+2. **Build the server**
+
+   ```bash
+   git clone https://github.com/cerberauth/baffao.git
+   cd baffao
+   cargo build --release -p baffao-server
+   ```
+
+3. **Write a configuration file**
+
+   Save as `config/app.json`. Replace the issuer, client ID and the API route with yours.
+
+   ```json
+   {
+     "mode": "bff",
+     "oauth": {
+       "issuer": "https://auth.example.com",
+       "client_id": "your-client-id",
+       "redirect_uri": "https://app.example.com/baffao/auth/callback",
+       "scopes": ["openid", "offline_access"],
+       "return_to_allowed_paths": ["/"]
+     },
+     "proxy": {
+       "routes": [
+         {
+           "prefix": "/orders",
+           "upstream": "https://order-api.example.com/v1",
+           "methods": ["GET", "POST"]
+         }
+       ]
+     }
+   }
+   ```
+
+   The `proxy.routes` list is an allow-list: the browser can reach `/baffao/api/orders/...` and nothing else. An empty `scopes` list on a route means the token obtained at login is used.
+
+4. **Provide the secrets**
+
+   Secrets never go in the configuration file. Baffao refuses to start without a client secret.
+
+   ```bash
+   export BAFFAO_CLIENT_SECRET='…'                                # or BAFFAO_CLIENT_SECRET_FILE
+   export BAFFAO_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"   # or BAFFAO_ENCRYPTION_KEYS_FILE
+   ```
+
+   `BAFFAO_ENCRYPTION_KEYS` encrypts sessions at rest. Without it Baffao generates an ephemeral key, so sessions are lost on every restart.
+
+5. **Check the configuration, then start**
+
+   ```bash
+   ./target/release/baffao-server --config config/app.json check-config
+   ./target/release/baffao-server --config config/app.json serve
+   ```
+
+   `check-config` contacts your authorization server, validates its metadata and prints warnings, for example when PKCE or token revocation is not advertised.
+
+6. **Serve Baffao on the same origin as your frontend**
+
+   Route `/baffao/*` to Baffao and everything else to your frontend, with a reverse proxy. For a simple setup, Baffao can serve the frontend itself with [`static_files`](/docs/baffao/configuration/#static_files).
+
+   If the frontend must run on another origin, add it to [`cors.allowed_origins`](/docs/baffao/configuration/#cors) and send `credentials: 'include'`.
+
+7. **Call Baffao from your frontend**
+
+   Every request to the session, token, logout and proxy endpoints carries the `X-Baffao-CSRF: 1` header. A browser cannot add a custom header on a cross-site form or link, which is what stops cross-site request forgery.
+
+   ```js
+   const csrf = { 'X-Baffao-CSRF': '1' }
+
+   // 1. Is the user signed in? Claims are limited to oauth.session_claims.
+   const session = await fetch('/baffao/auth/check', { headers: csrf }).then((r) => r.json())
+   if (!session.authenticated) {
+     location.href = '/baffao/auth/login?return_to=' + encodeURIComponent(location.pathname)
+   }
+
+   // 2. Call your API through the proxy. The browser never sees a token.
+   const order = await fetch('/baffao/api/orders/42', { headers: csrf }).then((r) => r.json())
+
+   // 3. Sign out.
+   const { logout_url } = await fetch('/baffao/auth/logout', { method: 'POST', headers: csrf }).then((r) => r.json())
+   location.href = logout_url
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  `return_to` must be a relative path on your origin that is listed in `oauth.return_to_allowed_paths`. Anything
+  else is refused, which prevents open redirects. Add the paths your application uses.
+</Aside>
+
+## What your frontend can call
+
+All paths are under `base_path` (`/baffao` by default).
+
+| Endpoint | Used for | Needs the CSRF header |
+|---|---|---|
+| `GET /auth/login?return_to=/path` | Starts the sign-in. Navigate to it, do not `fetch` it. | No |
+| `GET /auth/callback` | The redirect URI. Only the authorization server sends users here. | No |
+| `GET /auth/check` | Returns `{ "authenticated": true, "claims": {…}, "expires_at": … }` or `{ "authenticated": false }`. Never returns a token. | Yes |
+| `POST /auth/logout` | Revokes the tokens, ends the session and returns `{ "logout_url": "…" }`. | Yes |
+| `ANY /api/{route}/…` | Proxy to the upstream APIs you allow-listed (BFF mode). | Yes |
+| `POST /auth/token` | Returns an access token for an allowed scope (Token-Mediating Backend mode only). | Yes |
+
+## Try it locally with Ory Hydra
+
+The repository ships a Docker Compose setup that runs Ory Hydra as the authorization server, with client registration commands and a Baffao configuration. It needs `"dev_mode": true`, which allows `http` and must never be used in production. See [examples/hydra-example](https://github.com/cerberauth/baffao/tree/main/examples/hydra-example).
+
+## Next steps
+
+- Understand each step of the flow in [How it works](/docs/baffao/how-it-works/).
+- Check whether the BFF is the right fit in [Choose a pattern](/docs/baffao/choose-a-pattern/).
+- Scale beyond one instance: use Redis or PostgreSQL storage so sessions, refresh locks and rate limits are shared. See [`storage`](/docs/baffao/configuration/#storage).
+- Review the [threat model and deployment guidance](/docs/baffao/threat-model/) before going to production.

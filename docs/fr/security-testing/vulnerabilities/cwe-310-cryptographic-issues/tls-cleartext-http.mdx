@@ -1,0 +1,49 @@
+---
+title: "HTTP en clair accepté"
+description: "L'API répond en HTTP en clair au lieu de rediriger chaque requête vers HTTPS : identifiants et données peuvent circuler sans chiffrement."
+vulnerability:
+  finding: "tls-cleartext-http"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-319: Cleartext Transmission of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/319.html"}]
+  checks: {"vulnapi":["tls.http_accepted"],"proxyaudit":["proxy.tls.https_redirect"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+L'API répond en HTTP en clair au lieu de rediriger chaque requête vers HTTPS : identifiants et données peuvent circuler sans chiffrement.
+
+## Exemple
+
+L’API répond sur le port 80 avec les données, au lieu de rediriger vers HTTPS :
+
+```bash
+$ curl -i http://api.example.com/v1/users
+HTTP/1.1 200 OK            # expected: 301 Moved Permanently, Location: https://api.example.com/v1/users
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans tls.http_accepted
+```
+
+### Avec ProxyAudit
+
+Analysez le reverse proxy ou la passerelle d'API :
+
+```bash
+proxyaudit scan [url]
+```
+
+## Quel est l'impact ?
+
+Toute personne sur le chemin réseau peut lire et modifier le trafic : identifiants, jetons et données personnelles envoyés en HTTP sont exposés, et les réponses peuvent être altérées.
+
+## Comment corriger ?
+
+Servez l'API uniquement en HTTPS, redirigez chaque requête HTTP avec un 301 ou un 308, et envoyez `Strict-Transport-Security` pour que les navigateurs n'essaient plus HTTP.

@@ -1,0 +1,55 @@
+---
+title: Command line
+description: The scimply command, its subcommands, flags, signals and environment variables.
+sidebar:
+  order: 1
+---
+
+```text
+scimply [command] [flags]
+```
+
+## Commands
+
+| Command          | Description                                                  |
+| ---------------- | ------------------------------------------------------------ |
+| `scimply serve`  | Start the SCIM server from a YAML config file                |
+| `scimply version`| Print the version, commit and build date                     |
+
+### `scimply serve`
+
+```sh
+scimply serve [-c <file>]
+```
+
+| Flag             | Default         | Description                      |
+| ---------------- | --------------- | -------------------------------- |
+| `-c, --config`   | `scimply.yaml`  | Path to the YAML config file     |
+
+`serve` loads the config, connects to the store, listens on `server.addr` and serves until it receives a signal. It exits with a non-zero status and a message on stderr when the config is invalid, a referenced secret is missing, the store cannot be reached or the port is in use.
+
+The fields of the file are in the [configuration reference](/docs/scimply/reference/configuration/).
+
+## Global flags
+
+| Flag             | Description                                                                 |
+| ---------------- | --------------------------------------------------------------------------- |
+| `--sqa-opt-out`  | Do not send anonymous usage statistics and crash reports                    |
+| `--version`      | Print the version                                                           |
+| `-h, --help`     | Show help for a command                                                     |
+
+## Signals
+
+| Signal                | Behavior                                                                          |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `SIGINT`, `SIGTERM`   | Graceful shutdown. Stop accepting connections, wait up to `server.shutdown_timeout` for requests in progress, close the store, exit with status 0 |
+
+There is no reload signal. Restart the process to apply a config change.
+
+## Environment variables
+
+| Variable                          | Effect                                                                 |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| Names listed in `auth.token_env`  | Hold the accepted bearer tokens                                        |
+| `OTEL_EXPORTER_OTLP_*`            | Standard OpenTelemetry exporter settings, used when `telemetry.endpoint` is empty |
+| `DO_NOT_TRACK=1`, `ARGVIO_DISABLED=1` | Turn off anonymous usage statistics                                |

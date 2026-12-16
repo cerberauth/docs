@@ -1,0 +1,50 @@
+---
+title: "Firebase Authentication : Pas de limitation des tentatives de connexion"
+description: "Des connexions répétées avec un mauvais mot de passe pour un compte connu ne sont pas freinées (ni TOO_MANY_ATTEMPTS_TRY_LATER ni captcha) après un nombre limité d'essais, ce qui permet l'attaque par force brute des identifiants."
+vulnerability:
+  finding: "auth-no-bruteforce-ratelimit"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-307: Improper Restriction of Excessive Authentication Attempts","href":"https://cwe.mitre.org/data/definitions/307.html"}]
+  capec: [{"text":"CAPEC-49: Password Brute Forcing","href":"https://capec.mitre.org/data/definitions/49.html"}]
+  checks: {"baasguard":["firebase.auth.no_bruteforce_ratelimit"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","rate-limiting","brute-force"]
+---
+Des connexions répétées avec un mauvais mot de passe pour un compte connu ne sont pas freinées (ni TOO_MANY_ATTEMPTS_TRY_LATER ni captcha) après un nombre limité d'essais, ce qui permet l'attaque par force brute des identifiants.
+
+## Exemple
+
+Après de nombreux mots de passe erronés pour le même compte, le point de terminaison continue de répondre avec la même erreur au lieu de limiter :
+
+```bash
+for p in $(cat passwords.txt); do
+  curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=<api-key>" \
+    -H "Content-Type: application/json" \
+    -d "{\"email\":\"alice@example.com\",\"password\":\"$p\",\"returnSecureToken\":true}"
+done
+# a protected backend eventually returns TOO_MANY_ATTEMPTS_TRY_LATER
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Les attaquants peuvent tester des mots de passe à la vitesse du réseau jusqu’à la chute d’un compte, surtout avec une politique de mot de passe faible.
+
+## Comment corriger ?
+
+Activez la protection reCAPTCHA Enterprise pour la connexion par e-mail et mot de passe, imposez App Check, ajoutez la MFA et surveillez les échecs de connexion.

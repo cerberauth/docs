@@ -1,0 +1,110 @@
+---
+title: Your First Scan
+description: Run your first Firebase security scan in under a minute using baasguard scan.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+The fastest way to try BaaSGuard is with `baasguard scan` and the public web config of your Firebase project. It probes every backend the config points to, the way an attacker who read it from your web app would.
+
+<Aside type="caution">
+  Only scan projects you own or have explicit written permission to test. A scan sends live requests and writes canary data, which it deletes afterwards.
+</Aside>
+
+## Basic scan
+
+Copy the values of the `firebaseConfig` object of your web app and pass them as flags:
+
+```bash
+baasguard scan \
+  --project-id my-app \
+  --api-key AIza... \
+  --app-id 1:123456789:web:abc123
+```
+
+That's it. BaaSGuard probes Firestore, the Realtime Database, Auth, Storage, Functions, Remote Config, Hosting and App Check, and skips the checks whose backend is not configured. Add `--database-url`, `--storage-bucket`, `--hosting-url` or `--messaging-sender-id` from the same config to cover more of them.
+
+## Scanning with an identity
+
+Many rules only open data to signed-in users. Give BaaSGuard a low-privilege identity to run the authenticated checks, and a second one for the cross-user checks:
+
+```bash
+baasguard scan --project-id my-app --api-key AIza... \
+  --account alice@example.com:secret \
+  --account bob@example.com:secret
+```
+
+`--anon` mints an anonymous identity instead, and `--id-token` takes an existing Firebase ID token.
+
+## Scanning a single backend
+
+Pass only the address of one backend to scan it alone:
+
+```bash
+baasguard scan --database-url https://my-app-default-rtdb.firebaseio.com
+```
+
+## Reading the report
+
+After the scan completes, BaaSGuard prints a report like this:
+
+```
+Firebase Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     firebase:my-app
+  Scan date:  2026-12-15T07:59:04Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+──────────────────────────────
+  Total        1
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Firestore Global Public Read
+    CWE:        CWE-284 – Improper Access Control
+    CVSS 4.0:   8.7  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API1:2023
+    Status:     active
+    Tags:       firebase, firestore, public-access
+
+    Description
+      Tests whether Cloud Firestore collections are readable without
+      authentication, exposing stored data to anyone.
+```
+
+| Field | What it means |
+|--------|---------------|
+| **Title** | The misconfiguration found, grouped by risk level: Critical / High / Medium / Low / Info |
+| **CWE** | The CWE weakness of the misconfiguration |
+| **CVSS 4.0** | Numeric score from 0.0 to 10.0, and its vector |
+| **OWASP** | The OWASP API Security Top 10 category |
+| **Evidence** | What BaaSGuard sent and what the backend answered, with secrets and personal data masked |
+| **Description** | A short description of the finding |
+
+<Aside type="tip">
+The summary at the top counts the findings by risk level. Start there to quickly assess whether the project has critical issues.
+</Aside>
+
+## No findings?
+
+A scan with no finding means BaaSGuard found none of the misconfigurations it tests for. This is a good sign, but not a guarantee — BaaSGuard tests for a specific set of [known vulnerabilities](/docs/baasguard/vulnerabilities/), and skips the checks whose backend or identity is missing: pass more of the web config, identities with `--account`, and `--aggressive` to run more of them.
+
+`baasguard scan` exits `1` when a vulnerability reaches `--severity-threshold` (default `1`). See the [CLI reference](/docs/baasguard/reference/cli/scan/#exit-codes).
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/docs/baasguard/github-actions/" description="Automate scans on every pull request." />
+  <LinkCard title="Output Formats" href="/docs/baasguard/reference/output-formats/" description="Export results as JSON, SARIF and more." />
+  <LinkCard title="CLI Reference" href="/docs/baasguard/reference/cli/" description="All scan flags and their defaults." />
+  <LinkCard title="Vulnerabilities" href="/docs/baasguard/vulnerabilities/" description="Every vulnerability BaaSGuard checks for." />
+</CardGrid>

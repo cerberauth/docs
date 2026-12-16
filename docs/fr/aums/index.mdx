@@ -1,0 +1,81 @@
+---
+title: Bien démarrer
+description: Système de gestion des utilisateurs administrateurs. Un tableau de bord moderne pour gérer les utilisateurs et les organisations sur Auth0, Firebase, AWS Cognito, Keycloak, Azure Entra ID, SuperTokens, Ory, Better Auth et SCIM. Déployez en quelques minutes, gérez à grande échelle.
+hero:
+  tagline: Gestion des utilisateurs admin pour Auth0, Firebase, Cognito, Keycloak, Entra ID, SuperTokens, Ory, Better Auth et SCIM. Déployez en quelques minutes, gérez à grande échelle.
+  actions:
+    - text: Démarrage rapide
+      link: ./installation/
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid } from '@/components/docs'
+
+AUMS est un tableau de bord d'administration open source qui se connecte à votre fournisseur CIAM existant. Il vous offre une interface unifiée pour gérer les utilisateurs, les organisations, les rôles et les journaux d'audit — sans avoir à en construire un vous-même.
+
+<CardGrid>
+  <Card title="Gestion des utilisateurs">
+    Listez, créez, modifiez et supprimez des utilisateurs. Consultez les
+    sessions, les identités liées et les métadonnées. Réinitialisez les mots de
+    passe et vérifiez les e-mails en un clic.
+  </Card>
+  <Card title="Gestion des organisations">
+    Créez des organisations, invitez des membres, assignez des rôles (membre /
+    admin / propriétaire) et gérez les paramètres au niveau de l'organisation.
+    Disponible sur les plans Team et Business.
+  </Card>
+  <Card title="Multi-fournisseur">
+    Se connecte à Auth0, Firebase, AWS Cognito, Keycloak, Azure Entra ID,
+    SuperTokens, Ory, Better Auth ou tout service SCIM 2.0. Pointez AUMS sur
+    votre fournisseur existant — aucune migration nécessaire.
+  </Card>
+  <Card title="Journaux d'audit">
+    Consultez un journal d'activité complet avec filtrage par utilisateur, type
+    d'événement et plage de dates. La disponibilité dépend du fournisseur.
+  </Card>
+  <Card title="Marque blanche">
+    Personnalisez le logo, les couleurs et le domaine. Remplacez l'identité
+    visuelle par organisation. Disponible sur le plan Business.
+  </Card>
+  <Card title="Connexion SSO / OIDC">
+    Protégez le tableau de bord derrière votre propre fournisseur OIDC.
+    Compatible avec tout fournisseur d'identité conforme.
+  </Card>
+</CardGrid>
+
+## Niveaux de plan
+
+| Fonctionnalité       | Lite              | Team              | Business          |
+| -------------------- | ----------------- | ----------------- | ----------------- |
+| Gestion utilisateurs | ✅                | ✅                | ✅                |
+| Max utilisateurs (1) | —                 | 20                | 50                |
+| Organisations        | ❌                | ✅ (1)            | ✅ (illimité)     |
+| Assistant d'accueil  | ❌                | ✅                | ✅                |
+| Équipes              | ❌                | ❌                | ✅                |
+| Marque blanche       | ❌                | ❌                | ✅                |
+| Journaux d'audit     | selon fournisseur | selon fournisseur | selon fournisseur |
+
+(1) Les utilisateurs et les organisations sont limités par instance AUMS : les comptes qui se connectent à AUMS et les organisations auxquelles ils appartiennent. Les utilisateurs et organisations que AUMS gère dans votre fournisseur d'identité ne sont pas comptés.
+
+## Matrice de fonctionnalités par fournisseur
+
+| Fonctionnalité       | Auth0    | Firebase     | Cognito | Keycloak | Entra ID           | SuperTokens       | Ory             | SCIM       | Better Auth            |
+| -------------------- | -------- | ------------ | ------- | -------- | ------------------ | ----------------- | --------------- | ---------- | ---------------------- |
+| Gestion utilisateurs | ✅       | ✅           | ✅      | ✅       | ✅                 | ✅                | ✅              | ✅         | ✅                     |
+| Organisations        | ✅ Natif | ⚠️ Firestore | ❌      | ✅ Natif | ⚠️ Groupes ou Attr | ✅ Multi-location | ⚠️ Network seul | ⚠️ Groupes | ⚠️ Plugin, les siennes |
+| Journaux d'audit     | ✅       | ❌           | ❌      | ✅       | ⚠️ Connexions seul | ❌                | ❌              | ❌         | ❌                     |
+
+Chaque page de fonctionnalité a une section **support par fournisseur** qui détaille tout cela : [utilisateurs](/fr/docs/aums/features/users/) (recherche, tri, filtres, actions, rôles, métadonnées), [organisations](/fr/docs/iam-administration/platform/organizations/), [journaux d'audit](/fr/docs/aums/features/audit-logs/) et [administration déléguée](/fr/docs/aums/features/delegated-administration/).
+
+## Prochaines étapes
+
+- [Configuration](/fr/docs/iam-administration/reference/configuration/) — référence complète des variables d'environnement
+- [Configuration du fournisseur Auth0](/fr/docs/iam-administration/providers/auth0/)
+- [Configuration du fournisseur Firebase](/fr/docs/iam-administration/providers/firebase/)
+- [Configuration du fournisseur Cognito](/fr/docs/iam-administration/providers/cognito/)
+- [Configuration du fournisseur Keycloak](/fr/docs/iam-administration/providers/keycloak/)
+- [Configuration du fournisseur Azure Entra ID](/fr/docs/iam-administration/providers/entra/)
+- [Configuration du fournisseur Ory](/fr/docs/iam-administration/providers/ory/)
+- [Configuration du fournisseur Better Auth](/fr/docs/iam-administration/providers/betterauth/)
+- [Configuration du fournisseur SCIM](/fr/docs/iam-administration/providers/scim/)

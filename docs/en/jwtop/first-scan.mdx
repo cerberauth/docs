@@ -1,0 +1,111 @@
+---
+title: Your First Scan
+description: Test a JSON Web Token for vulnerabilities in under a minute using jwtop crack.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+The fastest way to try JWTop is with `jwtop crack`. Give it a token and it runs every JWT check against it, offline or against the endpoint that accepts it.
+
+## Basic scan
+
+```bash
+jwtop crack eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+That's it. Without a target, JWTop only runs the checks that need the token alone, such as a weak or blank HMAC secret, and sends no request.
+
+## Scanning a live endpoint
+
+Most JWT vulnerabilities are in how the server validates the token. Pass an endpoint that requires it with `--url`:
+
+```bash
+jwtop crack eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9... \
+  --url https://api.example.com/protected
+```
+
+JWTop learns how the server answers an invalid token, then sends forged tokens (`alg=none`, stripped signature, key confusion, header injection, ...) and reports each one the server accepts.
+
+<Aside type="caution">
+  Only run `crack --url` against systems you own or have explicit written permission to test.
+</Aside>
+
+## Sending the token elsewhere
+
+The token goes in an `Authorization: Bearer` header by default. Use `--token-in`, `--token-name` and `--token-prefix` when the server reads it from a cookie, a query parameter or a form body:
+
+```bash
+jwtop crack eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9... \
+  --url https://api.example.com/protected \
+  --token-in cookie --token-name session
+```
+
+## Reading the report
+
+After the scan completes, JWTop prints a report like this:
+
+```
+JWT Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     (offline)
+  Tool:       jwtop 0.10.1
+  Scan date:  2026-12-15T07:59:04Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     1
+  HIGH         0
+  MEDIUM       0
+  LOW          0
+  INFO         0
+──────────────────────────────
+  Total        1
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  6 run, 17 skipped, 0 errored
+
+CRITICAL FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Weak Secret
+    CWE:        CWE-345 – Insufficient Data Authenticity
+    CVSS 4.0:   9.3  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API2:2023
+    Status:     active
+    Tags:       hmac, brute-force
+
+    Description
+      Tests if the server accepts tokens signed with a commonly used weak
+      secret.
+```
+
+| Field | What it means |
+|--------|---------------|
+| **Title** | The vulnerability found, grouped by risk level: Critical / High / Medium / Low / Info |
+| **CWE** | The CWE weakness of the vulnerability |
+| **CVSS 4.0** | Numeric score from 0.0 to 10.0, and its vector |
+| **OWASP** | The OWASP API Security Top 10 category |
+| **Evidence** | What JWTop sent and what the server answered, when there is one |
+| **Description** | A short description of the finding |
+
+<Aside type="tip">
+The summary at the top counts the findings by risk level. Start there to quickly assess whether the token or the server has critical issues.
+</Aside>
+
+## No findings?
+
+A scan with no finding means JWTop found none of the vulnerabilities it tests for. This is a good sign, but not a guarantee — JWTop tests for a specific set of [known vulnerabilities](/docs/jwtop/vulnerabilities/), and the coverage line shows how many checks were skipped: run with `--url`, `--key` (for key confusion) or `--wordlist` (for the secret brute-force) to run more of them.
+
+`crack` exits `0` when it finds a vulnerability and `1` when it finds none. See the [CLI reference](/docs/jwtop/reference/cli/crack/#exit-codes).
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/docs/jwtop/github-actions/" description="Automate scans on every pull request." />
+  <LinkCard title="Output Formats" href="/docs/jwtop/reference/output-formats/" description="Export results as JSON, SARIF and more." />
+  <LinkCard title="CLI Reference" href="/docs/jwtop/reference/cli/" description="All crack flags and their defaults." />
+  <LinkCard title="Vulnerabilities" href="/docs/jwtop/vulnerabilities/" description="Every vulnerability JWTop checks for." />
+</CardGrid>

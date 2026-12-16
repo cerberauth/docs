@@ -1,0 +1,92 @@
+---
+title: RFC 7592
+description: Configurez Taco pour gérer des clients OAuth2/OIDC sur tout serveur d'autorisation implémentant la RFC 7592 (OAuth 2.0 Dynamic Client Registration Management Protocol).
+sidebar:
+  order: 12
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+:::note
+Ce fournisseur est disponible dans Taco uniquement.
+:::
+
+## Disponibilité des fonctionnalités
+
+| Fonctionnalité      | Support                                                        |
+| ------------------- | -------------------------------------------------------------- |
+| Clients OAuth2/OIDC | ✅ Complet, via les endpoints d'enregistrement RFC 7591/7592   |
+| Clients SAML        | ❌ Non pris en charge                                          |
+| Resource servers    | ⚠️ Dérivés des audiences des clients existants (lecture seule) |
+| Clonage de client   | ⚠️ Selon le fournisseur (nécessite un ré-enregistrement)       |
+
+Utilisez ce fournisseur pour tout serveur implémentant le standard — Keycloak, Spring Authorization Server, ou une implémentation maison.
+
+## Configuration
+
+<Steps>
+
+1. **Vérifiez que votre serveur expose un endpoint d'enregistrement**
+
+   La RFC 7592 s'appuie sur la RFC 7591 (Dynamic Client Registration). Votre serveur doit exposer `POST {RFC7592_BASE_URL}{RFC7592_REGISTRATION_PATH}` pour la création, et prendre en charge les opérations `GET`/`PUT`/`DELETE` sur le `registration_client_uri` retourné pour les mises à jour et suppressions. `RFC7592_REGISTRATION_PATH` vaut `/register` par défaut ; à surcharger si votre serveur utilise une autre convention (les serveurs basés sur oidc-provider l'exposent par exemple sous `/reg`).
+
+2. **Choisissez un mode d'authentification pour l'API de gestion**
+   - `none` — l'endpoint d'enregistrement est ouvert (aucun identifiant admin nécessaire)
+   - `client_credentials` — Taco récupère un jeton d'accès admin via le grant OAuth2 client credentials avant d'appeler l'endpoint d'enregistrement
+
+3. **Définissez les variables d'environnement**
+
+   ```bash
+   PROVIDER=rfc7592
+   RFC7592_BASE_URL=https://oauth.example.com
+
+   OPENID_PROVIDER_AUTH_TYPE=client_credentials
+   OPENID_PROVIDER_AUTH_ISSUER=https://oauth.example.com
+   OPENID_PROVIDER_AUTH_CLIENT_ID=taco_admin_client
+   OPENID_PROVIDER_AUTH_CLIENT_SECRET=your_admin_client_secret
+   OPENID_PROVIDER_AUTH_TOKEN_METHOD=client_secret_post
+   OPENID_PROVIDER_AUTH_SCOPE=admin:clients
+   OPENID_PROVIDER_AUTH_AUDIENCE=https://api.example.com
+   ```
+
+</Steps>
+
+### Exemple : Keycloak
+
+```bash
+RFC7592_BASE_URL=https://keycloak.example.com/realms/master
+OPENID_PROVIDER_AUTH_ISSUER=https://keycloak.example.com/realms/master
+OPENID_PROVIDER_AUTH_CLIENT_ID=admin-cli
+OPENID_PROVIDER_AUTH_CLIENT_SECRET=your_admin_secret
+```
+
+### Exemple : enregistrement ouvert (sans authentification)
+
+```bash
+RFC7592_BASE_URL=https://open-oauth.example.com
+OPENID_PROVIDER_AUTH_TYPE=none
+```
+
+<Aside type="tip">
+  Testez en local avec le serveur d'exemple fourni : `docker compose -f
+  docker-compose.dev.yml -f docker-compose.rfc7592.yml up`, puis copiez
+  `.env.rfc7592.example` vers `.env` et ajustez les identifiants.
+</Aside>
+
+## Notes sur la gestion des clients
+
+- Les resource servers sont dérivés des audiences des clients existants, comme pour le fournisseur Ory Hydra — la spécification ne définit pas de notion native de resource server.
+- Le `registration_access_token` retourné à la création du client est stocké afin que Taco puisse effectuer les mises à jour/suppressions ultérieures sans se ré-authentifier en tant que client lui-même. Il est conservé en base de données, chiffré avec une clé dérivée de `PROVIDER_CONFIG_ENCRYPTION_KEY` (ou de `AUTH_SECRET` si elle n'est pas définie) : il survit aux redémarrages et est partagé entre les réplicas. Changer cette clé rend les jetons stockés illisibles : les clients enregistrés avant le changement ne peuvent alors plus être modifiés ni supprimés depuis Taco. Sans base de données (Lite), les jetons restent en mémoire et sont perdus au redémarrage.
+
+## Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord Taco avec le SSO de votre propre serveur :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://oauth.example.com/.well-known/openid-configuration
+AUTH_CLIENT_ID=taco_application
+AUTH_CLIENT_SECRET=taco_application_secret
+AUTH_CLIENT_SCOPE="openid profile email"
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux redirect URIs autorisées de ce client.

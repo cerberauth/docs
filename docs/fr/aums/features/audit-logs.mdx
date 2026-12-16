@@ -1,0 +1,75 @@
+---
+title: Journaux d'audit
+description: Consultez l'activité des utilisateurs et les événements d'authentification. La disponibilité et la profondeur dépendent de votre fournisseur CIAM.
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@/components/docs'
+
+La page Journaux d'audit comporte deux onglets :
+
+- **Événements du fournisseur** : événements d'authentification et de compte issus de l'API de journaux du fournisseur CIAM. Leur disponibilité dépend du fournisseur (voir ci-dessous) ; AUMS ne les stocke pas.
+- **Actions admin** : chaque modification effectuée via AUMS (création, modification, blocage, suppression d'utilisateur, révocation de sessions, organisations et invitations, paramètres du fournisseur), enregistrée par AUMS dans sa propre base avec l'administrateur, la cible, le résultat, l'IP et l'agent utilisateur. Disponible avec tous les fournisseurs. Les mots de passe et autres secrets ne sont jamais enregistrés, ni les nouveaux noms et emails : une modification enregistre les champs réellement modifiés (ceux que le formulaire envoie inchangés sont écartés) et, pour bloqué et email vérifié, dans quel sens ils ont changé. Bloquer ou débloquer un utilisateur seul est enregistré comme **Utilisateur bloqué** ou **Utilisateur débloqué**.
+
+Les administrateurs de l'instance voient toutes les actions admin ; les membres d'une organisation voient celles effectuées dans leur organisation active.
+
+Les événements du fournisseur excluent ce qu'AUMS provoque lui-même, pour ne montrer que l'activité des utilisateurs gérés : les appels qu'AUMS fait avec le client de gestion du fournisseur, et les connexions des administrateurs AUMS quand AUMS se connecte via le tenant géré (son `AUTH_CLIENT_ID`). Ajoutez d'autres clients à exclure, séparés par des virgules, dans `AUDIT_LOG_EXCLUDED_CLIENT_IDS`. Les modifications faites par les administrateurs via AUMS sont dans **Actions admin**.
+
+Avec Keycloak et Entra ID, dont les API de journaux ne savent pas exclure un client, AUMS écarte ces événements après lecture et lit au plus 5 000 événements pour construire une page.
+
+## Support par fournisseur
+
+| Fournisseur | Événements du fournisseur | Par utilisateur | Par type d'événement | Par plage de dates | Notes                                                       |
+| ----------- | :-----------------------: | :-------------: | :------------------: | :----------------: | ----------------------------------------------------------- |
+| Auth0       |            ✅             |       ✅        |          ✅          |         ✅         | Métadonnées d'événement complètes.                          |
+| Keycloak    |            ✅             |       ✅        |          ✅          |         ✅         | Les événements Keycloak doivent être activés dans le realm. |
+| Entra ID    |  ⚠️ Connexions seulement  |       ✅        |          —           |         ✅         | Événements de connexion (succès ou échec) uniquement.       |
+| Firebase    |             —             |        —        |          —           |         —          | Non disponible : voir plus bas.                             |
+| Cognito     |             —             |        —        |          —           |         —          | Non disponible : utilisez AWS CloudTrail en externe.        |
+| SuperTokens |             —             |        —        |          —           |         —          | Non disponible.                                             |
+| Ory         |             —             |        —        |          —           |         —          | Non disponible.                                             |
+| Better Auth |             —             |        —        |          —           |         —          | Non disponible : il n'enregistre que les sessions.          |
+| SCIM        |             —             |        —        |          —           |         —          | Non disponible : la norme n'a pas de journal d'événements.  |
+
+Quand un fournisseur n'a pas de journal d'événements, l'onglet **Événements du fournisseur** est vide et l'onglet **Historique** de l'utilisateur liste à la place ce qu'AUMS a enregistré pour lui, et le dit. Quand un fournisseur a un journal, l'Historique est ce journal et rien d'autre : la piste d'audit admin d'AUMS indique seulement, pour une modification faite par AUMS, qui l'a faite. Les **Actions admin** sont disponibles avec tous les fournisseurs. Les filtres qu'un fournisseur ne sait pas appliquer ne sont pas affichés.
+
+## Journaux d'audit Auth0
+
+Avec Auth0, les journaux d'audit sont disponibles sur `/users/[userId]` (activité par utilisateur) et au niveau de l'organisation.
+
+Filtres disponibles :
+
+- **Type d'événement** — connexion, déconnexion, réinitialisation de mot de passe, MFA, limite de débit, etc.
+- **Utilisateur** — filtrer par utilisateur spécifique
+- **Plage de dates** — filtrer par date de début et de fin
+
+Chaque événement affiche :
+
+| Champ        | Description                                                             |
+| ------------ | ----------------------------------------------------------------------- |
+| Type         | Code d'événement (ex. `s` = connexion réussie, `f` = connexion échouée) |
+| Date / heure | Horodatage UTC                                                          |
+| Adresse IP   | IP du client                                                            |
+| Agent        | Navigateur ou application                                               |
+| Client       | Application Auth0 qui a déclenché l'événement                           |
+
+## Firebase
+
+<Aside type="note">
+  Firebase Authentication n'expose pas d'API de journal d'audit, et AUMS ne lit
+  pas encore les Google Cloud Audit Logs : les événements du fournisseur sont
+  toujours vides. Activez les [Google Cloud Audit
+  Logs](https://cloud.google.com/logging/docs/audit) pour votre projet Firebase
+  et consultez-les dans Google Cloud.
+</Aside>
+
+## Cognito
+
+AWS Cognito n'expose pas d'événements d'audit au niveau utilisateur via l'API de gestion. Pour surveiller l'activité :
+
+1. Activez [AWS CloudTrail](https://aws.amazon.com/cloudtrail/) dans votre compte.
+2. Filtrez pour `cognito-idp.amazonaws.com` comme source d'événement.
+3. Utilisez CloudWatch Logs Insights ou un outil SIEM pour interroger les événements.
+
+AUMS n'affiche pas les événements Cognito dans le tableau de bord.

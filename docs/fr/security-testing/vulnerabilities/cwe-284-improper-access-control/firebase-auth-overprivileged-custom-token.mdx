@@ -1,0 +1,50 @@
+---
+title: "Firebase Authentication : signInWithCustomToken trop privilégié"
+description: "L'échange d'un jeton personnalisé fourni par l'opérateur produit un jeton d'identité portant des claims larges (admin:true, portées génériques) : le flux de création de jetons personnalisés confie des privilèges élevés à un appelant peu fiable."
+vulnerability:
+  finding: "auth-overprivileged-custom-token"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-269: Improper Privilege Management","href":"https://cwe.mitre.org/data/definitions/269.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.auth.overprivileged_custom_token"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","access-control","privilege-escalation"]
+---
+L'échange d'un jeton personnalisé fourni par l'opérateur produit un jeton d'identité portant des claims larges (admin:true, portées génériques) : le flux de création de jetons personnalisés confie des privilèges élevés à un appelant peu fiable.
+
+## Exemple
+
+Un jeton personnalisé émis pour un appelant peu fiable contient des claims larges, qui se retrouvent dans le jeton d’identité :
+
+```js
+// vulnerable: claims taken from the request body
+const token = await getAuth().createCustomToken(uid, req.body.claims)
+// attacker sends { "claims": { "admin": true } }
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --custom-token <token>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+L’appelant devient administrateur, ou obtient tout scope que les règles et fonctions lisent dans les claims, et prend la main sur les données et opérations des autres utilisateurs.
+
+## Comment corriger ?
+
+Définissez les claims côté serveur à partir de données de confiance uniquement, gardez-les minimaux et ne copiez jamais de valeurs fournies par le client dans les claims personnalisés.
+
+```js
+const role = await lookupRoleFor(uid)             // from your database
+const token = await getAuth().createCustomToken(uid, { role })
+```

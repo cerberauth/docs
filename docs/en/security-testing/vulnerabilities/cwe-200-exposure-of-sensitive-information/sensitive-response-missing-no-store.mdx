@@ -1,0 +1,43 @@
+---
+title: "Sensitive Response Missing no-store / no-cache"
+description: "A JSON response that carries personal data or tokens lacks Cache-Control no-store and no-cache, so browsers and shared caches may keep it."
+vulnerability:
+  finding: "sensitive-response-missing-no-store"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.info_disclosure"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching","information-disclosure"]
+---
+A JSON-looking response carrying PII or token material (an email address, a JWT, an `api_key`, `password` or `csrf_token` field, a credit-card-shaped number, an SSN) without both `Cache-Control: no-store` and `no-cache`. [OWASP WSTG-ATHN-06](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/06-Testing_for_Browser_Cache_Weaknesses) calls for both directives, reinforced with `must-revalidate`, `max-age=0` and `s-maxage=0` as defense in depth on sensitive pages.
+
+## Example
+
+A JSON response with personal data carries no directive to keep it out of caches:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+{"email":"alice@example.com","iban":"FR76..."}
+# missing: Cache-Control: no-store
+```
+
+## What is the impact?
+
+Sensitive data can be stored in browser history and in intermediary caches, and read later by someone else.
+
+## How to detect it?
+
+### With Cache Detective
+
+Checked on every crawled resource, whether or not the request was authenticated.
+
+```bash
+cache-detective scan --url https://example.com/ --crawl
+```
+
+## How to remediate?
+
+Send `Cache-Control: no-store, no-cache` on every response that carries sensitive data, and add `must-revalidate`, `max-age=0` and `s-maxage=0` on the most sensitive pages.

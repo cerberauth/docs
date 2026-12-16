@@ -1,0 +1,47 @@
+---
+title: White-label branding
+description: Customize the AUMS dashboard with your own logo, colors, and domain. Business plan only.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="caution">
+  White-label branding is a **Business plan** feature. It is not available on
+  Lite or Team plans.
+</Aside>
+
+Branding lets you replace the default AUMS look with your own visual identity. You can customize branding at the instance level and override it per organization.
+
+## Instance-level branding
+
+Configure global branding under **Settings → Branding**:
+
+| Setting       | Description                                                  |
+| ------------- | ------------------------------------------------------------ |
+| Logo          | Upload a logo image. Displayed in the header and login page. |
+| Primary color | Accent color used for buttons, links, and highlights.        |
+| Custom domain | Serve AUMS from your own domain (e.g. `admin.example.com`).  |
+| Favicon       | Custom browser tab icon.                                     |
+
+## Organization-level branding
+
+On the Business plan, each organization can have its own branding that overrides the instance defaults. Configure under **Organizations → [Org] → Branding**:
+
+| Setting       | Description                        |
+| ------------- | ---------------------------------- |
+| Logo          | Organization-specific logo         |
+| Primary color | Organization-specific accent color |
+
+Organization branding is applied when a user is scoped to that organization's dashboard view.
+
+## Custom domain
+
+To serve AUMS from a custom domain:
+
+1. Set `BASE_URL` to your custom domain (e.g. `https://admin.example.com`).
+2. Point a DNS `CNAME` record at your AUMS deployment's hostname.
+3. Ensure your deployment platform handles TLS termination for the custom domain.
+
+For Vercel, add the domain in the Vercel dashboard. For Cloudflare Workers, add a custom domain route. For cloud deployments (AWS/GCP/Azure), configure the load balancer with your domain's TLS certificate.

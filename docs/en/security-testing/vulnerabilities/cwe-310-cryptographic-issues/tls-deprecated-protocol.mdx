@@ -1,0 +1,50 @@
+---
+title: "Deprecated TLS Protocol Version Accepted"
+description: "The server still accepts SSL 3.0, TLS 1.0 or TLS 1.1, whose known weaknesses let an attacker downgrade or decrypt sessions."
+vulnerability:
+  finding: "tls-deprecated-protocol"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-326: Inadequate Encryption Strength","href":"https://cwe.mitre.org/data/definitions/326.html"}]
+  checks: {"vulnapi":["tls.protocol_deprecated"],"proxyaudit":["proxy.tls.protocol_version"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+The server still accepts SSL 3.0, TLS 1.0 or TLS 1.1, whose known weaknesses let an attacker downgrade or decrypt sessions.
+
+## Example
+
+The server completes a handshake with a protocol version that has been deprecated:
+
+```bash
+$ openssl s_client -connect api.example.com:443 -tls1 </dev/null 2>&1 | grep -E "Protocol|Cipher"
+Protocol  : TLSv1
+$ nmap --script ssl-enum-ciphers -p 443 api.example.com
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.protocol_deprecated
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+Old protocol versions are exposed to attacks such as POODLE and BEAST, and let an attacker force a downgrade to weaker cryptography.
+
+## How to remediate?
+
+Disable SSL 3.0, TLS 1.0 and TLS 1.1, and require TLS 1.2 or later.

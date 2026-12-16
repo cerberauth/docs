@@ -1,0 +1,68 @@
+---
+title: IAM Administration
+description: AUMS and Taco are open-source admin consoles that sit on top of your existing identity provider, to manage users, organizations and OAuth clients without building your own back office.
+sidebar:
+  order: 0
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+AUMS and Taco are two open-source admin products built on the same platform. They sit on top of the identity provider you already run and keep an audit trail of every admin action. They differ in what they manage.
+
+<CardGrid>
+  <LinkCard
+    title="AUMS"
+    description="Manage the users and organizations of your CIAM provider: search, roles, sessions, approvals and audit logs."
+    href="/docs/aums/"
+  />
+  <LinkCard
+    title="Taco"
+    description="Manage the OAuth2, OIDC and SAML clients and APIs of your authorization server, with a policy-gated registration workflow."
+    href="/docs/taco/"
+  />
+</CardGrid>
+
+## Which product do I need?
+
+|                    | AUMS                                                          | Taco                                                              |
+| ------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Manages            | Users and provider organizations                              | OAuth2 / OIDC / SAML clients and resource servers (APIs)          |
+| Highlights         | Delegated administration, deletion approvals, identity index  | Client registration workflow, security posture scan, analytics    |
+| Providers          | Auth0, Cognito, Entra ID, Keycloak, Firebase, SuperTokens, Ory, Better Auth, SCIM | Auth0, Cognito, Entra ID, Keycloak, Okta, Ory Hydra, RFC 7592 |
+
+## What they share
+
+Everything around a resource is the same in both products, so it is documented once.
+
+<CardGrid>
+  <LinkCard
+    title="Installation"
+    description="Pick a provider and plan, set the environment and run the container."
+    href="/docs/iam-administration/getting-started/installation/"
+  />
+  <LinkCard
+    title="Configuration"
+    description="Environment variables for the core, database, email, SSO and public API."
+    href="/docs/iam-administration/reference/configuration/"
+  />
+  <LinkCard
+    title="Providers"
+    description="Connect to Auth0, Cognito, Entra ID, Keycloak and more."
+    href="/docs/iam-administration/providers/"
+  />
+  <LinkCard
+    title="Organizations"
+    description="Tenancy, members and roles."
+    href="/docs/iam-administration/platform/organizations/"
+  />
+  <LinkCard
+    title="Webhooks"
+    description="Signed events for every admin action."
+    href="/docs/iam-administration/platform/webhooks/"
+  />
+  <LinkCard
+    title="Public API"
+    description="Bearer-token authentication for the AUMS and Taco REST APIs."
+    href="/docs/iam-administration/reference/configuration/#public-api-authentication"
+  />
+</CardGrid>

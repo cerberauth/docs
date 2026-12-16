@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication: Refresh Token Not Revoked on Credential Change"
+description: "The refresh-token facet of the session-lifecycle test: if a pre-change refresh token still works at the Secure Token service, refresh tokens are not revoked on credential change/logout."
+vulnerability:
+  finding: "auth-refresh-not-revoked"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"baasguard":["firebase.auth.refresh_not_revoked"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","session-management"]
+---
+The refresh-token facet of the session-lifecycle test: if a pre-change refresh token still works at the Secure Token service, refresh tokens are not revoked on credential change/logout.
+
+## Example
+
+After sign-out or a credential change, the refresh token is still accepted by the Secure Token service:
+
+```bash
+curl -X POST "https://securetoken.googleapis.com/v1/token?key=<api-key>" \
+  -d "grant_type=refresh_token&refresh_token=<token-from-before>"
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Refresh tokens do not expire on their own, so a leaked token gives long-lived access that survives the actions meant to cut it off.
+
+## How to remediate?
+
+Call `revokeRefreshTokens` when credentials change, on sign-out of all devices and when an account is disabled. Verify with `checkRevoked` on sensitive endpoints and keep ID token lifetimes short.
+
+```js
+await getAuth().revokeRefreshTokens(uid)
+```

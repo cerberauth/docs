@@ -1,0 +1,62 @@
+---
+title: "Firebase Hosting: firebase.json Rewrite Bypassing Auth"
+description: "A route that should be auth-gated is served (200) unauthenticated, which a catch-all/SPA rewrite in firebase.json can cause. Config is not directly readable, so this is tentative."
+vulnerability:
+  finding: "hosting-rewrite-auth-bypass"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.hosting.rewrite_auth_bypass"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","hosting","access-control"]
+---
+A route that should be auth-gated is served (200) unauthenticated, which a catch-all/SPA rewrite in firebase.json can cause. Config is not directly readable, so this is tentative.
+
+## Example
+
+A catch-all rewrite sends every path to the app or a function that serves content without checking the caller:
+
+```json
+{
+  "hosting": {
+    "rewrites": [
+      { "source": "/admin/**", "function": "adminPanel" },   // function does not check the session
+      { "source": "**", "destination": "/index.html" }
+    ]
+  }
+}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Hosting backend:
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+`firebase.json` is not readable from outside, so this check is tentative. Compare each rewrite of your config with the authentication that the destination enforces.
+
+## What is the impact?
+
+Pages or APIs meant for signed-in users are served to anyone who requests the path, as Hosting itself has no authentication.
+
+## How to remediate?
+
+Enforce authentication in the destination function or the API, not in the front end. Hosting only rewrites; it never authenticates.
+
+```js
+exports.adminPanel = onRequest(async (req, res) => {
+  const user = await verifySessionCookie(req)
+  if (!user?.admin) return res.status(403).send('Forbidden')
+  res.send(renderAdmin())
+})
+```

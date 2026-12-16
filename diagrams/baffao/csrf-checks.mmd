@@ -1,0 +1,12 @@
+flowchart LR
+    req(["Request to the check, logout,<br/>token or proxy endpoint"])
+    checks["<b>All of these must pass</b><br/><br/>Custom header present: X-Baffao-CSRF: 1<br/>CORS: only origins in cors.allowed_origins<br/>Sec-Fetch-Site is not cross-site<br/>Origin is allowed (state-changing requests)<br/>SameSite=Strict cookie and a valid session"]
+    ok(["Handled"])
+    no(["Rejected"])
+    req --> checks
+    checks -- "every check passes" --> ok
+    checks -- "any check fails" --> no
+    classDef good fill:#d3f9d8,stroke:#22c55e,color:#14532d
+    classDef bad fill:#ffc9c9,stroke:#ef4444,color:#7f1d1d
+    class ok good
+    class no bad

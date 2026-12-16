@@ -1,0 +1,117 @@
+---
+title: "TLS Missing or Misconfigured"
+description: "TLS (Transport Layer Security) is a protocol that provides secure communication. Misconfigured or missing TLS for an API can expose sensitive data to attackers."
+---
+## What is TLS?
+
+Transport Layer Security (TLS) is a protocol that provides secure communication over a computer network. It is widely used to secure web traffic, email, and other types of communication. TLS encrypts the data transmitted between two parties, ensuring that it cannot be read or tampered with by attackers. In the context of APIs, TLS is used to secure the communication between clients and servers.
+
+## Example
+
+A client connects to an endpoint that offers no TLS, or an invalid one:
+
+```bash
+$ curl -I http://api.example.com/v1/users            # answers in clear text
+$ curl -I https://api.example.com/v1/users
+curl: (60) SSL certificate problem: certificate has expired
+```
+
+## What is the impact?
+
+If TLS is missing or misconfigured for an API, sensitive data transmitted between clients and servers can be exposed to attackers. This can lead to data breaches, unauthorized access to sensitive information, and other security risks. Attackers can intercept and read the data transmitted over the network, potentially gaining access to sensitive information such as user credentials, personal data, and other confidential information.
+
+## Vulnerabilities
+
+### Missing TLS
+
+This is the easiest misconfiguration to check for. If an API is not using TLS, you can easily tell by looking at the URL. If the URL starts with `http://` instead of `https://`, then the API is not using TLS.
+
+### POODLE (Padding Oracle On Downgraded Legacy Encryption)
+
+POODLE is a vulnerability that affects the SSLv3 protocol. If an API supports SSLv3, it is vulnerable to POODLE attacks.
+
+### CRIME (Compression Ratio Info-leak Made Easy)
+
+CRIME is a vulnerability that affects TLS and SPDY that uses data compression. If an API supports data compression and TLS, it is vulnerable to CRIME attacks that can leak cookies.
+
+### Heartbleed
+
+Heartbleed is a vulnerability in the OpenSSL library that allows attackers to read sensitive data from the server's memory. If an API uses a vulnerable version of OpenSSL, it is susceptible to Heartbleed attacks.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI inspects the transport once per distinct `host:port` of the scanned operations, with the TLS checks of [proxyaudit](https://github.com/cerberauth/proxyaudit), and reports one finding per host:
+
+| Scan ID | Detects |
+|---------|---------|
+| `tls.http_accepted` | Plain HTTP requests are answered instead of redirected to HTTPS |
+| `tls.certificate_untrusted` | Self-signed certificate, or a chain that does not lead to a trusted authority |
+| `tls.certificate_expired` | Expired or not yet valid certificate |
+| `tls.certificate_hostname_mismatch` | Certificate not valid for the API hostname |
+| `tls.protocol_deprecated` | SSL 3.0, TLS 1.0 or TLS 1.1 accepted |
+| `tls.cipher_weak` | RC4, 3DES, NULL or other insecure cipher suites accepted |
+| `tls.forward_secrecy_missing` | Cipher suite without forward secrecy, or Diffie-Hellman group below 2048 bits |
+| `tls.heartbleed` | Heartbeat request with an oversized payload length answered (CVE-2014-0160) |
+| `tls.drown` | SSLv2 ClientHello answered with an SSLv2 ServerHello (CVE-2016-0800) |
+| `tls.robot` | RSA key exchange answering malformed premaster padding differently (Bleichenbacher oracle) |
+
+```bash
+vulnapi scan curl https://api.example.com/users --scans "tls.*"
+```
+
+With `-k` / `--insecure`, the scan continues past an invalid certificate and the certificate problem is reported as a finding. A target served over plain HTTP, or an unreachable port, is skipped with its reason in the report coverage. [SSL Labs](https://www.ssllabs.com/ssltest/) gives a complete review of public endpoints.
+
+### With ProxyAudit
+
+[ProxyAudit](/docs/proxyaudit/) runs these TLS checks against a reverse proxy or API gateway. They share one handshake; a plain-HTTP target, a port that does not speak TLS, or an unreachable port is skipped with its reason.
+
+- **`proxy.tls.protocol_version`**: forces a handshake at each deprecated version, TLS 1.0 and 1.1 and SSL 3.0 (through a raw ClientHello), and reports the accepted versions together.
+- **`proxy.tls.cipher_strength`**: inspects the negotiated cipher suite for missing forward secrecy (non-ECDHE/DHE key exchange on TLS 1.2 and earlier), forces handshakes offering only weak suites (RC4, 3DES, NULL and the suites Go marks insecure), and flags a Diffie-Hellman group below 2048 bits.
+- **`proxy.tls.certificate`**: verifies the chain against the system trust store (and tells a self-signed certificate apart from an untrusted chain), checks the hostname, flags an expired or not yet valid certificate and one expiring within 30 days, and flags a handshake with no stapled OCSP response.
+- **`proxy.tls.heartbleed`**: completes a raw TLS 1.2 handshake advertising the heartbeat extension, then sends one unencrypted heartbeat request declaring a 16-byte payload with none attached. A patched server discards it; a vulnerable one answers 16 bytes of process memory, which the probe discards without reading.
+- **`proxy.tls.drown`**: sends an SSLv2 ClientHello and reports when the server answers with an SSLv2 ServerHello. Any SSLv2 support is reported, since OpenSSL servers negotiated disabled SSLv2 ciphers (CVE-2015-3197).
+- **`proxy.tls.robot`**: runs five RSA key-exchange handshakes in parallel, each with a premaster secret padded differently (correct PKCS#1 v1.5, wrong prefix, misplaced zero separator, missing separator, wrong protocol version), and reports the server when its responses differ between variants in two consecutive rounds. Servers that do not negotiate RSA key exchange are not affected.
+- **`proxy.tls.https_redirect`**: sends a plain-HTTP request and checks whether it is redirected to HTTPS.
+
+The `Strict-Transport-Security` header (`proxy.tls.hsts`) has its [own page](/docs/security-testing/vulnerabilities/cwe-16-configuration/missing-hsts/).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+First of all, if you don't add TLS yet, you should add it to your API. You can use [Let's Encrypt](https://letsencrypt.org/) to get a free TLS certificate for your API or use your hosting provider or cloud provider to get a certificate.
+
+Now, if you have TLS enabled and you detected one of the vulnerabilities mentioned above, you should update your TLS configuration to mitigate the vulnerability. For example, if your API supports SSLv3, you should disable it and only support TLS 1.2 or higher.
+
+More precisely:
+
+- Disable TLS 1.0, TLS 1.1 and SSLv3, and require TLS 1.2 or later. Disable SSLv2 on every server that shares the certificate's RSA key, including mail and other non-HTTP services.
+- Restrict the cipher suite list to modern AEAD suites with ECDHE key exchange, or rely on TLS 1.3, which is always forward-secret. Disable RSA key-exchange suites (ROBOT) or upgrade the TLS library to a version with a constant-time RSA decryption path.
+- Use a certificate from a trusted CA that matches the hostname, automate renewal well before expiry, and enable OCSP stapling.
+- Upgrade OpenSSL to 1.0.1g or later (Heartbleed), then revoke and reissue the certificate and rotate session secrets.
+- Redirect all plain-HTTP traffic to HTTPS (301 or 308).
+
+## References
+
+- [Let's Encrypt](https://letsencrypt.org/)
+- [SSL Labs](https://www.ssllabs.com/ssltest/)
+- [Breach Attack](https://www.breachattack.com/)
+
+## Vulnerabilities
+
+Each weakness has its own page, with its severity and the checks that detect it:
+
+- [Cleartext HTTP Accepted](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-cleartext-http/)
+- [TLS Certificate Not Trusted](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-certificate-untrusted/)
+- [TLS Certificate Expired](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-certificate-expired/)
+- [TLS Certificate Hostname Mismatch](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-certificate-hostname-mismatch/)
+- [Deprecated TLS Protocol Version Accepted](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-deprecated-protocol/)
+- [Weak TLS Cipher Suite Accepted](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-weak-cipher/)
+- [TLS Forward Secrecy Missing](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-forward-secrecy-missing/)
+- [Heartbleed (CVE-2014-0160)](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-heartbleed/)
+- [SSLv2 Enabled (DROWN, CVE-2016-0800)](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-drown/)
+- [RSA Padding Oracle (ROBOT)](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls-robot/)

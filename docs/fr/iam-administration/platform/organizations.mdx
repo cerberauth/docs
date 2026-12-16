@@ -1,0 +1,157 @@
+---
+title: "Organisations"
+description: "Comment AUMS et Taco modélisent les organisations, les membres et les rôles."
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+AUMS et Taco partagent le même modèle d'organisations. Ce que les membres peuvent faire dans une organisation dépend des ressources gérées par le produit : utilisateurs et organisations du fournisseur dans AUMS, clients OAuth et API dans Taco.
+
+## AUMS
+
+<Aside type="caution">
+  Les organisations nécessitent le **plan Team ou Business**. Cette
+  fonctionnalité n'est pas disponible sur le plan Lite.
+</Aside>
+
+<Aside type="caution">
+  La gestion des organisations dépend du fournisseur : voir la [matrice des
+  fonctionnalités](../../#matrice-de-fonctionnalités-par-fournisseur). AWS
+  Cognito ne prend pas en charge les organisations dans AUMS.
+</Aside>
+
+### Liste des organisations
+
+La page des organisations (`/organizations`) affiche toutes les organisations de votre tenant. Depuis cette page, vous pouvez créer de nouvelles organisations ou ouvrir une organisation existante.
+
+### Détail d'une organisation
+
+La page de détail d'une organisation (`/organizations/[orgId]`) affiche :
+
+- Nom et métadonnées de l'organisation
+- Liste des membres avec leurs rôles
+- Invitations en attente
+- Paramètres spécifiques au fournisseur
+
+Les invitations qui portent un rôle (rôles Auth0, rôles member, admin et owner de Firebase) ne proposent que les rôles du fournisseur, restreints par les mêmes listes que les rôles d'un utilisateur (`ASSIGNABLE_ROLES` et les rôles assignables de l'organisation). Un rôle hors de ces listes est refusé par le serveur, quelle que soit la requête, et l'entrée d'audit enregistre le nom du rôle. Les fournisseurs dont les invitations ne portent pas de rôle n'affichent pas de champ rôle.
+
+### Créer une organisation
+
+Depuis la liste des organisations, cliquez sur **Créer une organisation**. Fournissez un nom et des métadonnées optionnelles. Sur le **plan Team**, une seule organisation est autorisée — le bouton de création est désactivé une fois la limite atteinte.
+
+### Support par fournisseur
+
+Ce à quoi correspond une organisation AUMS, et ce que vous pouvez en faire, dépend du fournisseur :
+
+| Fournisseur | Les organisations sont                                                                                                               | Créer, renommer, supprimer |      Membres      | Invitations | Rôles d'invitation   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ | :------------------------: | :---------------: | :---------: | -------------------- |
+| Auth0       | Organisations Auth0 natives                                                                                                          |             ✅             |        ✅         |     ✅      | Les rôles du tenant  |
+| Keycloak    | Organisations natives (Keycloak 26+)                                                                                                 |             ✅             |        ✅         |     ✅      | Aucun                |
+| Firebase    | Documents Firestore (pas une fonction de Firebase)                                                                                   |             ✅             |        ✅         |     ✅      | member, admin, owner |
+| SuperTokens | Tenants (multi-tenancy)                                                                                                              |             ✅             |        ✅         |      —      | —                    |
+| Entra ID    | Groupes (par défaut), ou un attribut utilisateur personnalisé (`ENTRA_ORGANIZATION_STRATEGY`)                                        |     groupes seulement      |        ✅         |      —      | —                    |
+| SCIM        | Groupes, sauf si `SCIM_GROUPS_ENABLED=false`                                                                                         |             ✅             |        ✅         |      —      | —                    |
+| Ory         | Organisations Ory Network : exige `ORY_API_KEY`, indisponible sur Kratos auto-hébergé                                                |             ✅             |         —         |      —      | —                    |
+| Better Auth | Organisations du plugin organization : exige `BETTERAUTH_ORGANIZATIONS=true` ; seulement celles dont le compte de service est membre |             ✅             | lister et retirer |     ✅      | member, admin, owner |
+| Cognito     | Non pris en charge                                                                                                                   |             —              |         —         |      —      | —                    |
+
+- Les **invitations** ne sont pas proposées quand le fournisseur n'a pas cette notion (SuperTokens, Entra ID, SCIM, Ory) : la carte Invitations est masquée et l'API répond que l'opération n'est pas prise en charge.
+- **Better Auth** n'a pas de vue administrateur de toutes les organisations : son API agit comme l'utilisateur connecté, AUMS liste donc les organisations dont son compte de service est membre (celles créées depuis AUMS, dont il devient propriétaire, et celles qui l'ont ajouté). Les membres sont listés et retirés, mais un utilisateur existant ne peut pas être ajouté par HTTP (`addMember` du plugin est un appel côté serveur) : invitez-le, il rejoint l'organisation en acceptant l'invitation. Les invitations sont envoyées par la fonction `sendInvitationEmail` de l'application.
+- Les organisations **Ory** peuvent être créées, renommées et supprimées, mais leurs membres se gèrent dans Ory.
+- **Entra ID** avec la stratégie d'attribut personnalisé peut lister et modifier les membres, mais les organisations elles-mêmes ne sont ni créées, ni renommées, ni supprimées depuis AUMS.
+
+### Rôles et permissions
+
+Les droits sont vérifiés côté serveur pour chaque action, selon votre rôle
+dans l'organisation AUMS active. Les administrateurs de l'instance peuvent
+tout faire.
+
+| Action                                           | Membre | Admin | Propriétaire |
+| ------------------------------------------------ | ------ | ----- | ------------ |
+| Consulter utilisateurs, organisations, journaux  | ✅     | ✅    | ✅           |
+| Créer et modifier des utilisateurs, les bloquer  | ❌     | ✅    | ✅           |
+| Créer et modifier des organisations, invitations | ❌     | ✅    | ✅           |
+| Supprimer des utilisateurs et des organisations  | ❌     | ❌    | ✅           |
+| Modifier les paramètres du fournisseur           | ❌     | ❌    | ✅           |
+
+Le plan Lite n'a pas d'organisations : tout utilisateur connecté a un accès
+complet. Restreignez donc qui peut se connecter via votre fournisseur OIDC ou
+la liste d'e-mails autorisés.
+
+### Isolation des données
+
+Un déploiement AUMS gère un seul tenant de fournisseur d'identité (un tenant
+Auth0, un realm Keycloak, un user pool Cognito, un tenant Entra, etc.). Les
+organisations AUMS sont des équipes d'administrateurs qui partagent ce
+déploiement : elles ne sont **pas** isolées les unes des autres.
+
+- **Utilisateurs** : chaque organisation AUMS voit tout l'annuaire, sauf avec
+  Auth0, où le paramètre **connexion** d'une organisation limite ses
+  administrateurs aux utilisateurs de cette connexion (liste, consultation,
+  modification, suppression et sessions).
+- **Organisations du fournisseur** : non cloisonnées. Les administrateurs
+  ayant les droits sur les organisations peuvent gérer toutes celles du
+  tenant.
+- **Journal des actions admin** : cloisonné. Les membres d'une organisation
+  ne voient que les actions effectuées dans leur organisation active.
+
+**Données non cloisonnées.** Tant que plusieurs organisations AUMS existent,
+seuls les administrateurs de l'instance peuvent voir, créer, modifier, bloquer
+ou supprimer les utilisateurs et les organisations du fournisseur qui ne sont
+pas cloisonnés par organisation : pour les rôles d'organisation, la page
+Utilisateurs est vide (avec un message qui explique pourquoi), un utilisateur
+est introuvable, et l'export CSV, le tableau de bord, les journaux d'audit du
+fournisseur et l'API REST ne voient personne. Pour les utilisateurs, une
+organisation est cloisonnée avec Auth0 et son propre paramètre **connexion**,
+ou avec une [liaison de tenant](/fr/docs/aums/features/delegated-administration/). Avec une seule
+organisation, les rôles s'appliquent comme décrit ci-dessus.
+
+Pour isoler des clients ou des entités les uns des autres, déployez une
+instance AUMS par tenant de fournisseur (ou, avec Auth0, par connexion).
+
+## Taco
+
+<Aside type="caution">
+  Les organisations nécessitent le plan **Team ou Business**. Les équipes
+  nécessitent le plan **Business**. Aucune des deux n'est disponible sur le plan
+  Lite.
+</Aside>
+
+### Organisations
+
+Les organisations sont la frontière de tenant de premier niveau dans Taco. Les membres appartiennent à une organisation avec l'un des rôles suivants :
+
+| Rôle                       | Peut soumettre des enregistrements | Peut réviser | Peut gérer les profils de politique |
+| -------------------------- | ---------------------------------- | ------------ | ----------------------------------- |
+| Membre                     | ✓                                  | —            | —                                   |
+| Réviseur                   | ✓                                  | ✓            | —                                   |
+| Admin / propriétaire d'org | ✓                                  | ✓            | ✓ (au niveau de l'org)              |
+
+Les admins d'instance (`users.role = 'admin'`) peuvent agir sur toutes les organisations, indépendamment de leur appartenance.
+
+### Membres
+
+Gérez les membres depuis **Paramètres → Organisation → Membres** : invitez par e-mail, modifiez le rôle ou retirez un membre.
+
+### Équipes (plan Business)
+
+Les équipes regroupent des membres au sein d'une organisation et constituent l'unité à laquelle sont assignés les [profils de politique](/fr/docs/taco/features/workflow/#niveau-2--profil-de-politique-déquipe-bornes-par-équipe). Gérez les équipes depuis **Paramètres → Organisation → Équipes**.
+
+Une équipe sans profil de politique assigné voit systématiquement ses soumissions de clients acheminées vers une revue humaine — voir [Workflow d'enregistrement des clients](/fr/docs/taco/features/workflow/).
+
+### Image de marque (plan Business)
+
+Personnalisez le logo, les couleurs et le domaine par organisation depuis **Paramètres → Organisation → Image de marque**. Les valeurs par défaut à l'échelle de l'instance se définissent depuis **Paramètres → Instance → Image de marque**.
+
+### APIs
+
+Les APIs (serveurs de ressources) appartiennent à une organisation, comme les clients. Une API appartient à l'organisation de la personne qui la crée, et :
+
+- les membres ne voient que les APIs de leur organisation, et uniquement leurs propres clients dessus ;
+- les propriétaires et administrateurs d'organisation créent des APIs, et modifient ou suppriment celles que leur organisation possède ;
+- une API sans propriétaire (créée avant l'introduction de la propriété, ou par un administrateur d'instance sans organisation active) n'est visible que des administrateurs d'instance, qui peuvent l'attribuer à une organisation depuis la page de l'API ;
+- sur les fournisseurs sans APIs natives, la liste est déduite des audiences des clients de l'organisation (lecture seule).
+
+Les statistiques du tableau de bord couvrent toute l'instance : avec les organisations activées, seuls les administrateurs d'instance les voient.

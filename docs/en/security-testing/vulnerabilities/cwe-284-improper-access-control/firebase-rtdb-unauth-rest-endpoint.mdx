@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database: Unauthenticated REST Endpoint"
+description: "The firebaseio.com/.json REST surface answers without a token, mirroring SDK access. Teams often forget REST mirrors the SDK, so an open .json endpoint is called out distinctly."
+vulnerability:
+  finding: "rtdb-unauth-rest-endpoint"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.unauth_rest_endpoint"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","public-access"]
+---
+The firebaseio.com/.json REST surface answers without a token, mirroring SDK access. Teams often forget REST mirrors the SDK, so an open .json endpoint is called out distinctly.
+
+## Example
+
+Every Realtime Database has a REST endpoint that mirrors the SDK and takes no token when the rules allow it:
+
+```bash
+curl "https://<project-id>-default-rtdb.firebaseio.com/.json?print=pretty"
+curl "https://<project-id>-default-rtdb.firebaseio.com/users/alice.json"
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+A script can read or write the database without the app, so access control that lives in the client does not exist for an attacker. Rate limits and App Check do not apply to rules that are open.
+
+## How to remediate?
+
+Write rules for the REST API as well as the SDK, since they are the same rules. Require `auth != null` at least, then scope to owners.
+
+```json
+{ "rules": { ".read": "auth != null", ".write": "auth != null" } }
+```

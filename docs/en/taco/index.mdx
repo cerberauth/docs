@@ -1,0 +1,77 @@
+---
+title: Get Started
+description: Taco — Simplify Your OAuth & OpenID Connect Clients Management. A management portal for OAuth2/OIDC and SAML client registration across Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito, and RFC 7592 servers.
+hero:
+  tagline: Manage OAuth2, OIDC, and SAML clients across Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito, and any RFC 7592 authorization server — from one dashboard.
+  actions:
+    - text: Quick start
+      link: ./installation/
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid } from '@/components/docs'
+
+Taco is an open-source management portal that sits in front of your OAuth2 authorization server. It gives teams a self-service UI to create and configure OAuth2/OIDC and SAML clients, while giving platform owners a policy-gated approval workflow before anything reaches production.
+
+<CardGrid>
+  <Card title="Client Management">
+    Create, update, clone, and delete OAuth2/OIDC and SAML clients. Manage
+    resource servers (APIs) and their scopes.
+  </Card>
+  <Card title="Multi-Provider">
+    Connects to Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, Amazon
+    Cognito, or any RFC 7592-compliant authorization server. Switchable via
+    `PROVIDER`.
+  </Card>
+  <Card title="Multi-Tenant">
+    Organizations and teams with role-based access: member, reviewer, org
+    admin/owner, and instance admin.
+  </Card>
+  <Card title="Client Registration Workflow">
+    Policy-gated approval with a human review queue, change sets for active
+    clients, and pre-approved templates. Available on the Business plan.
+  </Card>
+  <Card title="Analytics">
+    Aggregated client and user stats: counts by grant type, application type,
+    and classification, plus active-user trends.
+  </Card>
+  <Card title="White-label Branding">
+    Customize logo, colors, and domain. Available on the Business plan.
+  </Card>
+</CardGrid>
+
+## Plan tiers
+
+| Feature                      | Lite | Team | Business |
+| ---------------------------- | ---- | ---- | -------- |
+| Client management            | ✅   | ✅   | ✅       |
+| Organizations                | ❌   | ✅   | ✅       |
+| Onboarding wizard            | ❌   | ✅   | ✅       |
+| Analytics                    | ❌   | ✅   | ✅       |
+| Teams                        | ❌   | ❌   | ✅       |
+| White-label branding         | ❌   | ❌   | ✅       |
+| Client registration workflow | ❌   | ❌   | ✅       |
+
+## Provider feature matrix
+
+| Feature             | Ory Hydra  | Auth0     | Azure Entra ID | Okta | Keycloak | AWS Cognito | RFC 7592              |
+| ------------------- | ---------- | --------- | -------------- | ---- | -------- | -------------- | --------------------- |
+| OAuth2/OIDC clients | ✅         | ✅        | ✅             | ✅   | ✅       | ✅             | ✅                    |
+| SAML clients        | ❌         | ✅        | ✅             | ✅   | ✅       | ❌             | ❌                    |
+| Resource servers    | ⚠️ Derived | ✅ Native | ❌             | ❌   | ❌       | ✅ Native      | ⚠️ Derived            |
+| Client cloning      | ✅         | ✅        | ✅             | ✅   | ✅       | ✅             | ⚠️ Provider-dependent |
+
+## Next steps
+
+- [Configuration](/docs/iam-administration/reference/configuration/) — full environment variable reference
+- [Features overview](/docs/taco/features/) — every feature by plan tier
+- [Client management](/docs/taco/features/client-management/)
+- [Client registration workflow](/docs/taco/features/workflow/) — Business plan
+- [Ory Hydra provider setup](/docs/iam-administration/providers/hydra/)
+- [Auth0 provider setup](/docs/iam-administration/providers/auth0/)
+- [Azure Entra ID provider setup](/docs/iam-administration/providers/entra/)
+- [Okta provider setup](/docs/iam-administration/providers/okta/)
+- [Keycloak provider setup](/docs/iam-administration/providers/keycloak/)
+- [AWS Cognito provider setup](/docs/iam-administration/providers/cognito/)
+- [RFC 7592 provider setup](/docs/iam-administration/providers/rfc7592/)

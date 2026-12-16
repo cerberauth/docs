@@ -1,0 +1,37 @@
+---
+title: "Private IP Disclosure"
+description: "API responses reveal private network addresses of internal systems."
+vulnerability:
+  severity: "Low"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {}
+  tags: ["information-disclosure"]
+---
+Private (RFC 1918) addresses can appear in response headers, error messages and bodies, for example in a `Location` header, a stack trace or a debug field.
+
+## Example
+
+A response or a redirect leaks an address of the internal network:
+
+```http
+HTTP/1.1 302 Found
+Location: http://10.0.4.17:8080/login
+
+{"error":"upstream 192.168.1.20:5432 refused connection"}
+```
+
+## What is the impact?
+
+The addresses reveal the internal network layout and help an attacker target internal services, in particular through SSRF.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI lists Private IP Disclosure in its [API vulnerabilities](/docs/vulnapi/vulnerabilities/) but has no automated scan for it yet. Test for it manually.
+
+## How to remediate?
+
+Return generic error messages, strip internal addressing from headers and bodies at the edge, and disable debug output in production.

@@ -1,0 +1,62 @@
+---
+title: "Firebase Hosting: Missing Security Headers"
+description: "A Hosting response is missing one or more baseline security headers (Content-Security-Policy, X-Frame-Options/frame-ancestors, Strict-Transport-Security, X-Content-Type-Options)."
+vulnerability:
+  finding: "hosting-missing-security-headers"
+  severity: "Low"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.hosting.missing_security_headers"]}
+  cvss: {"score":"2.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","hosting","security-headers"]
+---
+A Hosting response is missing one or more baseline security headers (Content-Security-Policy, X-Frame-Options/frame-ancestors, Strict-Transport-Security, X-Content-Type-Options).
+
+## Example
+
+A response from Hosting without the baseline headers:
+
+```bash
+$ curl -sI https://<project-id>.web.app/
+HTTP/2 200
+content-type: text/html
+# missing: content-security-policy, x-frame-options, x-content-type-options, strict-transport-security
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Hosting backend:
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Without them the pages are open to clickjacking, MIME sniffing and a larger impact of XSS, and browsers can still be downgraded to HTTP on a first visit.
+
+## How to remediate?
+
+Add the headers in `firebase.json`.
+
+```json
+{
+  "hosting": {
+    "headers": [{
+      "source": "**",
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; frame-ancestors 'none'" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    }]
+  }
+}
+```

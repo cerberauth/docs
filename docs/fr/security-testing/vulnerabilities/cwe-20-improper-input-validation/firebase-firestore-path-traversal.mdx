@@ -1,0 +1,54 @@
+---
+title: "Firebase Firestore : Traversée de chemin de document"
+description: "Des lectures avec une traversée encodée (%2e%2e%2f) dans un segment d'identifiant de document atteignent des données d'une collection voisine autrement refusées, signe que la gestion des chemins permet de sortir de la portée d'une règle."
+vulnerability:
+  finding: "firestore-path-traversal"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {"baasguard":["firebase.firestore.path_traversal"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","path-traversal"]
+---
+Des lectures avec une traversée encodée (%2e%2e%2f) dans un segment d'identifiant de document atteignent des données d'une collection voisine autrement refusées, signe que la gestion des chemins permet de sortir de la portée d'une règle.
+
+## Exemple
+
+Une traversée encodée dans l’identifiant de document atteint un chemin que les règles refusent quand il est adressé directement :
+
+```bash
+# denied
+curl ".../documents/private/secret"
+# allowed collection, encoded traversal in the id
+curl ".../documents/public/%2e%2e%2fprivate%2fsecret"
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Firestore :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Si du code personnalisé construit des chemins à partir d’une entrée utilisateur, ou si un proxy les décode différemment du moteur de règles, les données de collections protégées par les règles deviennent lisibles.
+
+## Comment corriger ?
+
+Ne construisez jamais de chemins de documents à partir d’une entrée brute : validez les identifiants avec un motif strict, rejetez `/`, `.` et leurs variantes encodées, et ne décodez pas deux fois le chemin.
+
+```js
+const id = String(req.params.id)
+if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpsError('invalid-argument', 'bad id')
+const snap = await db.collection('public').doc(id).get()
+```

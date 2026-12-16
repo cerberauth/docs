@@ -1,0 +1,49 @@
+---
+title: "Firebase Cloud Functions : Mauvaise configuration CORS des fonctions HTTP"
+description: "La réponse CORS d'une fonction HTTP reflète une origine arbitraire ou combine Access-Control-Allow-Origin: * avec Access-Control-Allow-Credentials: true, ce qui permet à un site malveillant d'effectuer des appels inter-origines avec les identifiants de la victime."
+vulnerability:
+  finding: "functions-cors-misconfig"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.functions.cors_misconfig"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","cors"]
+---
+La réponse CORS d'une fonction HTTP reflète une origine arbitraire ou combine Access-Control-Allow-Origin: * avec Access-Control-Allow-Credentials: true, ce qui permet à un site malveillant d'effectuer des appels inter-origines avec les identifiants de la victime.
+
+## Exemple
+
+La fonction reflète n’importe quelle origine et autorise les identifiants :
+
+```bash
+$ curl -si "https://us-central1-<project-id>.cloudfunctions.net/profile" -H "Origin: https://evil.example"
+access-control-allow-origin: https://evil.example
+access-control-allow-credentials: true
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Functions for Firebase :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un site malveillant peut appeler la fonction depuis le navigateur d’un visiteur connecté et lire la réponse, ce qui expose les données du visiteur.
+
+## Comment corriger ?
+
+N’autorisez qu’une liste fixe d’origines, ne reflétez jamais l’en-tête `Origin` et ne combinez jamais `*` avec les identifiants.
+
+```js
+exports.profile = onRequest({ cors: ['https://app.example.com'] }, handler)
+```

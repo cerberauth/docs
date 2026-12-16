@@ -1,0 +1,63 @@
+---
+title: "Firebase Cloud Storage : Lecture et écriture publiques"
+description: "Teste si le bucket Cloud Storage est listable ou accessible en écriture sans authentification (allow read, write: if true), exposant ou acceptant des fichiers de n'importe qui."
+vulnerability:
+  finding: "storage-public-read-write"
+  severity: "Critical"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.public_read_write"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","public-access"]
+---
+Teste si le bucket Cloud Storage est listable ou accessible en écriture sans authentification (allow read, write: if true), exposant ou acceptant des fichiers de n'importe qui.
+
+## Exemple
+
+Une règle Storage qui autorise tout rend le bucket listable et modifiable par n’importe qui :
+
+```txt
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if true;
+    }
+  }
+}
+
+$ curl "https://firebasestorage.googleapis.com/v0/b/<bucket>/o"
+$ curl -X POST "https://firebasestorage.googleapis.com/v0/b/<bucket>/o?name=pwned.html" \
+    -H "Content-Type: text/html" --data-binary @pwned.html
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+N’importe qui peut télécharger tous les fichiers, téléverser du contenu sous votre domaine pour de l’hameçonnage ou de l’hébergement de logiciels malveillants, et écraser des fichiers existants. Les coûts de stockage et de sortie reviennent à votre projet.
+
+## Comment corriger ?
+
+Refusez tout par défaut et autorisez chaque chemin à son propriétaire, avec des limites de taille et de type de contenu.
+
+```txt
+match /users/{userId}/{file=**} {
+  allow read: if request.auth != null && request.auth.uid == userId;
+  allow write: if request.auth != null && request.auth.uid == userId
+               && request.resource.size < 5 * 1024 * 1024
+               && request.resource.contentType.matches('image/.*');
+}
+```

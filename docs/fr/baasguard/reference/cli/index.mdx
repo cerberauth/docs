@@ -1,0 +1,32 @@
+---
+title: Référence CLI
+description: Vue d'ensemble des commandes de la CLI BaaSGuard.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid } from '@/components/docs';
+
+La CLI `baasguard` scanne les backends en ligne d'un projet Firebase à la recherche de mauvaises configurations de sécurité.
+
+<CardGrid>
+  <LinkCard title="scan" description="Sonder les backends d'un projet Firebase avec tous les contrôles BaaSGuard." href="/fr/docs/baasguard/reference/cli/scan/" />
+</CardGrid>
+
+## Utilisation générale
+
+```sh
+baasguard <commande> [options]
+baasguard --help
+baasguard --version
+```
+
+Toutes les commandes se terminent avec le code `0` en cas de succès et `1` en cas d'erreur. `scan` se termine aussi avec `1` lorsqu'une vulnérabilité atteint `--severity-threshold`.
+
+## Options globales
+
+| Option | Description |
+|---|---|
+| `--sqa-opt-out` | Désactiver l'envoi de statistiques d'utilisation anonymes et de rapports de plantage |
+| `-h, --help` | Affiche l'aide de n'importe quelle commande |
+| `-v, --version` | Affiche la version et quitte |

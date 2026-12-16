@@ -1,0 +1,147 @@
+---
+title: "JWT Timestamp Tampering"
+description: "The JWT Timestamp Tampering vulnerability occurs when a server accepts a correctly signed token whose expiration time (`exp` claim) is in the past, because it does not validate time-based claims once the signature checks out."
+vulnerability:
+  finding: "jwt-timestamp-tampering"
+  severity: "High"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"vulnapi":["jwt.timestamp_tampering"],"jwtop":["jwt.timestamp_tampering"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","token-claims"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+The "JWT Timestamp Tampering" vulnerability affects servers that verify a token's signature but not its time-based claims (`exp`, and usually `nbf` and `iat` with it). A valid signature only proves who issued the token, not that it is still meant to be used. Several JWT libraries can be configured, or default, to skip claims validation; a server set up this way accepts tokens forever once they have been issued.
+
+VulnAPI tests this by re-signing the token under test with its `exp` claim pushed one hour into the past. A server that enforces expiration must reject it; a server that accepts it does not validate time-based claims at all. See also [JWT Expired](/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-expired/).
+
+## Example
+
+### VulnAPI
+
+An application issues HMAC-signed tokens that expire after one hour:
+
+```json
+{
+  "sub": "2cb307ba-bb46-4194-854f-4774046d9c9b",
+  "name": "John Doe",
+  "iat": 1516239022,
+  "exp": 1516242622
+}
+```
+
+If the server does not validate `exp`, a token stolen today (from logs, browser storage or a leaked request) remains usable long after it should have expired, and logging out or shortening the token lifetime does not protect the account.
+
+### JWTop
+
+Here is a valid, freshly issued JWT signed with HS256, expiring in one hour:
+
+```json
+{
+  "sub": "user123",
+  "iat": 1516239022,
+  "exp": 1516242622
+}
+```
+
+Re-signed with the same secret, with `exp` moved into the past (already expired):
+
+```json
+{
+  "sub": "user123",
+  "iat": 1516239022,
+  "exp": 1516235422
+}
+```
+
+Both tokens have a valid signature for the secret in use — a server that enforces `exp` rejects the second one; one with claims validation disabled accepts both identically.
+
+## How to detect it?
+
+### With VulnAPI
+
+If you want to test only the "JWT Timestamp Tampering" vulnerability, you can use the following command:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.timestamp_tampering
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.timestamp_tampering --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.timestamp_tampering [url]
+```
+  </TabItem>
+</Tabs>
+
+This check only runs for HMAC-signed tokens (`HS256`, `HS384`, `HS512`) and needs the signing secret to forge the expired token. VulnAPI uses the secret recovered by the [weak secret](/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-weak-secret/) check; if you already know it, pass it with `--jwt-secret`:
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.timestamp_tampering --jwt-secret [secret]
+```
+
+VulnAPI supports scanning against various types of other [vulnerabilities](/docs/vulnapi/vulnerabilities/) as well.
+
+### With JWTop
+
+The fastest way is `crack`, which recovers the HMAC secret (if weak or guessable) and uses it to probe this automatically:
+
+```bash
+jwtop crack [token] --url [url] --secret [candidate-secret]
+```
+
+To do it manually — or to go further and test for a lifetime/activation policy the server is supposed to enforce *independent* of the claims (a maximum session age tied to issuance, a revocation check, ...) — use the `exploit` subcommands to produce a re-signed token and replay it against your server:
+
+```bash
+# Push exp into the past (already expired) - the baseline check above
+jwtop exploit extendexp [token] --secret [secret] --extension=-1h
+
+# Push exp ten years into the future (default)
+jwtop exploit extendexp [token] --secret [secret]
+
+# Move iat into the past, e.g. to predate a password reset
+jwtop exploit backdateiat [token] --secret [secret] --offset 720h
+
+# Remove nbf entirely
+jwtop exploit clearnbf [token] --secret [secret]
+```
+
+Each command accepts `--key` instead of `--secret` for RSA/ECDSA/EdDSA-signed tokens. Send the resulting token to the target endpoint; if an already-expired token is accepted, claims validation is off entirely. If only the far-future-`exp`/backdated-`iat`/no-`nbf` variants succeed, claims validation itself is fine but nothing beyond it is enforced.
+
+## What is the impact?
+
+### VulnAPI
+
+- **Unlimited token lifetime**: A stolen token never expires, giving an attacker a permanent foothold.
+- **Ineffective revocation**: Logging out, rotating sessions or shortening token lifetimes has no effect on tokens already issued.
+- **Session hijacking**: Tokens leaked through logs, caches or browser storage remain usable indefinitely.
+
+### JWTop
+
+- **Indefinite replay of a token that should have expired**: with claims validation disabled, there's no cutoff at all — a token captured once (via logs, a proxy, a browser history, ...) stays usable forever, with or without the signing key.
+- **Indefinite token reuse by a key holder**: anyone who holds (or recovers) the signing key can keep a token valid forever by repeatedly extending `exp`, turning a single leaked key into a permanent backdoor.
+- **Bypassing activation delays**: removing `nbf` lets a token minted for future use (e.g. a scheduled access grant) be used immediately.
+- **Undermining claim-based trust decisions**: backdating `iat` can defeat logic that trusts a token's issuance time relative to another event, such as "reject tokens issued before the last password change."
+
+## How to remediate?
+
+1. **Never disable claims validation in production.** Options like `WithoutClaimsValidation()`, `verify_exp: False` or `ignoreExpiration: true` exist for tests and local development. Audit for them before shipping, and prefer a library or configuration that validates `exp` (and `nbf`, when present) by default.
+
+2. **Require `exp`**: Reject tokens that do not carry an expiration time, and tolerate only a small clock skew, a few seconds or minutes at most.
+
+3. **Enforce a server-side maximum session or token lifetime** independent of the `exp` claim. Do not let a token's own claims be the only bound on how long it can be used.
+
+4. **Track and check issuance server-side** for sensitive trust decisions (for example "was this token issued after the last credential change") rather than trusting the `iat` claim alone. A signature proves the claims were not altered after the key holder signed them, not that the key holder is trustworthy.
+
+5. **Protect the signing key**: Use a long, random HMAC secret, keep signing keys and secrets confidential and rotate them regularly. Re-signing with a tampered `exp`, `iat` or `nbf` requires the key, and most of the real-world impact comes paired with a separate key-exposure issue (weak secret, leaked key, SSRF-fetched JWKS, ...).
+
+6. **Prefer short-lived access tokens with a separate, revocable refresh or session mechanism** over long-lived JWTs, so a compromised signing key does not translate into indefinite access.

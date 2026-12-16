@@ -1,0 +1,165 @@
+---
+title: Installation
+description: Installez JWTop sur Linux, macOS ou Windows, ou exécutez-le avec Docker.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@/components/docs'
+
+JWTop est un binaire unique pour Linux, macOS et Windows, également publié sous forme d'image Docker. Choisissez la méthode d'installation qui correspond le mieux à votre environnement, puis [vérifiez l'installation](#vérifier-linstallation).
+
+## Linux
+
+### Snap
+
+```bash
+sudo snap install jwtop
+```
+
+### Debian et Ubuntu
+
+Téléchargez le paquet `.deb` de la dernière [version de JWTop](https://github.com/cerberauth/jwtop/releases/latest) et installez-le avec `dpkg` :
+
+```bash
+sudo dpkg -i jwtop_*_amd64.deb
+```
+
+### Fedora, RHEL et openSUSE
+
+Téléchargez le paquet `.rpm` de la dernière [version de JWTop](https://github.com/cerberauth/jwtop/releases/latest) et installez-le avec `rpm` :
+
+```bash
+sudo rpm -i jwtop-*.x86_64.rpm
+```
+
+### Alpine
+
+Téléchargez le paquet `.apk` de la dernière [version de JWTop](https://github.com/cerberauth/jwtop/releases/latest) et installez-le avec `apk` :
+
+```bash
+sudo apk add --allow-untrusted jwtop_*_x86_64.apk
+```
+
+### Arch Linux
+
+Installez le paquet [`jwtop-bin`](https://aur.archlinux.org/packages/jwtop-bin) depuis l'AUR, par exemple avec `yay` :
+
+```bash
+yay -S jwtop-bin
+```
+
+### Autres distributions
+
+Téléchargez l'archive `jwtop_Linux_<arch>.tar.gz` de la dernière [version de JWTop](https://github.com/cerberauth/jwtop/releases/latest), extrayez-la et déplacez le binaire `jwtop` dans un répertoire de votre `PATH` :
+
+```bash
+tar -xzf jwtop_Linux_x86_64.tar.gz jwtop
+sudo mv jwtop /usr/local/bin/
+```
+
+## macOS
+
+### Homebrew
+
+```bash
+brew install cerberauth/tap/jwtop
+```
+
+## Windows
+
+### winget
+
+```bash
+winget install CerberAuth.jwtop
+```
+
+### Chocolatey
+
+```bash
+choco install jwtop
+```
+
+### Scoop
+
+```bash
+scoop bucket add cerberauth https://github.com/cerberauth/scoop-bucket
+scoop install cerberauth/jwtop
+```
+
+### Autre
+
+Téléchargez l'archive `jwtop_Windows_<arch>.zip` de la dernière [version de JWTop](https://github.com/cerberauth/jwtop/releases/latest), extrayez-la et exécutez `jwtop.exe` depuis la ligne de commande.
+
+## Docker
+
+JWTop est publié sur [Docker Hub](https://hub.docker.com/r/cerberauth/jwtop) et GHCR :
+
+```bash
+docker run --rm cerberauth/jwtop decode [TOKEN]
+```
+
+Consultez le [guide Docker](/fr/docs/jwtop/docker/) pour les montages de volumes, le réseau et Compose.
+
+## Go
+
+```bash
+go install github.com/cerberauth/jwtop@latest
+```
+
+Nécessite Go 1.27 ou une version ultérieure.
+
+## Depuis les sources
+
+<Steps>
+
+1. Clonez le dépôt :
+
+   ```bash
+   git clone https://github.com/cerberauth/jwtop.git
+   cd jwtop
+   ```
+
+2. Compilez le binaire :
+
+   ```bash
+   go build -o jwtop .
+   ```
+
+3. Déplacez-le dans votre `PATH` :
+
+   ```bash
+   sudo mv jwtop /usr/local/bin/
+   ```
+
+</Steps>
+
+## Vérifier l'installation
+
+```bash
+jwtop --version
+```
+
+## Optionnel : outils de cracking externes
+
+`jwtop crack`/`jwtop exploit weaksecret` peuvent optionnellement s'appuyer sur les outils externes `john` et `hashcat` pour le cracking de secrets HMAC sur de grandes wordlists. Aucun des deux n'est une dépendance de jwtop ; installez-les uniquement si vous prévoyez d'utiliser `--john`/`--hashcat`. Voir [crack &raquo; Outils de cracking externes](/fr/docs/jwtop/reference/cli/crack/#outils-de-cracking-externes) pour les commandes d'installation et les mises en garde importantes (le paquet `john` de Debian/Ubuntu ne contient pas les formats requis ; `hashcat` nécessite un backend de calcul). Les [tags d'image Docker](/fr/docs/jwtop/docker/) `:john` et `:hashcat` les embarquent préinstallés.
+
+## GitHub Actions
+
+Pour tester des jetons dans un pipeline CI/CD, utilisez la [GitHub Action JWTop](/fr/docs/jwtop/github-actions/) : [`cerberauth/jwtop-action`](https://github.com/cerberauth/jwtop-action) installe et exécute `jwtop` sans configuration supplémentaire.
+
+## Mise à jour
+
+Gardez JWTop à jour pour bénéficier des derniers contrôles et corrections de bugs.
+
+| Méthode | Commande |
+|---|---|
+| Snap | `sudo snap refresh jwtop` |
+| Homebrew | `brew upgrade cerberauth/tap/jwtop` |
+| winget | `winget upgrade CerberAuth.jwtop` |
+| Chocolatey | `choco upgrade jwtop` |
+| Scoop | `scoop update jwtop` |
+| Docker | `docker pull cerberauth/jwtop` |
+| Go | `go install github.com/cerberauth/jwtop@latest` |
+
+Pour les paquets et archives Linux, téléchargez la dernière version et installez-la avec la même commande que ci-dessus.

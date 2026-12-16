@@ -1,0 +1,12 @@
+flowchart LR
+    req(["Requête vers un endpoint check, logout,<br/>token ou proxy"])
+    checks["<b>Toutes ces vérifications doivent réussir</b><br/><br/>En-tête personnalisé présent : X-Baffao-CSRF: 1<br/>CORS : seulement les origines de cors.allowed_origins<br/>Sec-Fetch-Site n'est pas cross-site<br/>Origin autorisée (requêtes qui modifient l'état)<br/>Cookie SameSite=Strict et session valide"]
+    ok(["Traitée"])
+    no(["Rejetée"])
+    req --> checks
+    checks -- "toutes les vérifications réussissent" --> ok
+    checks -- "une vérification échoue" --> no
+    classDef good fill:#d3f9d8,stroke:#22c55e,color:#14532d
+    classDef bad fill:#ffc9c9,stroke:#ef4444,color:#7f1d1d
+    class ok good
+    class no bad

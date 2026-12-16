@@ -1,0 +1,55 @@
+---
+title: "Firebase Firestore : Validation limitée à l'existence (confusion de type)"
+description: "Écrit des documents dont les champs ont des types inattendus (objet ou tableau au lieu d'un scalaire, propriétaire sous forme de tableau contenant l'uid). Des règles qui ne vérifient que l'existence d'un champ, pas son type, acceptent des écritures qui devraient être refusées."
+vulnerability:
+  finding: "firestore-type-confusion"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-843: Access of Resource Using Incompatible Type ('Type Confusion')","href":"https://cwe.mitre.org/data/definitions/843.html"}]
+  capec: [{"text":"CAPEC-586: Object Injection","href":"https://capec.mitre.org/data/definitions/586.html"}]
+  checks: {"baasguard":["firebase.firestore.type_confusion"]}
+  cvss: {"score":"5.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","input-validation"]
+---
+Écrit des documents dont les champs ont des types inattendus (objet ou tableau au lieu d'un scalaire, propriétaire sous forme de tableau contenant l'uid). Des règles qui ne vérifient que l'existence d'un champ, pas son type, acceptent des écritures qui devraient être refusées.
+
+## Exemple
+
+La règle vérifie seulement que `ownerId` existe. Écrire un tableau contenant l’uid de l’appelant satisfait les contrôles `in` suivants :
+
+```txt
+allow create: if request.resource.data.ownerId != null;   // no type check
+
+await setDoc(doc(db, 'items', 'x'), { ownerId: ['victim-uid', myUid] })
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Firestore :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Des types inattendus passent la validation, ce qui permet de forger des documents faisant mal fonctionner d’autres règles, requêtes et codes serveur : propriété falsifiée, requêtes cassées ou plantages de fonctions.
+
+## Comment corriger ?
+
+Validez le type et la forme de chaque champ dans la règle, pas seulement sa présence.
+
+```txt
+allow create: if request.resource.data.ownerId is string
+              && request.resource.data.ownerId == request.auth.uid
+              && request.resource.data.keys().hasOnly(['ownerId', 'title']);
+```

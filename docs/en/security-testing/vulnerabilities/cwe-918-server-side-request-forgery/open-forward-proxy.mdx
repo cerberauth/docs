@@ -1,0 +1,55 @@
+---
+title: "Open Forward Proxy / SSRF via Absolute-URI Request"
+description: "The reverse proxy honors the authority of an absolute-form request-target and fetches arbitrary hosts on the client’s behalf."
+vulnerability:
+  finding: "open-forward-proxy"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-918: Server-Side Request Forgery (SSRF)","href":"https://cwe.mitre.org/data/definitions/918.html"}]
+  capec: [{"text":"CAPEC-664: Server Side Request Forgery","href":"https://capec.mitre.org/data/definitions/664.html"}]
+  checks: {"proxyaudit":["proxy.ssrf.open_forward_proxy"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["ssrf"]
+---
+import { Aside } from '@/components/docs'
+
+The reverse proxy honors the authority of an absolute-form request-target and fetches arbitrary hosts on the client’s behalf.
+
+## Example
+
+The reverse proxy accepts an absolute URI and fetches it:
+
+```bash
+$ curl -s --request-target "http://example.org/" -H "Host: example.org" https://proxy.example.com/
+<!doctype html><title>Example Domain</title> ...
+```
+
+## What is the impact?
+
+The proxy works as an open relay for the public internet and as the starting point for reaching internal-only services.
+
+## How to detect it?
+
+<Aside type="caution">
+  This check belongs to the aggressive suite and only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Sends an absolute-form request for `http://example.com/` and confirms
+open-proxy behaviour only when the proxy returns that domain's recognizable
+page content, which the backend never serves. Establishes the foundational
+SSRF primitive: the proxy honors a client-supplied request-target authority
+instead of routing only to its backend.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## How to remediate?
+
+Reject absolute-form request-targets (or ignore their
+authority) and route strictly to the configured upstream; never operate a
+reverse proxy with forward-proxy semantics enabled on an internet-facing
+listener.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-918-server-side-request-forgery/open-forward-proxy/) for the impact and how it is detected by each tool.

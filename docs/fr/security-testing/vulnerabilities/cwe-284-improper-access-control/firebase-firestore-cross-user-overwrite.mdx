@@ -1,0 +1,54 @@
+---
+title: "Firebase Firestore : Contrôle de propriété manquant"
+description: "Teste si un utilisateur authentifié peut écraser le document d'un autre utilisateur, signe que les règles n'imposent pas la propriété (request.auth.uid == propriétaire de la ressource)."
+vulnerability:
+  finding: "firestore-cross-user-overwrite"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.firestore.cross_user_overwrite"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","access-control"]
+---
+Teste si un utilisateur authentifié peut écraser le document d'un autre utilisateur, signe que les règles n'imposent pas la propriété (request.auth.uid == propriétaire de la ressource).
+
+## Exemple
+
+La règle vérifie que l’appelant est connecté, pas que le document lui appartient. N’importe quel utilisateur peut écraser le profil d’un autre :
+
+```txt
+match /users/{userId} {
+  allow write: if request.auth != null;   // missing: request.auth.uid == userId
+}
+
+// Alice (uid: alice) writes Bob's document
+await setDoc(doc(db, 'users', 'bob'), { role: 'admin' })
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Firestore :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un seul compte peut modifier les données de tous les autres utilisateurs : changer les e-mails, s’octroyer des rôles stockés dans les documents ou détruire des enregistrements. C’est une faille d’autorisation au niveau objet.
+
+## Comment corriger ?
+
+Liez chaque document à son propriétaire dans la règle, et gardez les champs privilégiés hors de portée du client.
+
+```txt
+match /users/{userId} {
+  allow read, write: if request.auth != null && request.auth.uid == userId;
+}
+```

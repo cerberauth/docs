@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication : Redirection ouverte OAuth / continueUri non validé"
+description: "accounts:createAuthUri accepte un continueUri ou une redirection vers un hôte contrôlé par l'attaquant hors de la liste autorisée au lieu de répondre UNAUTHORIZED_DOMAIN, ce qui permet une redirection ouverte OAuth."
+vulnerability:
+  finding: "auth-oauth-open-redirect"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-601: URL Redirection to Untrusted Site ('Open Redirect')","href":"https://cwe.mitre.org/data/definitions/601.html"}]
+  capec: [{"text":"CAPEC-194: Fake the Source of Data","href":"https://capec.mitre.org/data/definitions/194.html"}]
+  checks: {"baasguard":["firebase.auth.oauth_open_redirect"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","open-redirect"]
+---
+accounts:createAuthUri accepte un continueUri ou une redirection vers un hôte contrôlé par l'attaquant hors de la liste autorisée au lieu de répondre UNAUTHORIZED_DOMAIN, ce qui permet une redirection ouverte OAuth.
+
+## Exemple
+
+`createAuthUri` accepte un `continueUri` sur un hôte non autorisé pour le projet :
+
+```bash
+curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=<api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"providerId":"google.com","continueUri":"https://evil.example/callback"}'
+# expected: {"error":{"message":"UNAUTHORIZED_DOMAIN"}}
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Firebase Authentication :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Le parcours de connexion peut envoyer les utilisateurs, avec leur code d’autorisation ou leur jeton, vers le site d’un attaquant, ce qui permet l’hameçonnage et le vol de jetons.
+
+## Comment corriger ?
+
+Limitez la liste des domaines autorisés dans les paramètres Authentication à vos propres hôtes, retirez `localhost` et les entrées trop larges de la production, et validez toute redirection construite par votre code.

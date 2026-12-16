@@ -1,0 +1,221 @@
+---
+title: User management
+description: List, filter, create, edit, import, export and delete users. Run support actions, edit metadata, assign roles.
+sidebar:
+  order: 2
+---
+
+import { Aside } from '@/components/docs'
+
+User management is available on **all plan tiers** and **all providers**. What each provider can do differs, so AUMS only offers the actions and filters the connected provider supports. Wherever something is not offered by every provider, its section below has a table saying which ones do (✅) and which don't (—).
+
+## Users list
+
+The users page (`/users`) lists the users of your provider. You can:
+
+- Search by name or email (Firebase and Ory only match a whole identifier, see below)
+- Filter by status (active, blocked), email verification and phone verification
+- Sort and paginate (the provider decides which columns can sort)
+- Select several users to block, unblock or delete them in one go, and, where the provider supports it, to add or remove a role or group, sign them out everywhere or send them a password reset. Each user is checked against the organization's slice of the directory and recorded in the audit trail on its own, as for a single user; a failure for one user does not stop the others
+
+### Search, sort and filters by provider
+
+A control the provider can't honor is not shown: AUMS never fakes a filter or a sort over the current page only.
+
+|                                   |              Auth0               | Keycloak |          Ory          | Cognito |     Firebase      | Entra | SCIM | SuperTokens |     Better Auth      |
+| --------------------------------- | :------------------------------: | :------: | :-------------------: | :-----: | :---------------: | :---: | :--: | :---------: | :------------------: |
+| Search by part of a name or email |                ✅                |    ✅    |           —           |   ✅    |         —         |  ✅   |  ✅  |     ✅      |   ✅ (email only)    |
+| Search by exact identifier only   |                —                 |    —     | ✅ (login identifier) |    —    | ✅ (email or UID) |   —   |  —   |      —      |          —           |
+| Sort                              | email, name, created, last login |    —     |           —           |    —    |         —         |   —   |  —   |   created   | email, name, created |
+| Filter: blocked / active          |                ✅                |    ✅    |         AUMS          |   ✅    |       AUMS        |  ✅   |  ✅  |      —      |          ✅          |
+| Filter: email verified            |                ✅                |    ✅    |         AUMS          |  AUMS   |       AUMS        | AUMS  | AUMS |    AUMS     |         AUMS         |
+| Filter: phone verified            |                ✅                |    —     |           —           |  AUMS   |       AUMS        |   —   |  —   |      —      |          —           |
+
+The blocked, email and phone filters are under **More filters**, and combine. **AUMS** in the table: the provider's API can't apply the filter, so AUMS applies it to the users the provider returns, like the other filters under **More filters** (see below). The same happens when a provider refuses a filter next to a search (**Cognito** with the blocked filter, **Keycloak** with email verification). Users can't be blocked in SuperTokens. Better Auth's user list takes one filter at a time, so AUMS asks it for the blocked one and applies the others itself; it searches the email only, never the name. The phone filter needs the provider to say whether a number is verified: Cognito does, and in Firebase a number is always verified; a user without a phone number matches neither way. SCIM's sorting is optional in the standard and AUMS does not rely on it.
+
+### More filters
+
+**More filters** holds the blocked, email and phone filters above, and adds filters most provider APIs don't have:
+
+|                   | Auth0 | Keycloak | Ory | Cognito | Firebase | Entra | SCIM | SuperTokens | Better Auth |
+| ----------------- | :---: | :------: | :-: | :-----: | :------: | :---: | :--: | :---------: | :---------: |
+| Created after     |  ✅   |    ✅    | ✅  |   ✅    |    ✅    |  ✅   |  ✅  |     ✅      |     ✅      |
+| Email domain      |  ✅   |    ✅    | ✅  |   ✅    |    ✅    |  ✅   |  ✅  |     ✅      |     ✅      |
+| Last login before |  ✅   |    —     |  —  |    —    |    ✅    |  ✅   |  —   |      —      |      —      |
+| Never signed in   |  ✅   |    —     |  —  |    —    |    ✅    |  ✅   |  —   |      —      |      —      |
+| Sign-in method    |  ✅   |    —     |  —  |    —    |    ✅    |   —   |  —   |     ✅      |      —      |
+| MFA enabled       |   —   |    —     |  —  |    —    |    ✅    |   —   |  —   |      —      |      —      |
+| MFA factor        |   —   |    —     |  —  |    —    |    ✅    |   —   |  —   |      —      |      —      |
+
+- A filter is offered only where the provider's user list carries the data: a creation date, a last login, how the user signs in, the enrolled second factors. Where it doesn't (—), reading it would take one provider call per user, so AUMS doesn't offer the filter. **Email domain** matches `@domain` exactly, not sub-domains, and needs nothing from the provider.
+- **Sign-in method** is password, social, enterprise SSO, passwordless or passkey. Auth0 reads it from the user's linked identities (it can't tell a passkey), Firebase from its sign-in providers (email-link sign-in shows as password), SuperTokens from its login methods.
+- **MFA** is Firebase only: authenticator app (TOTP) and SMS. Auth0's MFA enrollments are not in its user list.
+- A user the provider says nothing about is left out of the sign-in and MFA filters, whichever way they point: _MFA not enabled_ only lists users known to have no second factor.
+
+Providers can't apply these themselves, so AUMS reads the users page by page and filters them. It stops after **2,000 users** and says so when that happens: narrow the search to be sure of seeing every match.
+
+The list always shows a total. Where the provider can't count its users (Ory, Cognito, Firebase), AUMS counts them every few minutes (up to 20,000) or takes the identity index's count. Where a filter could only be checked on part of the directory (the first 2,000 users read, or the users whose MFA the identity index has read so far), the total is estimated from the share that matched, and a note says what it stands on. The dashboard marks such a total with ≈.
+
+On the **Business** plan the [identity index](/docs/aums/features/identity-index/) answers these filters instead, over the whole directory, and adds what the table above lacks: sign-in method and MFA for Auth0, Keycloak and Ory (read one user at a time, in the background), and the **Sessions** filter (active session or not) for Auth0, Keycloak and Ory.
+
+### Views
+
+The **Views** menu offers ready-made views (such as _Inactive for 90+ days_, _Never signed in_, _Signed up in the last 30 days_, _Blocked users_: only those the provider can answer) and your **saved views**. Save the current search, filters and sort order under a name; saving under an existing name replaces it. Saved views are personal and keep fixed dates. An organization's owners and admins (and instance admins) can switch on **Share with everyone in the organization** when saving: the view then appears, marked _Shared_, for every member of the organization, and only they can replace or delete it.
+
+## User detail
+
+Click a user to open the detail page. It shows:
+
+| Section            | Description                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile            | Name, email, phone, picture; editable                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Roles / groups     | Assign roles or groups (see below)                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Metadata           | Metadata, attributes or custom claims; editable (see below)                                                                                                                                                                                                                                                                                                                                                                           |
+| Identities         | Linked social and enterprise logins; unlink them where supported                                                                                                                                                                                                                                                                                                                                                                      |
+| Devices & sessions | The user's devices and active sessions, where the provider lists them (see [devices](#devices)); **Revoke all** signs the user out everywhere                                                                                                                                                                                                                                                                                         |
+| History            | The provider's own log of the user, newest first: sign-ins with IP, device and application, and the other events (Auth0, Keycloak and Entra ID only: see [audit logs](/docs/aums/features/audit-logs/#provider-support)). Providers with no log (Ory, Cognito, Firebase, SuperTokens, Better Auth, SCIM) show the changes made through AUMS instead. Changes AUMS made show who made them, and what they changed (blocked, unblocked, email changed...) |
+
+## Support actions
+
+The **Actions** menu on the detail page runs the actions the provider supports. Each one is recorded in the [admin audit trail](/docs/aums/features/audit-logs/).
+
+| Action                     | Auth0 | Keycloak | Ory | Cognito | Firebase | Entra | SCIM | SuperTokens | Better Auth |
+| -------------------------- | :---: | :------: | :-: | :-----: | :------: | :---: | :--: | :---------: | :---------: |
+| Block / unblock            |  ✅   |    ✅    | ✅  |   ✅    |    ✅    |  ✅   |  ✅  |      —      |     ✅      |
+| Send password reset email  |  ✅   |    ✅    |  —  |   ✅    |    —     |   —   |  —   |      —      |     ✅      |
+| Resend verification email  |  ✅   |    ✅    |  —  |    —    |    —     |   —   |  —   |      —      |     ✅      |
+| Reset MFA                  |  ✅   |    ✅    | ✅  |   ✅    |    —     |  ✅   |  —   |      —      |      —      |
+| List sessions and sign out |  ✅   |    ✅    | ✅  |    —    |    —     |   —   |  —   |      —      |     ✅      |
+| Sign out everywhere only   |   —   |    —     |  —  |   ✅    |    ✅    |  ✅   |  —   |     ✅      |      —      |
+| Unlink an identity         |  ✅   |    ✅    |  —  |    —    |    ✅    |   —   |  —   |      —      |      —      |
+
+<Aside type="caution">
+  Keycloak, Ory, SCIM and Better Auth are covered by tests against real servers.
+  The Auth0, Cognito, Entra and Firebase implementations are type-checked and
+  share the tested logic, but have not been run against live tenants.
+</Aside>
+
+Keycloak sends the password reset and verification emails through the realm's email settings: configure them in Keycloak first. Better Auth sends them through the application's own `sendResetPassword` and `sendVerificationEmail` functions: without them, the actions succeed and no email goes out. Firebase signs the user out by revoking refresh tokens; already issued ID tokens stay valid until they expire (up to an hour). Resetting MFA and signing out ask for confirmation.
+
+## Devices
+
+The **Devices & sessions** tab opens with a **Devices** card: the devices the user is signed in on, one line per kind of device, browser and OS (a browser update doesn't make a new device), with the IP addresses, the number of sessions and when the device was last active. Where the provider doesn't describe the device, AUMS reads the browser, OS and kind of device (desktop, mobile, tablet, bot) from the session's user agent and marks it **Detected**. The sessions table shows the same device; hover it for the raw user agent. The [API](/docs/aums/api/) returns it as `device` on each session.
+
+**Cognito** lists no sessions but tracks devices itself (when device tracking is on for the user pool): the card then shows Cognito's devices, with the last IP, when each last signed in, and **Remembered** for those the user chose to remember. Cognito names a device after the browser's user agent (web) or the device model (mobile apps): AUMS reads the first and shows the second as is. **Sign Out Everywhere** doesn't forget the devices. The API returns them at `GET /api/v1/users/{id}/devices`.
+
+| Provider    | What the provider shares                              | Detected by AUMS                                |    Last active    |
+| ----------- | ----------------------------------------------------- | ----------------------------------------------- | :---------------: |
+| Auth0       | Latest user agent and IP of the session               | Browser, OS and kind of device                  |        ✅         |
+| Ory         | User agent, IP and location (city, country)           | Browser, OS and kind of device                  |     — (start)     |
+| Keycloak    | IP and the applications signed in to, no user agent   | Nothing: the card says so                       |        ✅         |
+| Cognito     | Its own device list: name, last IP, remembered or not | Browser, OS and kind of device from web devices | ✅ (last sign-in) |
+| Better Auth | User agent and IP of the session                      | Browser, OS and kind of device                  |     — (start)     |
+| Others      | No session or device list: no devices                 | —                                               |         —         |
+
+## Roles and groups
+
+Where the provider has them, the detail page lists the roles (Auth0, Keycloak realm roles, SuperTokens roles, Better Auth roles) or groups (Cognito, Entra security groups, SCIM groups) you can assign, with checkboxes. **Firebase and Ory have no roles or groups**: the card and the bulk action are not shown. Better Auth keeps no list of its roles: they are defined in the application's code, so AUMS offers the ones named in `BETTERAUTH_ROLES` (default `admin,user`), and a user always keeps at least one. SCIM groups are roles only when they are not used as organizations: set `SCIM_GROUPS_ENABLED=false` and `SCIM_GROUPS_AS_ROLES=true`. Roles Keycloak assigns to everyone by itself are not offered, nor are Entra groups whose membership is computed. At most 500 are listed. Changes are recorded with the names of the roles added and removed.
+
+## Metadata
+
+Where the provider can store free-form data on a user, the metadata card has an **Edit** button with a JSON editor, checked as you type and again on the server:
+
+| Provider                    | What is editable                                                          | Limits                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Auth0                       | User metadata and app metadata                                            | JSON, 16 KB each, Auth0's reserved keys refused                                                    |
+| Keycloak                    | Attributes                                                                | text, numbers, booleans or lists of them; 8 KB                                                     |
+| Firebase                    | Custom claims                                                             | JSON, 1,000 bytes, standard token claims refused                                                   |
+| Ory                         | Admin metadata (`metadata_admin`) and public metadata (`metadata_public`) | JSON, 16 KB each; the `tenant` key of the admin metadata is kept: it binds an identity to a tenant |
+| Cognito                     | Custom attributes (`custom:`)                                             | text, numbers or booleans, 2 KB; only attributes the user pool defines                             |
+| SuperTokens                 | User metadata                                                             | JSON, 16 KB; the name's keys (`first_name`, `last_name`) are managed by AUMS                       |
+| Entra ID, SCIM, Better Auth | Nothing is editable                                                       |                                                                                                    |
+
+Saving replaces the bucket: keys you leave out are removed. The audit trail records the names of the keys, never their values.
+
+<Aside type="note">
+  Keycloak silently drops attributes its user profile doesn't declare unless
+  **Unmanaged attributes** is enabled (Realm settings, General). AUMS detects
+  this and tells you instead of reporting a success.
+</Aside>
+
+### Metadata fields
+
+From the **Team** plan, **Settings > Metadata fields** defines what each metadata holds, so admins fill in a form on the user page instead of editing JSON. Each field has a key, a label, help text, a type (text, whole number, number, yes/no, list of text) and rules: required, allowed values (shown as a choice), minimum and maximum length, a pattern (regular expression), a format (email address, URL, date, date and time), a minimum and maximum, or a number of values for a list. You can also refuse the keys no field defines.
+
+The fields are stored as a [JSON Schema](https://json-schema.org/) (draft 2020-12): the **JSON Schema** tab shows it and takes one pasted in, limited to what a form can show (an object whose properties are text, numbers, booleans or lists of text). They apply to the whole directory, like the provider: an organization's admins bound to one tenant can see them but not change them. Changes are recorded in the audit trail.
+
+The rules are checked in the form, then on the server for the console, the [API](/docs/aums/api/) and [imports](#import-and-export), on top of the provider's own limits above. Values that text-only stores hand back as text (Keycloak, Cognito) are read as the type the field declares. Keys no field defines are kept as they are and shown below the fields.
+
+On the user page, **Developer mode (JSON)** switches every metadata back to the JSON view and editor; the fields' rules still apply. The choice is remembered in the browser.
+
+**Import from provider** starts from the fields the provider itself declares, to review before saving:
+
+| Provider                                       | Imported fields                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keycloak                                       | The realm's user profile (Keycloak 24+), except `username`, `email`, `firstName`, `lastName` and the attributes admins cannot edit. Validators `length`, `pattern`, `options`, `integer`, `double`, `email`, `uri` and `iso-date` become rules, and multivalued attributes lists. Other keys are refused unless **Unmanaged attributes** lets admins edit them |
+| Cognito                                        | The user pool's mutable custom attributes, with their type and length or value constraints. Other keys are refused: Cognito takes no attribute the pool doesn't define                                                                                                                                                                                         |
+| Auth0, Firebase, Ory, SuperTokens, Better Auth | Nothing: their metadata has no declared shape. Define the fields by hand                                                                                                                                                                                                                                                                                       |
+| Entra ID, SCIM                                 | No editable metadata                                                                                                                                                                                                                                                                                                                                           |
+
+A pattern only Java reads (Keycloak) is left out, and the field kept.
+
+## Create user
+
+From the users list, click **Create user**. The form asks for the identifiers your user database uses, and marks the required ones:
+
+| Provider                           | Identifiers                                                                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth0                              | From the connection: an email for a database (plus a username when it requires one, or its flexible identifiers), a phone number for SMS, an email for email passwordless |
+| Amazon Cognito                     | From the user pool: its email and/or phone number when users sign in with them, otherwise a username (the email when left blank)                                          |
+| Keycloak                           | An email in a realm with "Email as username", otherwise a username (the email when left blank)                                                                            |
+| Firebase                           | An email, a phone number, or both                                                                                                                                         |
+| Ory                                | The identifier traits of the identity schema (email, username, phone)                                                                                                     |
+| SCIM                               | A userName (the email when left blank)                                                                                                                                    |
+| Entra ID, SuperTokens, Better Auth | An email                                                                                                                                                                  |
+
+Phone numbers are in international format (`+14155550123`). Name and the verified flag are optional. The CSV import and `POST /api/v1/users` follow the same rules.
+
+### Sign-in method
+
+The form also asks **how the user will sign in**, and only asks for a password when that applies:
+
+| Method                                 | What happens                                                                                                                                                                                                                                                                                  |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Set a password**                     | You choose the password (at least 8 characters; the provider's own rules are shown when it reports them: Cognito, Keycloak). It is required.                                                                                                                                                  |
+| **Send an invitation**                 | No password: the user gets an email to set their own. Cognito sends it itself; elsewhere AUMS sends the provider's password reset email right after creating the user (recorded as a password reset). Only offered where the provider can send one: Auth0, Cognito, Keycloak and Better Auth. |
+| **Social, enterprise or passwordless** | No password, no email: the user signs in through another connection.                                                                                                                                                                                                                          |
+
+The server enforces it: a password is refused with the last two, and required with the first. When the invitation email cannot be sent, the user is created and the message says so: send a password reset from their page.
+
+## Import and export
+
+**Import** takes a CSV file identifying each user by `email`, `username` or `phone_number` (as the user database requires, see above) and, optionally, `name`, `email_verified` and `blocked` (`true` or `false`), `roles` (names or ids, separated by `;`) and `metadata` (a JSON object, written to the provider's main metadata bucket), where the provider supports them: download a template from the dialog. Up to 2,000 users and 1 MB per file. AUMS previews the file, skips rows with problems (invalid or repeated emails) and tells you which, then creates the users a few at a time with a progress bar. Each creation is recorded as if you had created the user by hand. Failures (a role that does not exist, for example) are listed and can be downloaded as CSV. Passwords are not imported.
+
+Before importing, **Check against the directory** asks the server what the file would do, without writing anything: how many rows would create a user, which emails the directory already has, and which roles the file names that the organization may not assign (or columns the provider cannot apply). Choose what happens to an email that already exists: **skip** it (the user is left as it is and reported) or **update** it with the columns the file fills in (a blank cell changes nothing). Roles and metadata are added to what the user has, never removed.
+
+An import survives a closed tab or a lost connection: it keeps its place on the server. Open **Import** again and the **Imports in progress** list shows it, with how far it got: **Resume** carries on from the next row (users already created are not created twice), **Cancel** drops the rows not imported yet (the users already created stay, and the cancellation is recorded in the audit trail). Finished imports are kept for 30 days.
+
+**Export CSV** downloads the users of the current search, filters included, with their id, email, name, verification and blocked status, phone, creation date and last login (up to 10,000 users). It needs write access, not just read, since it hands over everyone's personal data, and it is recorded in the audit trail. Cells a spreadsheet would run as a formula are neutralized.
+
+**Export for re-import** adds the `roles` and `metadata` columns (where the provider has them) so the file can be imported again: with roles, an export is limited to 2,000 users because each one takes a provider call.
+
+## Delete user
+
+<Aside type="caution">
+  Deleting a user is permanent and removes them from your provider. This cannot
+  be undone.
+</Aside>
+
+Deleting asks you to **type the user's email** (or `delete` for several users) and to give an optional **reason**, which is kept in the audit trail. On the Business tier a second admin can be required to [approve deletions](/docs/aums/features/approvals/).
+
+## Dashboard numbers
+
+The dashboard's user numbers come from the provider's own statistics where it has them, and otherwise from reading the directory (up to 2,000 users, flagged when it is a sample):
+
+| Provider | Reported by the provider (exact)                                                    | Read from the users                          |
+| -------- | ----------------------------------------------------------------------------------- | -------------------------------------------- |
+| Auth0    | Sign-ups and sign-ins per day (the tenant's daily stats), active users over 30 days | Blocked and verified ratios, never signed in |
+| Keycloak | Users, blocked and email-verified counts                                            | Sign-ups per week, last sign-ins             |
+| Others   |                                                                                     | Everything                                   |
+
+An organization limited to a slice of the directory (an Auth0 connection, a tenant binding) always reads its users: the provider's figures cover the whole directory. Auth0's sign-in counts are real sign-ins, and leave out AUMS's own calls; without them the chart shows users by the day of their last sign-in.

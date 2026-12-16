@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database: Structure Enumeration via shallow=true"
+description: "An unauthenticated GET with ?shallow=true returns top-level key names, disclosing the database structure even when values are protected."
+vulnerability:
+  finding: "rtdb-shallow-enumeration"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.shallow_enumeration"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","enumeration","information-disclosure"]
+---
+An unauthenticated GET with ?shallow=true returns top-level key names, disclosing the database structure even when values are protected.
+
+## Example
+
+`shallow=true` returns only the keys of a node. It works on any path the caller may read at the top level, and reveals the layout of the database:
+
+```bash
+$ curl "https://<project-id>-default-rtdb.firebaseio.com/.json?shallow=true"
+{ "users": true, "orders": true, "internal-config": true }
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Realtime Database backend:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Knowing the names of top-level nodes and their keys, such as user IDs, lets attackers target the nodes whose rules are weaker, and enumerate accounts.
+
+## How to remediate?
+
+Remove the read grant at the root, so that `shallow` has nothing to list, and avoid predictable or sensitive key names.
+
+```json
+{ "rules": { ".read": false } }
+```

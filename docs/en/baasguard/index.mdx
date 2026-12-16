@@ -1,0 +1,101 @@
+---
+title: Introduction
+description: BaaSGuard is an Open Source black-box DAST that scans Firebase backends for security misconfigurations.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Welcome to BaaSGuard Documentation!
+
+## What is BaaSGuard?
+
+BaaSGuard is an Open Source black-box DAST that scans the live backends of a Firebase project over HTTPS, the way an attacker holding its public web config would. It reports every misconfiguration found with its risk level, CVSS 4.0 score, CWE and OWASP category.
+
+BaaSGuard covers every Firebase backend:
+* **Data stores**: Firestore and Realtime Database rules that allow public reads, writes, cross-user overwrites or bulk listing.
+* **Authentication**: self-registration, anonymous auth, password policy, account enumeration, brute-force limits and token revocation.
+* **Storage and Functions**: public buckets, missing upload validation, unauthenticated functions, CORS and injection issues.
+* **Configuration**: exposed Remote Config secrets, unrestricted API keys, leaked service accounts, Hosting headers and missing App Check.
+
+## Installation
+
+Before making your first scan with BaaSGuard, you have to download and install it. Please follow the instructions on the [Installation](/docs/baasguard/installation/) page.
+
+<Aside type="tip">Ready to scan? Follow the [First Scan](/docs/baasguard/first-scan/) guide.</Aside>
+
+## Usage
+
+### Scanning a project
+
+To scan every backend of a project, pass the values of its public web config (`firebaseConfig`):
+
+```bash
+baasguard scan --project-id [PROJECT_ID] --api-key [API_KEY] --app-id [APP_ID]
+```
+
+### Scanning with an identity
+
+The authenticated checks need at least one low-privilege identity, and the cross-user checks two:
+
+```bash
+baasguard scan --project-id [PROJECT_ID] --api-key [API_KEY] \
+  --account alice@example.com:[PASSWORD] --account bob@example.com:[PASSWORD]
+```
+
+### Scanning a single backend
+
+To scan only one backend, pass its address:
+
+```bash
+baasguard scan --database-url https://[PROJECT_ID]-default-rtdb.firebaseio.com
+baasguard scan --storage-bucket [PROJECT_ID].appspot.com
+baasguard scan --hosting-url https://[PROJECT_ID].web.app
+```
+
+## Output
+
+`baasguard scan` prints a report of every misconfiguration detected. Below is a condensed example:
+
+```
+Firebase Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     firebase:my-app
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Firestore Global Public Read
+    CWE:        CWE-284 – Improper Access Control
+    CVSS 4.0:   8.7  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API1:2023
+```
+
+See the [Output Formats](/docs/baasguard/reference/output-formats/) reference for the report fields, the JSON, SARIF and other formats, and CI/CD integration.
+
+## Vulnerabilities Detected
+
+All the vulnerabilities detected by the project are listed at this URL: [Firebase Vulnerabilities Detected](/docs/baasguard/vulnerabilities/).
+
+> More vulnerabilities will be added in future releases. If you have any suggestions or requests for additional vulnerabilities to be included, please feel free to open an issue or submit a pull request.
+
+## Additional Options
+
+See the [CLI Reference](/docs/baasguard/reference/cli/) for complete command documentation.
+
+## Telemetry
+
+The CLI collects anonymous usage data to help improve the tool: which command ran, the names (never the values) of the flags used, how the command exited and how long it took, the CLI version, OS and architecture, and basic resource usage, how often a command was mistyped (never what you typed), whether it crashed (never the crash message), plus a few counts that never contain your input: the outcome and run time of each check (passed, vulnerable, skipped or error, with the check's name and severity) and how many findings each scan reports by severity. Interactive runs also include a random install and session identifier, the shell and terminal emulator you run it in (from a fixed list) and whether its output is piped; runs in CI are fully anonymous. Scan and check spans, which carry the scan target label (e.g. `firebase:<project-id>`) and check errors, are sent for observability. You can opt out of telemetry by passing the `--sqa-opt-out` flag, or by setting `DO_NOT_TRACK=1` (or `ARGVIO_DISABLED=1`).
+
+## Disclaimer
+
+This scanner is provided for educational and informational purposes only. It should not be used for malicious purposes or to attack any system without proper authorization. Always respect the security and privacy of others.

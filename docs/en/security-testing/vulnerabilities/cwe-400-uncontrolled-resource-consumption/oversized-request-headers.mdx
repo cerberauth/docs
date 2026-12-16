@@ -1,0 +1,50 @@
+---
+title: "Oversized Request Headers Accepted Without a Limit"
+description: "The proxy accepts very large request headers instead of rejecting them with 431, 400 or 413."
+vulnerability:
+  finding: "oversized-request-headers"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  checks: {"proxyaudit":["proxy.ratelimit.oversized_header"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["rate-limiting"]
+---
+import { Aside } from '@/components/docs'
+
+The proxy accepts very large request headers instead of rejecting them with 431, 400 or 413.
+
+## Example
+
+A header of several hundred kilobytes is accepted, and handed to the backend:
+
+```bash
+curl -i https://api.example.com/ -H "X-Padding: $(head -c 100000 /dev/zero | tr '\0' A)"
+# expected: 431 Request Header Fields Too Large, 400 or 413
+```
+
+## What is the impact?
+
+A client can force large per-request allocations on the proxy and its backends, a cheap denial-of-service vector.
+
+## How to detect it?
+
+<Aside type="caution">
+  This check belongs to the aggressive suite and only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Sends one request with a single 128 KiB header and flags acceptance rather
+than a 431/400/413 rejection — a proxy with no header-size cap lets a client
+force large per-request allocations.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## How to remediate?
+
+Set conservative request-header size limits (nginx
+`large_client_header_buffers`, Apache `LimitRequestFieldSize`).
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/oversized-request-headers/) for the impact and how it is detected by each tool.

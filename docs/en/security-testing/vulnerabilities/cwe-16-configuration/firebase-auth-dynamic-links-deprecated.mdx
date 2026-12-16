@@ -1,0 +1,57 @@
+---
+title: "Firebase Authentication: Deprecated Dynamic Links"
+description: "Firebase Dynamic Links is sunset. If auth email-action/redirect URLs use page.link or *.app.goo.gl, migrate them. Reported as a manual-review item."
+vulnerability:
+  finding: "auth-dynamic-links-deprecated"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1104: Use of Unmaintained Third Party Components","href":"https://cwe.mitre.org/data/definitions/1104.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.auth.dynamic_links_deprecated"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+Firebase Dynamic Links is sunset. If auth email-action/redirect URLs use page.link or *.app.goo.gl, migrate them. Reported as a manual-review item.
+
+## Example
+
+Email action and redirect links built on Dynamic Links look like this:
+
+```txt
+https://myapp.page.link/abcd
+https://myapp.app.goo.gl/abcd
+// actionCodeSettings.dynamicLinkDomain = 'myapp.page.link'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+This is a manual-review item. Search the `actionCodeSettings` of your code and the templates in the console for `page.link` and `goo.gl` domains.
+
+## What is the impact?
+
+Firebase Dynamic Links has been shut down, so sign-in, verification and reset links break. An abandoned `page.link` domain can also be taken over to hijack the links of your users.
+
+## How to remediate?
+
+Move email-link flows to Firebase Hosting links, with `linkDomain` set to a domain you control, and update the templates in the console.
+
+```js
+const actionCodeSettings = {
+  url: 'https://app.example.com/finish-sign-in',
+  handleCodeInApp: true,
+  linkDomain: 'app.example.com',   // replaces dynamicLinkDomain
+}
+```

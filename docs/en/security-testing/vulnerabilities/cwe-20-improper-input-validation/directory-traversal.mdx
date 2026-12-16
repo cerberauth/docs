@@ -1,0 +1,41 @@
+---
+title: "Directory Traversal"
+description: "A path parameter lets a caller read files outside the directory the application meant to expose."
+vulnerability:
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {}
+  tags: ["path-traversal"]
+---
+Directory traversal, or path traversal, happens when user input is used to build a file path without being normalized and confined to an allowed directory. Sequences such as `../`, encoded variants and absolute paths escape it.
+
+## Example
+
+A path parameter reaches a file outside the intended directory:
+
+```bash
+$ curl "https://api.example.com/files?name=../../../../etc/passwd"
+root:x:0:0:root:/root:/bin/bash
+$ curl "https://api.example.com/files?name=..%2f..%2f..%2fetc%2fpasswd"
+```
+
+## What is the impact?
+
+An attacker reads arbitrary files the application can access: configuration, source code, credentials, system files.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI lists Directory Traversal in its [API vulnerabilities](/docs/vulnapi/vulnerabilities/) but has no automated scan for it yet. Test for it manually.
+
+### With ProxyAudit
+
+ProxyAudit tests the proxy layer for [nginx alias traversal](/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/nginx-alias-traversal/) and for [path normalization bypass](/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/path-normalization-access-control-bypass/). It does not test application endpoints.
+
+## How to remediate?
+
+Do not build file paths from user input. When it is unavoidable, resolve the final path, check that it stays inside the allowed base directory, and reject anything else. Prefer identifiers that map to files over file names.

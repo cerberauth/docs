@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Storage: Missing Ownership Check"
+description: "One authenticated user can overwrite another user's object (upload to users/{otherUid}/...), indicating Storage rules do not enforce ownership on the object path."
+vulnerability:
+  finding: "storage-missing-ownership"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.storage.missing_ownership"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","access-control"]
+---
+One authenticated user can overwrite another user's object (upload to users/\{otherUid\}/...), indicating Storage rules do not enforce ownership on the object path.
+
+## Example
+
+The rule checks sign-in, not whose folder it is, so Alice uploads into Bob’s folder:
+
+```txt
+match /users/{userId}/{file=**} {
+  allow write: if request.auth != null;      // missing: request.auth.uid == userId
+}
+
+await uploadBytes(ref(storage, 'users/bob/avatar.png'), evilImage)
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Any account can replace other users’ files, for instance an avatar or a document, or plant files in their space.
+
+## How to remediate?
+
+Compare the path variable with `request.auth.uid` for every user-scoped path.
+
+```txt
+allow read, write: if request.auth != null && request.auth.uid == userId;
+```

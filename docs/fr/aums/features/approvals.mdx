@@ -1,0 +1,44 @@
+---
+title: Approbation des suppressions
+description: Exigez qu'un second administrateur approuve les suppressions d'utilisateurs et d'organisations (niveau Business).
+sidebar:
+  order: 7
+---
+
+import { Aside } from '@/components/docs'
+
+Avec les approbations, aucun administrateur ne peut supprimer seul des utilisateurs : il **demande** la suppression, et un autre administrateur l'approuve. Disponible au niveau **Business**, et désactivé tant que vous ne définissez pas :
+
+```bash
+REQUIRE_DELETE_APPROVAL=true
+```
+
+## Fonctionnement
+
+1. Un administrateur qui peut modifier les utilisateurs (administrateurs d'organisation et plus) supprime un ou plusieurs utilisateurs. Après la confirmation habituelle et le motif facultatif, AUMS crée une **demande** au lieu de supprimer. Les utilisateurs restent en place.
+2. La demande apparaît dans **Approbations** (aussi lié depuis les Paramètres et depuis le tableau de bord tant que des demandes attendent), avec l'e-mail des utilisateurs, résolu par AUMS auprès du fournisseur, le motif et l'auteur de la demande.
+3. Un administrateur qui peut supprimer (propriétaires d'organisation et administrateurs de l'instance) **approuve** ou **rejette**, avec une note facultative. Approuver supprime aussitôt les utilisateurs, au nom de l'approbateur.
+
+Les règles, appliquées côté serveur :
+
+- **Personne ne décide de sa propre demande**, pas même un administrateur de l'instance.
+- Une demande n'est tranchée qu'une fois ; si deux administrateurs décident en même temps, l'un l'emporte.
+- Une demande sur laquelle personne ne décide en 7 jours expire.
+- L'administrateur qui a demandé peut **retirer** la demande tant qu'elle attend.
+- Si le fournisseur refuse toutes les suppressions d'une demande approuvée, elle est marquée **en échec** avec l'erreur, et un administrateur qui peut supprimer peut la **relancer**. Quand seules certaines échouent, la demande est appliquée et liste les échecs.
+
+Les clients de l'API peuvent aussi demander des suppressions : avec les approbations, `DELETE /api/v1/users/{id}` répond `202` avec la demande au lieu de supprimer (voir l'[API REST](/fr/docs/aums/api/)).
+
+Tout figure dans le [journal d'audit des actions admin](/fr/docs/aums/features/audit-logs/) : la demande, la décision et chaque suppression, qui nomme l'auteur de la demande. Les événements `user.delete.request`, `approval.approve` et `approval.reject` peuvent aussi aller vers un [webhook](/fr/docs/iam-administration/platform/webhooks/), par exemple pour prévenir vos approbateurs dans une messagerie.
+
+## Organisations
+
+Supprimer une **organisation du fournisseur** (la page Organisations) passe par la même revue, puisque cela retire l'accès de ses membres. Un propriétaire ou administrateur d'organisation qui supprime une ou plusieurs organisations crée une demande ; un administrateur qui peut supprimer des organisations (propriétaires et administrateurs de l'instance) l'approuve, avec les mêmes règles que ci-dessus, et l'organisation est supprimée aussitôt, au nom de l'approbateur. Les demandes concernant des utilisateurs et des organisations sont listées ensemble sous **Approbations** ; le journal d'audit consigne `organization.delete.request` et la suppression elle-même sous `organization.delete`, de sorte que les webhooks peuvent suivre les deux.
+
+Les autres actions destructrices ne sont pas encore soumises à revue : la réinitialisation de l'authentification multifacteur, la dissociation d'une identité et la suppression d'un webhook s'exécutent immédiatement.
+
+<Aside type="note">
+  Les approbations couvrent la suppression d'utilisateurs et d'organisations du
+  fournisseur. L'attribution du rôle d'administrateur de l'instance se fait dans
+  les paramètres de compte partagés.
+</Aside>

@@ -1,0 +1,56 @@
+---
+title: "Firebase Cloud Functions : Injection dans des requêtes Firestore à partir d'entrées non assainies"
+description: "Des marqueurs d'injection dans des paramètres utilisés par des requêtes provoquent des fuites d'erreurs ou des changements de comportement, signe d'une construction de requêtes non assainie. Mode agressif uniquement, charges inoffensives, aucune extraction de données."
+vulnerability:
+  finding: "functions-query-injection"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-943: Improper Neutralization of Special Elements in Data Query Logic","href":"https://cwe.mitre.org/data/definitions/943.html"}]
+  capec: [{"text":"CAPEC-248: Command Injection","href":"https://capec.mitre.org/data/definitions/248.html"}]
+  checks: {"baasguard":["firebase.functions.query_injection"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","injection"]
+---
+Des marqueurs d'injection dans des paramètres utilisés par des requêtes provoquent des fuites d'erreurs ou des changements de comportement, signe d'une construction de requêtes non assainie. Mode agressif uniquement, charges inoffensives, aucune extraction de données.
+
+## Exemple
+
+Une entrée de la requête est placée dans une requête sans être vérifiée :
+
+```js
+// vulnerable: the caller controls the field, the operator and the collection
+const { field, value } = req.body
+const snap = await db.collection('users').where(field, '==', value).get()
+// field = "isAdmin" returns privileged records; "../private" reaches another path
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Functions for Firebase :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ce résultat est déduit d'un comportement observé en boîte noire : confirmez-le dans les règles de sécurité ou la configuration du projet.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un attaquant lit ou modifie des données que la fonction n’était pas censée exposer, ou apprend le schéma grâce aux erreurs.
+
+## Comment corriger ?
+
+Ne construisez jamais de chemins de collection, noms de champs ou opérateurs à partir d’une entrée. Utilisez une liste blanche pour les champs, validez les types et appliquez l’identité de l’appelant à chaque requête.
+
+```js
+const allowed = new Set(['displayName', 'city'])
+if (!allowed.has(field)) throw new HttpsError('invalid-argument', 'unsupported field')
+const snap = await db.collection('users').where(field, '==', String(value)).limit(20).get()
+```

@@ -1,0 +1,5 @@
+# MDX content is validated by scripts/check-content.mjs. Prettier reflows JSX and
+# lists in ways that silently break Starlight components (see README).
+docs/
+package-lock.json
+node_modules/

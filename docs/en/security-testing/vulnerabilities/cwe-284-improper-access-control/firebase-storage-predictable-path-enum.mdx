@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Storage: Predictable Path Enumeration"
+description: "Objects at predictable paths (profile.jpg, users/1/avatar.png) are directly fetchable unauthenticated, so private files can be enumerated by guessing paths. Aggressive-only; fetches metadata, not bytes, with a hard request cap."
+vulnerability:
+  finding: "storage-predictable-path-enum"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-127: Directory Indexing","href":"https://capec.mitre.org/data/definitions/127.html"}]
+  checks: {"baasguard":["firebase.storage.predictable_path_enum"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage"]
+---
+Objects at predictable paths (profile.jpg, users/1/avatar.png) are directly fetchable unauthenticated, so private files can be enumerated by guessing paths. Aggressive-only; fetches metadata, not bytes, with a hard request cap.
+
+## Example
+
+Files that have a guessable name can be fetched without any credential:
+
+```bash
+for id in 1 2 3 4 5; do
+  curl -sI "https://firebasestorage.googleapis.com/v0/b/<bucket>/o/users%2F$id%2Favatar.png?alt=media" | head -1
+done
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Storage for Firebase backend:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Sequential IDs and standard names let attackers enumerate and download private files, such as documents or photos, one guess at a time.
+
+## How to remediate?
+
+Do not rely on obscure paths. Require authentication and ownership in the rules for every private file, and use random identifiers in addition.
+
+```txt
+match /users/{userId}/{file=**} {
+  allow read: if request.auth.uid == userId;
+}
+```

@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Functions : Boucle infinie de déclencheurs"
+description: "Des fonctions déclenchées par des écritures peuvent former une boucle et engendrer une facturation incontrôlée. Impossible à tester sans risque en boîte noire ; point à vérifier manuellement (déclencheurs d'écriture en cascade)."
+vulnerability:
+  finding: "functions-trigger-loop"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-834: Excessive Iteration","href":"https://cwe.mitre.org/data/definitions/834.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.functions.trigger_loop"]}
+  tags: ["firebase","cloud-functions","denial-of-service"]
+---
+Des fonctions déclenchées par des écritures peuvent former une boucle et engendrer une facturation incontrôlée. Impossible à tester sans risque en boîte noire ; point à vérifier manuellement (déclencheurs d'écriture en cascade).
+
+## Exemple
+
+Une fonction déclenchée par l’écriture d’un document écrit dans ce même document, ce qui la redéclenche :
+
+```js
+exports.onUpdate = onDocumentUpdated('items/{id}', async (event) => {
+  // every update triggers another update, forever
+  await event.data.after.ref.update({ updatedAt: FieldValue.serverTimestamp() })
+})
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Functions for Firebase :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ce point est informatif et à vérifier manuellement : il ne peut pas être prouvé depuis l'extérieur du projet, BaaSGuard le signale donc pour la couverture, sans gravité.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+C’est un point de revue manuelle. Passez en revue chaque fonction déclenchée par des écritures Firestore, Realtime Database ou Storage, et ce qu’elle écrit à son tour.
+
+## Quel est l'impact ?
+
+Une boucle exécute des milliers d’invocations par minute jusqu’à épuisement des quotas ou du budget. Les attaquants peuvent aussi la déclencher volontairement avec une écriture forgée.
+
+## Comment corriger ?
+
+Arrêtez-vous quand il n’y a rien à changer (comparez avant et après), écrivez dans un document ou une collection différents de celui qui déclenche la fonction, et définissez `maxInstances` avec des alertes de budget.
+
+```js
+if (before.status === after.status) return null   // nothing changed, stop
+```

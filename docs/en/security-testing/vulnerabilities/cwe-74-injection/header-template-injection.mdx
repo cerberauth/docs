@@ -1,0 +1,57 @@
+---
+title: "Request Header Rendered as a Server-Side Template"
+description: "The proxy renders a template engine over a reflected request header and evaluates attacker-supplied expressions."
+vulnerability:
+  finding: "header-template-injection"
+  severity: "Critical"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine","href":"https://cwe.mitre.org/data/definitions/1336.html"}]
+  checks: {"proxyaudit":["proxy.templateinjection.header_ssti"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+import { Aside } from '@/components/docs'
+
+The proxy renders a template engine over a reflected request header and evaluates attacker-supplied expressions.
+
+## Example
+
+A header value is rendered by a template engine, and the expression is evaluated:
+
+```bash
+$ curl -s https://proxy.example.com/ -H "X-Request-Id: {{7*7}}"
+... X-Request-Id: 49
+```
+
+## What is the impact?
+
+Server-side template injection escalates to file read and environment-variable disclosure on the proxy.
+
+## How to detect it?
+
+<Aside type="caution">
+  This check belongs to the aggressive suite and only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Injects a benign arithmetic expression (`7919*8039`, product `63660841`) in
+several template-engine syntaxes — `{{ }}` (Jinja2/Twig/Nunjucks),
+`{{mul }}` (Go `text/template` + sprig, as used by Caddy's `templates`
+directive), `${ }` (JSP/Spring EL), and `#{ }` (Ruby/Thymeleaf) — into
+reflected request headers (`Referer`, `User-Agent`, `X-Forwarded-Host`). A
+finding is reported only when the evaluated product appears in the response
+while a clean control request did not contain it, and the raw expression is
+not echoed verbatim — i.e. the expression was evaluated, not reflected.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## How to remediate?
+
+Never render a template engine over client-controlled input.
+Remove request headers (and any other client-supplied value) from template
+contexts, or escape them before rendering, so reflected data is treated as
+data rather than template source.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-74-injection/header-template-injection/) for the impact and how it is detected by each tool.

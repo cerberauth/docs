@@ -1,0 +1,48 @@
+---
+title: "Response Splitting via Unkeyed Input"
+description: "A CRLF sequence in an unkeyed input is reflected as a separate response header, and the cache replays it to other users."
+vulnerability:
+  finding: "response-splitting-via-cache"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-113: Improper Neutralization of CRLF Sequences in HTTP Headers ('HTTP Request/Response Splitting')","href":"https://cwe.mitre.org/data/definitions/113.html"}]
+  capec: [{"text":"CAPEC-34: HTTP Response Splitting","href":"https://capec.mitre.org/data/definitions/34.html"}]
+  checks: {"cache-detective":["cache.response_splitting"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+HTTP response splitting happens when a CRLF-encoded value that the application reflects is written as a literal, separate response header. Through an unkeyed input, the injected header is then stored by the cache.
+
+## Example
+
+A CRLF in an unkeyed input ends the header block, and the rest is cached as the response for other users:
+
+```bash
+curl "https://app.example.com/" -H $'X-Forwarded-Host: a.example\r\nSet-Cookie: session=attacker'
+# the cache stores a response with an injected Set-Cookie header
+```
+
+## What is the impact?
+
+The attacker controls response headers, and potentially the body, of what other users receive for that URL.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Injects a CRLF-encoded header or path fragment into an unkeyed input and checks whether it is reflected as a literal, separate response header. It runs after the unkeyed-header-injection check, because both manipulate the same inputs on the same live resource.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## How to remediate?
+
+Reject or strip CR and LF from any value written into a response header, use framework APIs that do this by default, and include or remove the unkeyed inputs involved.

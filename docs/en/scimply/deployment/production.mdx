@@ -1,0 +1,81 @@
+---
+title: Production checklist
+description: What to configure and put around SCIMply before a real identity provider provisions production users.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+Go through this list before you connect a production identity provider. Each item links to the page that explains it.
+
+## Must do
+
+- [ ] **Authentication is on.** `auth.type: bearer_token`, never `none`. Use a random token of at least 32 bytes. [Details](/docs/scimply/guides/authentication-and-security/)
+- [ ] **Tokens are not in the config file.** Use `token_env` or `token_files`, not `tokens`.
+- [ ] **HTTPS only.** Terminate TLS at a proxy or set `server.tls`. Identity providers will not call plain HTTP.
+- [ ] **A durable store.** `postgres`, `mysql` or `mongodb`. Not `memory`. [Choose a store](/docs/scimply/guides/choose-a-store/)
+- [ ] **Tables exist.** Set `auto_migrate: true` for the first start, or create the schema yourself.
+- [ ] **`server.base_url` is set** to the public URL, so `Location` headers and `meta.location` are correct behind a proxy.
+- [ ] **The database connection is secured** (`sslmode=require` or the MySQL and MongoDB equivalents), with a dedicated account.
+- [ ] **The config file is protected**, since it contains the database credentials.
+
+## Should do
+
+- [ ] **Rate limiting and an IP allow-list at the proxy.** SCIMply has neither.
+- [ ] **Audit log enabled** (`audit.type: json`) and shipped to your log archive or SIEM. [Observability](/docs/scimply/guides/observability/)
+- [ ] **JSON application logs** (`log.format: json`) at `info`.
+- [ ] **Database backups** and a tested restore. The database is the only state.
+- [ ] **A pinned image tag** or binary version, upgraded deliberately.
+- [ ] **Two or more replicas** behind the load balancer, if downtime matters.
+- [ ] **Monitoring.** There is no health endpoint, so alert on the TCP port and on the `401` and `5xx` rate at the proxy.
+- [ ] **A token rotation procedure**, tried once before you need it.
+
+## Verify
+
+1. `GET {base_url}/ServiceProviderConfig` with the token returns `200`, and without it returns `401`.
+2. Create, read, patch and delete a test user through the public URL.
+3. Restart the container, and check that the user is still there.
+4. Run the [compliance suite](/docs/scimply/library/guides/compliance-testing/) against the staging URL.
+5. Run the identity provider's own connection test and a first sync with one test user.
+
+## Reference configuration
+
+```yaml
+server:
+  addr: ":8080"
+  base_path: "/scim/v2"
+  base_url: "https://scim.example.com/scim/v2"
+  read_timeout: "10s"
+  write_timeout: "30s"
+  shutdown_timeout: "30s"
+
+log:
+  level: info
+  format: json
+
+audit:
+  type: json
+  output: stdout
+
+auth:
+  type: bearer_token
+  token_files:
+    - /run/secrets/scim_token
+
+store:
+  type: postgres
+  postgres:
+    dsn: "postgres://scim:REDACTED@db:5432/scimdb?sslmode=require"
+    table_prefix: "scim_"
+    max_conns: 10
+    auto_migrate: true
+
+telemetry:
+  endpoint: "https://otel-collector.example.com:4318"
+```
+
+<Aside type="tip">
+  Here TLS ends at the proxy, so `server.tls` is left out and SCIMply listens on
+  plain HTTP in a private network.
+</Aside>

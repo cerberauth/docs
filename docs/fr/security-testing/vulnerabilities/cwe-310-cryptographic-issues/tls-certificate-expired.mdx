@@ -1,0 +1,50 @@
+---
+title: "Certificat TLS expiré"
+description: "Le certificat est expiré ou pas encore valide."
+vulnerability:
+  finding: "tls-certificate-expired"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-298: Improper Validation of Certificate Expiration","href":"https://cwe.mitre.org/data/definitions/298.html"}]
+  checks: {"vulnapi":["tls.certificate_expired"],"proxyaudit":["proxy.tls.certificate"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+Le certificat est expiré ou pas encore valide.
+
+## Exemple
+
+Le certificat a dépassé sa date de fin :
+
+```bash
+$ echo | openssl s_client -connect api.example.com:443 2>/dev/null | openssl x509 -noout -dates
+notBefore=Jan  1 00:00:00 2023 GMT
+notAfter=Jan  1 00:00:00 2024 GMT
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans tls.certificate_expired
+```
+
+### Avec ProxyAudit
+
+Analysez le reverse proxy ou la passerelle d'API :
+
+```bash
+proxyaudit scan [url]
+```
+
+## Quel est l'impact ?
+
+Les clients refusent la connexion, ou les utilisateurs et intégrations apprennent à contourner la validation du certificat, ce qui supprime la protection de TLS contre l'interception.
+
+## Comment corriger ?
+
+Renouvelez le certificat et automatisez son renouvellement bien avant l'expiration (les clients ACME renouvellent 30 jours avant), avec une surveillance de la date d'expiration.

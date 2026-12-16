@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Functions: Prototype Pollution / Node Injection"
+description: "Sending __proto__/constructor.prototype keys in JSON bodies pollutes default properties that then surface in responses, indicating unsafe object merging in a Node function. Aggressive-only, benign markers, capped."
+vulnerability:
+  finding: "functions-prototype-pollution"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1321: Improperly Controlled Modification of Object Prototype Attributes ('Prototype Pollution')","href":"https://cwe.mitre.org/data/definitions/1321.html"}]
+  capec: [{"text":"CAPEC-77: Manipulating User-Controlled Variables","href":"https://capec.mitre.org/data/definitions/77.html"}]
+  checks: {"baasguard":["firebase.functions.prototype_pollution"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","injection"]
+---
+Sending __proto__/constructor.prototype keys in JSON bodies pollutes default properties that then surface in responses, indicating unsafe object merging in a Node function. Aggressive-only, benign markers, capped.
+
+## Example
+
+A body with `__proto__` merged into an object changes the defaults of every object in the process:
+
+```bash
+curl -X POST ".../updateSettings" -H "Content-Type: application/json" \
+  -d '{"__proto__":{"isAdmin":true}}'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+This finding is inferred from black-box behaviour: confirm it against the project's security rules or configuration.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Polluted defaults change authorization decisions, break the function for later callers and can lead to remote code execution through gadgets in dependencies.
+
+## How to remediate?
+
+Do not merge untrusted objects recursively. Validate input with a schema, drop `__proto__`, `constructor` and `prototype` keys, use `Object.create(null)` or `Map` for dictionaries, and keep dependencies updated.
+
+```js
+const settings = z.object({ theme: z.string(), locale: z.string() }).strict().parse(req.body)
+```

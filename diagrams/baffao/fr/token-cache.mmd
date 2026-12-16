@@ -1,0 +1,21 @@
+flowchart TD
+    need["Une route a besoin de la portée orders:read<br/>pour la ressource https://order-api.example.com"]
+    hit(["Token d'accès en cache avec exactement<br/>cette portée et cette ressource,<br/>qui n'expire pas avant refresh_skew_secs ?"])
+    use["Utiliser le token en cache"]
+    refresh["Grant refresh_token avec<br/>scope=orders:read et resource=…<br/>Un seul rafraîchissement à la fois, même entre instances"]
+    check(["Réponse du token endpoint"])
+    store["Stocker le token dans le cache de la session<br/>Remplacer le refresh token s'il a fait l'objet d'une rotation"]
+    refused["Refuser le token :<br/>il est plus large que demandé"]
+    ended["Terminer la session :<br/>invalid_grant"]
+    need --> hit
+    hit -- oui --> use
+    hit -- "non" --> refresh
+    refresh --> check
+    check -- "token conforme à la demande" --> store
+    check -- "portée plus large" --> refused
+    check -- "invalid_grant" --> ended
+    store --> use
+    classDef ok fill:#d3f9d8,stroke:#22c55e,color:#14532d
+    classDef bad fill:#ffc9c9,stroke:#ef4444,color:#7f1d1d
+    class use,store ok
+    class refused,ended bad

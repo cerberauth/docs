@@ -1,0 +1,282 @@
+---
+title: "Azure Entra ID"
+description: "Connecter AUMS et Taco à Azure Entra ID."
+sidebar:
+  order: 3
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+Les deux produits peuvent se connecter à Azure Entra ID. AUMS gère les utilisateurs et les organisations, Taco gère les clients OAuth et les API. Chaque section ci-dessous décrit la configuration pour un produit.
+
+## AUMS
+
+### Disponibilité des fonctionnalités
+
+| Fonctionnalité       | Support                                                   |
+| -------------------- | --------------------------------------------------------- |
+| Gestion utilisateurs | ✅ Complet                                                |
+| Organisations        | ✅ Via Groupes ou Attribut personnalisé (voir ci-dessous) |
+| Journaux d'audit     | ⚠️ Connexions uniquement (nécessite `AuditLog.Read.All`)  |
+
+### Configuration
+
+<Steps>
+
+1. **Inscrivez une application dans Entra ID**
+
+   Dans le [centre d'administration Microsoft Entra](https://entra.microsoft.com), allez dans **Inscriptions d'applications → Nouvelle inscription**.
+   - **Nom** : `AUMS Management` (ou tout autre nom)
+   - **Types de comptes pris en charge** : Comptes dans cet annuaire organisationnel uniquement
+   - Cliquez sur **S'inscrire**
+
+   Notez l'**ID d'application (client)** et l'**ID de l'annuaire (locataire)**.
+
+2. **Créez un secret client**
+
+   Allez dans l'inscription d'application → **Certificats et secrets → Nouveau secret client**.
+   - Entrez une description et choisissez une durée d'expiration
+   - Copiez la **Valeur** immédiatement — elle n'est affichée qu'une seule fois
+
+3. **Accordez les permissions d'API**
+
+   Allez dans **Permissions d'API → Ajouter une permission → Microsoft Graph → Permissions d'application**.
+
+   Accordez les permissions selon les fonctionnalités souhaitées :
+
+   | Fonctionnalité                                    | Permissions requises                                                                                                                      |
+   | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+   | Gestion utilisateurs                              | `User.Read.All`, `User.ReadWrite.All`                                                                                                     |
+   | Organisations (stratégie groupes)                 | `Group.ReadWrite.All`, `GroupMember.ReadWrite.All`                                                                                        |
+   | Organisations (stratégie custom_attribute)        | `User.ReadWrite.All` (déjà inclus ci-dessus)                                                                                              |
+   | Réinitialiser l'AMF                               | `UserAuthenticationMethod.ReadWrite.All`                                                                                                  |
+   | Liaison de tenant (unité administrative / groupe) | `AdministrativeUnit.ReadWrite.All` ou `GroupMember.ReadWrite.All` (voir [Administration déléguée](/fr/docs/aums/features/delegated-administration/)) |
+   | Journaux d'audit                                  | `AuditLog.Read.All`                                                                                                                       |
+
+   Après avoir ajouté les permissions, cliquez sur **Accorder le consentement administrateur**.
+
+4. **Choisissez une stratégie d'organisation**
+
+   Choisissez comment AUMS mappe les « organisations » dans votre tenant Entra. Consultez [Stratégies d'organisation](#stratégies-dorganisation) ci-dessous.
+
+5. **Définissez les variables d'environnement**
+
+   ```bash
+   PROVIDER=entra
+   ENTRA_TENANT_ID=your-tenant-id
+   ENTRA_CLIENT_ID=your-client-id
+   ENTRA_CLIENT_SECRET=your-client-secret
+
+   # Stratégie d'organisation (défaut : groups)
+   ENTRA_ORGANIZATION_STRATEGY=groups
+
+   # Requis uniquement pour ENTRA_ORGANIZATION_STRATEGY=custom_attribute :
+   # ENTRA_ORGANIZATION_ATTRIBUTE_NAME=extension_abc123_organizationId
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  Les utilisateurs créés par AUMS sont des **comptes cloud uniquement**. Le
+  `userPrincipalName` est défini sur l'adresse e-mail fournie. Cela requiert que
+  le domaine soit un **domaine vérifié** dans votre tenant Entra ID.
+</Aside>
+
+### Stratégies d'organisation
+
+Entra ID ne dispose pas d'un objet « organisation » natif. AUMS prend en charge deux approches :
+
+#### Quelle stratégie choisir ?
+
+**Utilisez `groups`** si :
+
+- Votre tenant Entra est un tenant de personnel ou B2B
+- Vos organisations client ont déjà des groupes de sécurité Entra
+- Vous avez besoin d'un CRUD complet (créer / renommer / supprimer des organisations via AUMS)
+- Les utilisateurs peuvent appartenir à plusieurs organisations
+
+**Utilisez `custom_attribute`** si :
+
+- Votre tenant Entra est un tenant externe (CIAM)
+- Les utilisateurs se sont inscrits via un flux d'inscription ou un fournisseur d'identité social
+- Vous stockez un `organizationId` par utilisateur comme attribut d'extension personnalisé
+- Vous n'avez pas besoin de créer ou supprimer des organisations via AUMS
+
+---
+
+#### Stratégie : `groups`
+
+Chaque groupe de sécurité Entra est traité comme une organisation. AUMS gère l'appartenance aux groupes pour assigner et retirer des utilisateurs des organisations.
+
+**Permissions requises :** `Group.ReadWrite.All`, `GroupMember.ReadWrite.All`
+
+**Ce que fait AUMS :**
+
+| Opération          | Appel API Graph                                       |
+| ------------------ | ----------------------------------------------------- |
+| Lister les orgs    | `GET /v1.0/groups`                                    |
+| Créer une org      | `POST /v1.0/groups` (groupe de sécurité, sans e-mail) |
+| Supprimer une org  | `DELETE /v1.0/groups/{id}`                            |
+| Lister les membres | `GET /v1.0/groups/{id}/members`                       |
+| Ajouter un membre  | `POST /v1.0/groups/{id}/members/$ref`                 |
+| Retirer un membre  | `DELETE /v1.0/groups/{id}/members/{userId}/$ref`      |
+
+**Configuration :**
+
+```bash
+ENTRA_ORGANIZATION_STRATEGY=groups
+```
+
+<Aside type="note">
+  Les invitations ne sont pas prises en charge avec cette stratégie. Ajoutez les
+  utilisateurs via la gestion des utilisateurs AUMS, puis assignez-les à une
+  organisation.
+</Aside>
+
+---
+
+#### Stratégie : `custom_attribute`
+
+Un attribut d'extension sur chaque profil utilisateur stocke l'identifiant d'organisation de l'utilisateur. AUMS dérive la liste des organisations en collectant les valeurs distinctes non nulles de cet attribut sur tous les utilisateurs.
+
+**Permissions requises :** `User.ReadWrite.All`
+
+**Ce que fait AUMS :**
+
+| Opération               | Appel API Graph                                               |
+| ----------------------- | ------------------------------------------------------------- |
+| Lister les orgs         | Dérivé de `GET /v1.0/users?$select={attr}` (toutes les pages) |
+| Lister les membres      | Filtrage de `GET /v1.0/users` par valeur d'attribut           |
+| Assigner un utilisateur | `PATCH /v1.0/users/{id}` avec `{ "{attr}": "{orgId}" }`       |
+| Retirer un utilisateur  | `PATCH /v1.0/users/{id}` avec `{ "{attr}": null }`            |
+| Créer/supprimer une org | ❌ Non supporté — retourne une erreur 405                     |
+
+**Configuration :**
+
+```bash
+ENTRA_ORGANIZATION_STRATEGY=custom_attribute
+ENTRA_ORGANIZATION_ATTRIBUTE_NAME=extension_abc123def456abc123def456abc12345_organizationId
+```
+
+**Trouver le nom de votre attribut d'extension :**
+
+Les attributs d'extension enregistrés par `b2c-extensions-app` suivent le format
+`extension_{appId sans tirets}_{nomAttribut}`. Vous pouvez les lister via :
+
+```
+GET /v1.0/applications/{b2cExtensionsAppObjectId}/extensionProperties
+```
+
+Ou trouvez le nom dans le **centre d'administration Entra → Identités externes →
+Attributs utilisateur personnalisés**.
+
+<Aside type="caution">
+  La stratégie `custom_attribute` récupère **tous les utilisateurs** pour
+  dériver la liste des organisations. Pour les tenants avec un grand nombre
+  d'utilisateurs (10 000+), cela peut être lent. Envisagez la stratégie `groups`
+  pour les grands tenants.
+</Aside>
+
+### Notes sur la gestion des utilisateurs
+
+#### E-mail et UPN
+
+Entra ID utilise le `userPrincipalName` (UPN) comme identifiant de connexion principal. AUMS définit l'UPN sur l'adresse e-mail lors de la création. Le domaine doit être un domaine vérifié dans votre tenant.
+
+#### Politique de mot de passe
+
+Lors de la création d'un utilisateur sans mot de passe, AUMS génère un mot de passe temporaire aléatoire.
+
+### Journaux d'audit
+
+Les journaux d'audit exposent les événements de connexion Entra (`/v1.0/auditLogs/signIns`). Le filtrage par ID utilisateur et plage de dates est pris en charge.
+
+<Aside type="note">
+  Les journaux de connexion sont conservés **30 jours** sur les tenants
+  gratuits/P1 et **90 jours** sur les tenants P2.
+</Aside>
+
+### Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord AUMS avec le SSO Entra ID, inscrivez une application séparée :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://login.microsoftonline.com/{tenant-id}/v2.0
+AUTH_CLIENT_ID=your-oidc-app-client-id
+AUTH_CLIENT_SECRET=your-oidc-app-client-secret
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux **URI de redirection** de l'application.
+
+## Taco
+
+### Disponibilité des fonctionnalités
+
+| Fonctionnalité      | Support               |
+| ------------------- | --------------------- |
+| Clients OAuth2/OIDC | ✅ Complet            |
+| Clients SAML        | ✅ Complet            |
+| Resource servers    | ❌ Non pris en charge |
+| Clonage de client   | ✅ Complet            |
+
+### Configuration
+
+<Steps>
+
+1. **Enregistrer une application dans Entra ID**
+
+   Dans le [Centre d'administration Microsoft Entra](https://entra.microsoft.com), allez dans **App registrations → New registration**.
+   - **Nom** : `Taco Management` (ou tout autre nom)
+   - **Types de comptes pris en charge** : Comptes de cet annuaire organisationnel uniquement
+   - Cliquez sur **Register**
+
+   Notez l'**Application (client) ID** et le **Directory (tenant) ID** depuis la page d'aperçu.
+
+2. **Créer un secret client**
+
+   Allez dans l'app registration → **Certificates & secrets → New client secret**. Saisissez une description et une période d'expiration, puis copiez immédiatement la **Value** — elle n'est affichée qu'une seule fois.
+
+3. **Accorder les permissions API**
+
+   Allez dans **API permissions → Add a permission → Microsoft Graph → Application permissions** et accordez :
+   - `Application.ReadWrite.All` — créer, modifier et supprimer des app registrations (clients OAuth2/OIDC)
+   - `Application.ReadWrite.OwnedBy` — alternative plus restrictive si vous limitez Taco aux apps qu'il a lui-même créées
+
+   Après l'ajout des permissions, cliquez sur **Grant admin consent** pour votre tenant.
+
+4. **Définir les variables d'environnement**
+
+   ```bash
+   PROVIDER=entra
+   ENTRA_TENANT_ID=your-tenant-id
+   ENTRA_CLIENT_ID=your-client-id
+   ENTRA_CLIENT_SECRET=your-client-secret
+
+   # Défaut : AzureADMyOrg
+   ENTRA_SIGN_IN_AUDIENCE=AzureADMyOrg
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  `ENTRA_SIGN_IN_AUDIENCE` s'applique à chaque client créé par Taco. Le modifier
+  ne met pas à jour rétroactivement les app registrations existantes.
+</Aside>
+
+### Notes sur la gestion des clients
+
+- Les grant types correspondent aux permission grants OAuth2 et aux indicateurs du manifest d'Entra ; Taco étiquette chaque client avec des tags `taco:grant:*` pour suivre cette correspondance, car Entra ne modélise pas les grant types comme un champ de première classe.
+- Les clients SAML sont représentés comme une **enterprise application** Entra (service principal) liée à l'app registration, via un template SAML de galerie fixe (`SAML_TEMPLATE_ID`).
+- Les resource servers ne sont pas modélisés par Taco pour ce fournisseur — gérez l'exposition des API (`identifierUris`, app roles, scopes exposés) directement dans le portail Entra.
+
+### Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord Taco avec le SSO Entra ID, enregistrez une application séparée (plateforme web, flux authorization code) :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://login.microsoftonline.com/{tenant-id}/v2.0
+AUTH_CLIENT_ID=your-oidc-app-client-id
+AUTH_CLIENT_SECRET=your-oidc-app-client-secret
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux **Redirect URIs** de l'application.

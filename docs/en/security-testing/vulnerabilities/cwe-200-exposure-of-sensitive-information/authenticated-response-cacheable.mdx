@@ -1,0 +1,57 @@
+---
+title: "Authenticated Response Marked Cacheable"
+description: "A response to an authenticated request can be stored by a shared cache or CDN, which may then serve it to another user."
+vulnerability:
+  finding: "authenticated-response-cacheable"
+  severity: "High"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"proxyaudit":["proxy.caching.authenticated_caching"],"cache-detective":["cache.authenticated_cacheable"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching"]
+---
+Per [RFC 9111 section 3.5](https://www.rfc-editor.org/rfc/rfc9111#section-3.5), a shared cache must not store a response to a request carrying `Authorization` unless the response explicitly opts back in with `must-revalidate`, `public` or `s-maxage`. A response to an authenticated request that is cacheable, and carries neither `private` nor `no-store`, can be stored by a CDN in front of the origin.
+
+## Example
+
+A response to an authenticated request is stored by the shared cache:
+
+```http
+GET /api/me HTTP/1.1
+Authorization: Bearer eyJhbGciOi...
+
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=300       # expected: private, no-store
+{"email":"alice@example.com"}
+```
+
+## What is the impact?
+
+The CDN may serve one user’s private response to another user. The finding is High, and escalates to Critical when the body or headers carry something concretely sensitive: an email address, a JWT, a `credit_card`, `api_key` or `password` field, a credit-card-shaped number, an SSN or a `Set-Cookie` header.
+
+## How to detect it?
+
+### With Cache Detective
+
+Run the scan with credentials. The check fires when the request carried a bearer token or cookies (`--bearer` or `--cookie`), the response is cacheable, it has neither `Cache-Control: private` nor `no-store`, and it has none of the three RFC 9111 opt-in directives.
+
+```bash
+cache-detective scan --url https://example.com/account --bearer "$TOKEN"
+```
+
+### With ProxyAudit
+
+Sends a request carrying credentials (a bearer token and a cookie) and checks whether the response is cacheable per RFC 9111 section 3.5 without one of that section’s opt-in directives.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Send `Cache-Control: private, no-store` (or an explicit opt-in if the response is genuinely safe to share) on every authenticated response.
+
+## References
+
+- [RFC 9111 section 3.5, Storing Responses to Authenticated Requests](https://www.rfc-editor.org/rfc/rfc9111#section-3.5)

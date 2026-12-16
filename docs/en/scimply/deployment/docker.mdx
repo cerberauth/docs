@@ -1,0 +1,152 @@
+---
+title: Deploy with Docker
+description: Run the SCIMply container with a mounted config file, then add PostgreSQL with Docker Compose.
+sidebar:
+  order: 1
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+The image `ghcr.io/cerberauth/scimply` (also `cerberauth/scimply` on Docker Hub) runs the `scimply` binary. It is built on a distroless base, runs as a non-root user and listens on the port you configure, `8080` by default. Its default command is `serve`.
+
+## Run a container
+
+SCIMply looks for `scimply.yaml` in the working directory, and the image has none. Mount your config and pass its path with `-c`:
+
+```sh
+docker run --rm \
+  -p 8080:8080 \
+  -e SCIM_TOKEN=my-secret-token \
+  -v "$(pwd)/scimply.yaml:/etc/scimply/config.yaml:ro" \
+  ghcr.io/cerberauth/scimply \
+  serve -c /etc/scimply/config.yaml
+```
+
+with this `scimply.yaml`:
+
+```yaml
+server:
+  addr: ":8080"
+  base_path: "/scim/v2"
+  base_url: "https://scim.example.com/scim/v2"
+
+auth:
+  type: bearer_token
+  token_env:
+    - SCIM_TOKEN
+
+audit:
+  type: json
+  output: stdout
+
+store:
+  type: memory
+```
+
+Pin an image tag (`v1.2.3`, or `v1` to follow a major version) instead of `latest` in production.
+
+## Docker Compose with PostgreSQL
+
+This is a complete, persistent setup: SCIMply, PostgreSQL, and secrets kept out of the config where possible.
+
+<Steps>
+
+1. **Write the config**, `scimply.yaml`:
+
+   ```yaml
+   server:
+     addr: ":8080"
+     base_path: "/scim/v2"
+     base_url: "https://scim.example.com/scim/v2"
+
+   log:
+     level: info
+     format: json
+
+   audit:
+     type: json
+     output: stdout
+
+   auth:
+     type: bearer_token
+     token_files:
+       - /run/secrets/scim_token
+
+   store:
+     type: postgres
+     postgres:
+       dsn: "postgres://scim:change-me@db:5432/scimdb?sslmode=disable"
+       auto_migrate: true
+   ```
+
+2. **Write the Compose file**, `compose.yaml`:
+
+   ```yaml
+   services:
+     scimply:
+       image: ghcr.io/cerberauth/scimply:latest
+       command: ["serve", "-c", "/etc/scimply/config.yaml"]
+       ports:
+         - "8080:8080"
+       volumes:
+         - ./scimply.yaml:/etc/scimply/config.yaml:ro
+       secrets:
+         - scim_token
+       depends_on:
+         db:
+           condition: service_healthy
+       restart: unless-stopped
+
+     db:
+       image: postgres:17
+       environment:
+         POSTGRES_USER: scim
+         POSTGRES_PASSWORD: change-me
+         POSTGRES_DB: scimdb
+       volumes:
+         - scim-data:/var/lib/postgresql/data
+       healthcheck:
+         test: ["CMD-SHELL", "pg_isready -U scim -d scimdb"]
+         interval: 5s
+         timeout: 3s
+         retries: 10
+       restart: unless-stopped
+
+   secrets:
+     scim_token:
+       file: ./scim_token.txt
+
+   volumes:
+     scim-data:
+   ```
+
+3. **Create the token and start**
+
+   ```sh
+   openssl rand -base64 32 > scim_token.txt
+   docker compose up -d
+   ```
+
+4. **Check it**
+
+   ```sh
+   curl http://localhost:8080/scim/v2/ServiceProviderConfig \
+     -H "Authorization: Bearer $(cat scim_token.txt)"
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  Replace `change-me`, and keep the DSN out of version control. SCIMply does not
+  expand environment variables inside the config file, so for real deployments
+  generate `scimply.yaml` from a secret store at deploy time.
+</Aside>
+
+Put a TLS-terminating reverse proxy such as Caddy, Traefik or nginx in front, and publish only the proxy's port. See the [production checklist](/docs/scimply/deployment/production/).
+
+## Operating notes
+
+- **Graceful shutdown.** On `SIGTERM`, SCIMply stops accepting connections, waits up to `server.shutdown_timeout` (30 seconds by default) for in-flight requests, then closes the database. Keep Docker's stop timeout above it.
+- **Health checks.** There is no health endpoint, and the discovery endpoints require the token. Check that the port accepts connections, or call `ServiceProviderConfig` with the token from your monitoring.
+- **Logs.** Application logs go to stderr and the audit log to stdout, both collected by `docker logs`.
+- **Upgrades.** Pull the new tag and recreate the container. With `auto_migrate: true`, SCIMply creates missing tables at start.

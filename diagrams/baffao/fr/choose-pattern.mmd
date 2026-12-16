@@ -1,0 +1,18 @@
+flowchart TD
+    %%{init: {"flowchart": {"nodeSpacing": 30, "rankSpacing": 45}}}%%
+    start(["Votre application appelle-t-elle<br/>des API protégées par OAuth ?"])
+    who["Elle a seulement besoin de savoir<br/>QUI est l'utilisateur"]
+    session["<b>mode session</b><br/>mode: session<br/>Votre application reçoit des en-têtes<br/>d'identité ou un JWT signé"]
+    proxy(["Le frontend peut-il faire passer ses appels d'API<br/>par Baffao ?"])
+    bff["<b>BFF</b> (recommandé)<br/>mode: bff<br/>Baffao ajoute le token d'accès.<br/>Le JavaScript ne voit jamais de token."]
+    tmb["<b>TMB</b><br/>mode: tmb<br/>Le JavaScript reçoit des tokens d'accès de courte durée,<br/>jamais de refresh token."]
+    start -- "non" --> who --> session
+    start -- "oui" --> proxy
+    proxy -- "oui" --> bff
+    proxy -- "non : le navigateur doit appeler<br/>directement les resource servers" --> tmb
+    classDef rec fill:#d3f9d8,stroke:#22c55e,color:#14532d
+    classDef mid fill:#a5d8ff,stroke:#4a9eed,color:#1e3a5f
+    classDef warn fill:#ffd8a8,stroke:#f59e0b,color:#5c3d1a
+    class bff rec
+    class session mid
+    class tmb warn

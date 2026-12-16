@@ -1,0 +1,186 @@
+---
+title: "Auth0"
+description: "Connecter AUMS et Taco à Auth0."
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+Les deux produits peuvent se connecter à Auth0. AUMS gère les utilisateurs et les organisations, Taco gère les clients OAuth et les API. Chaque section ci-dessous décrit la configuration pour un produit.
+
+## AUMS
+
+### Disponibilité des fonctionnalités
+
+| Fonctionnalité       | Support                                           |
+| -------------------- | ------------------------------------------------- |
+| Gestion utilisateurs | ✅ Complet                                        |
+| Organisations        | ✅ Organisations Auth0 natives                    |
+| Journaux d'audit     | ✅ Complet (filtrage par utilisateur, type, date) |
+
+### Configuration
+
+<Steps>
+
+1. Créez ou connectez-vous à votre tenant Auth0 :
+
+   Rendez-vous sur [manage.auth0.com](https://manage.auth0.com) et créez un tenant si vous n'en avez pas.
+
+2. Créez une application Machine-to-Machine :
+
+   Dans le tableau de bord Auth0 : **Applications → Applications → Créer une application**. Choisissez **Applications Machine to Machine** et donnez-lui un nom (ex. `AUMS Management`).
+
+3. Autorisez l'API de gestion :
+
+   Après la création, sélectionnez l'API de gestion et accordez les portées suivantes :
+
+   **Utilisateurs :**
+   - `read:users`
+   - `update:users`
+   - `create:users`
+   - `delete:users`
+   - `read:user_idp_tokens`
+   - `read:connections` — indique au formulaire de création, à l'import CSV et à `POST /users` les identifiants que prend la connexion (email, nom d'utilisateur, numéro de téléphone). Sans elle, les utilisateurs sont créés par email.
+
+   **Organisations** (plans Team et Business uniquement) :
+   - `read:organizations`
+   - `create:organizations`
+   - `update:organizations`
+   - `delete:organizations`
+   - `read:organization_members`
+   - `create:organization_members`
+   - `delete:organization_members`
+   - `read:organization_invitations`
+   - `create:organization_invitations`
+   - `delete:organization_invitations`
+
+   **Journaux** (pour l'accès aux journaux d'audit) :
+   - `read:logs`
+   - `read:logs_users`
+
+4. Copiez les identifiants :
+
+   Depuis l'onglet **Paramètres** de l'application, notez :
+   - **Domain** (ex. `your-tenant.auth0.com`)
+   - **Client ID**
+   - **Client Secret**
+
+5. Définissez les variables d'environnement :
+
+   ```bash
+   PROVIDER=auth0
+   AUTH0_DOMAIN=your-tenant.auth0.com
+   AUTH0_CLIENT_ID=your-client-id
+   AUTH0_CLIENT_SECRET=your-client-secret
+   ```
+
+</Steps>
+
+<Aside type="tip">
+  Activez **Organizations** dans votre tenant Auth0 sous **Organizations →
+  Paramètres** si vous prévoyez d'utiliser la fonctionnalité de gestion des
+  organisations sur les plans Team ou Business.
+</Aside>
+
+### Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord AUMS avec Auth0 SSO, créez une **Application Web standard** dans Auth0 et définissez :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://your-tenant.auth0.com
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux **URL de rappel autorisées** de l'application Auth0.
+
+## Taco
+
+### Disponibilité des fonctionnalités
+
+| Fonctionnalité      | Support    |
+| ------------------- | ---------- |
+| Clients OAuth2/OIDC | ✅ Complet |
+| Clients SAML        | ✅ Complet |
+| Resource servers    | ✅ Natif   |
+| Clonage de client   | ✅ Complet |
+
+### Configuration
+
+<Steps>
+
+1. Créez ou connectez-vous à votre tenant Auth0 :
+
+   Allez sur [manage.auth0.com](https://manage.auth0.com) et créez un tenant si vous n'en avez pas.
+
+2. Créez une application Machine-to-Machine :
+
+   Dans le tableau de bord Auth0 : **Applications → Applications → Create Application**. Choisissez **Machine to Machine Applications** et donnez-lui un nom (ex. `Taco Management`).
+
+3. Autorisez la Management API :
+
+   Après la création, sélectionnez la Management API et accordez les scopes suivants :
+
+   **Clients :**
+   - `read:clients`
+   - `create:clients`
+   - `update:clients`
+   - `delete:clients`
+   - `read:client_keys`
+   - `update:client_keys`
+
+   **Resource servers :**
+   - `read:resource_servers`
+   - `create:resource_servers`
+   - `update:resource_servers`
+   - `delete:resource_servers`
+
+   **Client grants** (nécessaire pour configurer les audiences en `client_credentials`) :
+   - `read:client_grants`
+   - `create:client_grants`
+   - `update:client_grants`
+   - `delete:client_grants`
+
+4. Copiez les identifiants :
+
+   Depuis l'onglet **Settings** de l'application, notez :
+   - Le **Domain** (ex. `your-tenant.auth0.com`)
+   - Le **Client ID**
+   - Le **Client Secret**
+
+5. Définissez les variables d'environnement :
+
+   ```bash
+   PROVIDER=auth0
+   AUTH0_DOMAIN=your-tenant.auth0.com
+   AUTH0_CLIENT_ID=your-m2m-client-id
+   AUTH0_CLIENT_SECRET=your-m2m-client-secret
+   ```
+
+</Steps>
+
+<Aside type="tip">
+  `AUTH0_CLIENT_ID` / `AUTH0_CLIENT_SECRET` étaient auparavant lus depuis
+  `OPENID_PROVIDER_AUTH_CLIENT_ID` / `OPENID_PROVIDER_AUTH_CLIENT_SECRET`. Ces
+  variables restent acceptées pour Auth0 (dépréciées).
+</Aside>
+
+### Notes sur la gestion des clients
+
+- Les types d'application (SPA, native, regular web, M2M) correspondent au champ `app_type` d'Auth0.
+- Les resource servers créés dans Taco apparaissent comme des **APIs** Auth0 (identifiant = audience).
+- Le clonage de client copie les grant types, callback URLs, scopes et métadonnées dans une nouvelle application Auth0.
+- Les clients SAML sont créés comme une Regular Web Application avec l'addon **SAML2 Web App** (`samlp`) activé. L'entity ID correspond au champ `audience` de l'addon, et l'URL ACS correspond à `recipient` (également ajoutée comme callback URL autorisée). Aucun scope Management API supplémentaire n'est requis en plus des scopes clients ci-dessus.
+
+### Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord Taco avec le SSO Auth0, créez une **Regular Web Application** séparée dans Auth0 et définissez :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://your-tenant.auth0.com
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux **Allowed Callback URLs** de l'application Auth0.

@@ -1,0 +1,65 @@
+---
+title: Security posture
+description: A scored inventory of your OAuth/OIDC clients with concrete findings. Every plan can run an on-demand scan; history, scheduling and exceptions need Team or Business.
+sidebar:
+  order: 7
+---
+
+Taco scans the clients of your identity provider and reports what is risky about them: an implicit grant, a wildcard redirect URI, a client nobody owns. It needs no workflow change.
+
+## What a scan does
+
+A scan lists the provider's clients (up to `PROVIDER_CLIENTS_MAX`; the result says when the list was **capped**), loads ownership, registrations and exceptions in bulk, and runs every check on every OAuth/OIDC client. It makes no provider call beyond the listing. SAML clients are not scanned yet.
+
+Checks whose data the provider cannot supply (for instance PKCE enforcement, or the last use of a client) are listed as **not evaluated**: they are never reported as passing.
+
+| Check                                 | Severity | Finding when…                                                                                 |
+| ------------------------------------- | -------- | --------------------------------------------------------------------------------------------- |
+| `redirect.wildcard`                   | critical | a redirect URI contains `*`                                                                   |
+| `auth.public-with-client-credentials` | critical | a client without authentication has the client credentials grant                              |
+| `grant.implicit`                      | high     | the implicit grant is enabled                                                                 |
+| `grant.password`                      | high     | the resource owner password grant is enabled                                                  |
+| `redirect.http`                       | high     | a redirect URI is `http://` and not loopback                                                  |
+| `pkce.not-required`                   | high     | a public client using the code grant does not have to use PKCE (when the provider reports it) |
+| `policy.blocked-grant`                | high     | the client has a grant type the platform policy blocks                                        |
+| `redirect.loopback-in-web`            | medium   | a confidential web client redirects to loopback                                               |
+| `logout.wildcard`                     | medium   | a post-logout redirect URI contains `*`                                                       |
+| `auth.spa-with-secret`                | medium   | a browser or native app uses a client secret                                                  |
+| `ownership.none`                      | medium   | no organization owns the client (plans with organizations)                                    |
+| `scope.reserved-prefix`               | medium   | a scope uses a prefix the platform policy reserves                                            |
+| `secret.old`                          | medium   | the secret is older than the platform's `maxSecretAgeDays`                                    |
+| `activity.unused`                     | medium   | no token was issued for 90 days (when the provider reports it)                                |
+| `redirect.none`                       | low      | the code grant is enabled but there is no redirect URI                                        |
+| `ownership.no-contact`                | low      | no contact and no application admin                                                           |
+| `metadata.no-name`                    | low      | the client has no name                                                                        |
+| `workflow.unmanaged`                  | info     | no registration manages the client (when the client workflow is on)                           |
+
+## Score
+
+Each client starts at 100 and loses 40 per critical finding, 20 per high, 8 per medium and 3 per low (never below 0). The score of the instance or of an organization is the mean of its clients' scores.
+
+## Accepting a risk
+
+A finding can be **accepted** for one client, with a reason and optionally an expiry. An accepted finding is kept but no longer counts in the score; once its expiry has passed it counts again.
+
+## History, schedule and events (Team and Business)
+
+- Scans and their findings are stored (the last 30 are kept), each finding with the organization that owned the client at the time: a client moved to another organization is reported under the new one at the next scan.
+- A scan runs every day at 03:00 UTC, behind a lock so only one replica runs it.
+- Scans are recorded in the audit log (`posture.scan`), and every new finding of high severity or more raises `posture.finding.new`, so the existing [webhooks](/docs/iam-administration/platform/webhooks/) deliver it.
+
+## Where to see it
+
+The **Security** entry shows the score (with the trend against the previous scan), findings per severity and a table of checks; click a count to see its findings. Each client page has a **Security** card with its findings, what to do about each and, for people with admin rights on the client, **Accept risk**. A card on the dashboard shows the score and the open critical and high findings. Scanning now is for organization owners and admins and instance admins, at most once every 5 minutes, and is audited.
+
+Members of an organization only ever see the findings of the clients their organization owns; clients nobody owns are visible to instance admins only.
+
+## Exports
+
+`GET /api/posture/export?format=csv|json|html` (signed-in session, audited as `posture.export`): CSV with one row per finding, JSON with the summary and findings, or a self-contained HTML report (inline CSS, no script) to print to PDF from the browser. Exports never contain client secrets.
+
+## Public API
+
+With the `posture:read` scope: `GET /api/v1/organizations/{organizationId}/posture` (latest scan summary) and `.../posture/findings` (cursor pagination; filters `severity`, `checkId`, `status`, `q`), scoped to the organization like `/clients`.
+
+On the Lite plan, or without a database, a scan gives the same result without storing it: there is no history.

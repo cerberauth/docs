@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Storage : Pas de validation du type de fichier"
+description: "L'envoi d'un canari inerte avec une extension dangereuse (.html, .svg) dans le propre chemin de l'appelant est accepté, signe que les règles Storage ne valident pas le type de fichier. Mode agressif uniquement, inerte et de moins de 1 Ko."
+vulnerability:
+  finding: "storage-no-filetype-validation"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-434: Unrestricted Upload of File with Dangerous Type","href":"https://cwe.mitre.org/data/definitions/434.html"}]
+  capec: [{"text":"CAPEC-17: Using Malicious Files","href":"https://capec.mitre.org/data/definitions/17.html"}]
+  checks: {"baasguard":["firebase.storage.no_filetype_validation"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","input-validation"]
+---
+L'envoi d'un canari inerte avec une extension dangereuse (.html, .svg) dans le propre chemin de l'appelant est accepté, signe que les règles Storage ne valident pas le type de fichier. Mode agressif uniquement, inerte et de moins de 1 Ko.
+
+## Exemple
+
+Un fichier HTML ou SVG est accepté dans le dossier de l’appelant et servi depuis le domaine Storage :
+
+```bash
+curl -X POST "https://firebasestorage.googleapis.com/v0/b/<bucket>/o?name=users%2F<uid>%2Fx.html" \
+  -H "Authorization: Firebase <id-token>" -H "Content-Type: text/html" \
+  --data-binary '<script>alert(document.domain)</script>'
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Storage for Firebase :
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+Ce contrôle envoie des charges intrusives et plafonnées et ne s'exécute qu'avec `--aggressive`. Les données canari qu'il écrit sont supprimées ensuite, sauf avec `--no-cleanup`.
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Du contenu actif hébergé sur votre domaine permet le XSS stocké, des pages d’hameçonnage et la distribution de logiciels malveillants qui profitent de votre réputation.
+
+## Comment corriger ?
+
+Validez le type de contenu dans les règles avec une liste blanche, et servez les fichiers des utilisateurs depuis un domaine ou avec des en-têtes qui empêchent l’exécution.
+
+```txt
+allow write: if request.auth.uid == userId
+             && request.resource.contentType in ['image/png', 'image/jpeg', 'application/pdf'];
+```

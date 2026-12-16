@@ -1,0 +1,129 @@
+---
+title: "JWT Algorithm Confusion"
+description: "JWT Algorithm Confusion, also known as HMAC confusion attack, occurs when an attacker tricks a server into verifying a JWT using a symmetric algorithm (like HS256) instead of an asymmetric one (like RS256)."
+vulnerability:
+  finding: "jwt-algorithm-confusion"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-345: Insufficient Verification of Data Authenticity","href":"https://cwe.mitre.org/data/definitions/345.html"},{"text":"CWE-347: Improper Verification of Cryptographic Signature","href":"https://cwe.mitre.org/data/definitions/347.html"},{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"}]
+  capec: [{"text":"CAPEC-475: Signature Spoofing by Improper Validation","href":"https://capec.mitre.org/data/definitions/475.html"}]
+  cves: [{"text":"CVE-2016-5431","href":"https://www.cve.org/CVERecord?id=CVE-2016-5431"},{"text":"CVE-2016-10555","href":"https://www.cve.org/CVERecord?id=CVE-2016-10555"}]
+  checks: {"vulnapi":["jwt.hmac_confusion"],"jwtop":["jwt.hmac_confusion"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","signature-verification"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Example
+
+### VulnAPI
+
+An application is expected to receive a JWT signed with an asymmetric algorithm like RS256. The server uses a public key to verify the signature.
+
+If the application is vulnerable, an attacker can:
+1. Obtain the public key (which is often public).
+2. Create a new JWT with the algorithm header set to `HS256`.
+3. Sign the JWT using the public key as the HMAC secret.
+4. Send the forged token to the server.
+
+The server, seeing `HS256` in the header, might use its public key as the secret to verify the HMAC signature, and if it doesn't strictly enforce the algorithm, the verification will succeed.
+
+### JWTop
+
+Algorithm mapping (same bit-strength):
+- RS256 / ES256 / PS256 → HS256
+- RS384 / ES384 / PS384 → HS384
+- RS512 / ES512 / PS512 → HS512
+
+#### The Confusion
+
+The attacker takes an RS256 token:
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT"
+}
+```
+
+Changes it to HS256:
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT"
+}
+```
+
+And signs it using the RSA Public Key as the HMAC secret.
+
+## How to detect it?
+
+### With VulnAPI
+
+JWT Algorithm Confusion, also known as HMAC confusion attack, occurs when an attacker tricks a server into verifying a JWT using a symmetric algorithm (like HS256) instead of an asymmetric one (like RS256). This typically happens when a server uses a public key (intended for RS256) as the secret for HS256 verification.
+
+If you want to test only the "JWT Algorithm Confusion" vulnerability, you can use the following command:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.hmac_confusion
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.hmac_confusion --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.hmac_confusion [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI supports scanning against various types of other [vulnerabilities](/docs/vulnapi/vulnerabilities/) as well.
+
+### With JWTop
+
+HMAC confusion (also known as Algorithm Confusion) exploits servers that trust the `alg` (algorithm) field in the JWT header without enforcing a specific expected algorithm.
+
+The attack works as follows:
+1. The server is configured to use an asymmetric algorithm (e.g., **RS256**) and possesses a **Public Key** for verification.
+2. An attacker changes the `alg` header from `RS256` to `HS256` (a symmetric HMAC algorithm).
+3. The attacker signs the forged token using the server's **Public Key** as the HMAC secret.
+4. If the server's verification logic is vulnerable, it sees `HS256`, looks for a "secret," and mistakenly uses the RSA Public Key it has on hand. Since the attacker used that same public key to sign the token, the signature validates.
+
+If you want to test if your server is vulnerable to the "JWT HMAC Confusion" vulnerability, you can use the `crack` command:
+
+```bash
+jwtop crack [token] --url [url] --key [public_key_path]
+```
+
+To generate a confused token, use the `exploit hmacconfusion` command:
+
+```bash
+jwtop exploit hmacconfusion [token] --key [public_key_path]
+```
+
+## What is the impact?
+
+### VulnAPI
+
+The potential security impacts of JWT Algorithm Confusion are:
+
+- **Full Authentication Bypass**: An attacker can forge tokens for any user, including administrative accounts.
+- **Unauthorized Access**: Gaining access to sensitive data and functionalities.
+- **Account Takeover**: Impersonating any user in the system.
+
+### JWTop
+
+A successful HMAC confusion attack allows an attacker to forge arbitrary JWTs, leading to full authentication bypass and unauthorized access to any user account or system functionality.
+
+## How to remediate?
+
+- **Pin the algorithm**: Explicitly configure your JWT library to accept *only* the intended algorithm (e.g. `RS256` only). Never rely on the `alg` header from the token.
+- **Validate the key type**: Ensure the key being used matches the algorithm, and never allow a public key to be used for an HMAC operation.
+- **Separate keys**: Use different keys for different purposes, and only use public keys for asymmetric verification.
+- **Use secure libraries**: Use JWT libraries that are not vulnerable to this attack and make sure they are correctly configured.
+- **Separate verification paths**: Do not use a single generic "verify" function that determines the algorithm from the token's header.

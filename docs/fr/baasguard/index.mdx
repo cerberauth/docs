@@ -1,0 +1,101 @@
+---
+title: Introduction
+description: BaaSGuard est un outil DAST boîte noire Open Source qui analyse les backends Firebase à la recherche d'erreurs de configuration de sécurité.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Bienvenue dans la documentation de BaaSGuard !
+
+## Qu'est-ce que BaaSGuard ?
+
+BaaSGuard est un outil DAST boîte noire Open Source qui analyse les backends en production d'un projet Firebase via HTTPS, comme le ferait un attaquant disposant de sa configuration web publique. Il rapporte chaque erreur de configuration trouvée avec son niveau de risque, son score CVSS 4.0, sa CWE et sa catégorie OWASP.
+
+BaaSGuard couvre tous les backends Firebase :
+* **Stockage de données** : règles Firestore et Realtime Database qui autorisent la lecture ou l'écriture publique, l'écrasement entre utilisateurs ou le listage en masse.
+* **Authentification** : inscription libre, authentification anonyme, politique de mots de passe, énumération de comptes, limites anti-force brute et révocation des jetons.
+* **Storage et Functions** : buckets publics, absence de validation des uploads, fonctions non authentifiées, problèmes de CORS et d'injection.
+* **Configuration** : secrets exposés dans Remote Config, clés d'API sans restriction, comptes de service divulgués, en-têtes Hosting et App Check absent.
+
+## Installation
+
+Avant d'effectuer votre première analyse avec BaaSGuard, vous devez le télécharger et l'installer. Veuillez suivre les instructions sur la page [Installation](/fr/docs/baasguard/installation/).
+
+<Aside type="tip">Prêt à analyser ? Suivez le guide [Première analyse](/fr/docs/baasguard/first-scan/).</Aside>
+
+## Utilisation
+
+### Analyser un projet
+
+Pour analyser tous les backends d'un projet, passez les valeurs de sa configuration web publique (`firebaseConfig`) :
+
+```bash
+baasguard scan --project-id [PROJECT_ID] --api-key [API_KEY] --app-id [APP_ID]
+```
+
+### Analyser avec une identité
+
+Les contrôles authentifiés nécessitent au moins une identité à faibles privilèges, et les contrôles entre utilisateurs en nécessitent deux :
+
+```bash
+baasguard scan --project-id [PROJECT_ID] --api-key [API_KEY] \
+  --account alice@example.com:[PASSWORD] --account bob@example.com:[PASSWORD]
+```
+
+### Analyser un seul backend
+
+Pour n'analyser qu'un backend, passez son adresse :
+
+```bash
+baasguard scan --database-url https://[PROJECT_ID]-default-rtdb.firebaseio.com
+baasguard scan --storage-bucket [PROJECT_ID].appspot.com
+baasguard scan --hosting-url https://[PROJECT_ID].web.app
+```
+
+## Résultats de sortie
+
+`baasguard scan` affiche un rapport de toutes les erreurs de configuration détectées. En voici un exemple condensé :
+
+```
+Firebase Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     firebase:my-app
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Firestore Global Public Read
+    CWE:        CWE-284 – Improper Access Control
+    CVSS 4.0:   8.7  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API1:2023
+```
+
+Consultez la référence des [Formats de sortie](/fr/docs/baasguard/reference/output-formats/) pour les champs du rapport, les formats JSON, SARIF et autres, et l'intégration CI/CD.
+
+## Vulnérabilités détectées
+
+Toutes les vulnérabilités détectées par le projet sont répertoriées à cette URL : [Vulnérabilités Firebase détectées](/fr/docs/baasguard/vulnerabilities/).
+
+> Davantage de vulnérabilités seront ajoutées dans les prochaines versions. Si vous avez des suggestions ou des demandes concernant de nouvelles vulnérabilités à inclure, n'hésitez pas à ouvrir un ticket (issue) ou à soumettre une pull request.
+
+## Options supplémentaires
+
+Consultez la [Référence de la CLI](/fr/docs/baasguard/reference/cli/) pour obtenir la documentation complète des commandes.
+
+## Télémétrie
+
+Le CLI collecte des données d'utilisation anonymes afin de contribuer à l'amélioration de l'outil : la commande exécutée, le nom (jamais la valeur) des options utilisées, le code de sortie et la durée de la commande, la version du CLI, le système d'exploitation et l'architecture, l'utilisation basique des ressources, le nombre de fois où une commande a été mal saisie (jamais ce que vous avez tapé), si le CLI a planté (jamais le message d'erreur), ainsi que quelques compteurs qui ne contiennent jamais vos données : le résultat et la durée de chaque vérification (réussie, vulnérable, ignorée ou en erreur, avec le nom et la sévérité de la vérification) et le nombre de vulnérabilités trouvées par analyse, par sévérité. Les exécutions interactives incluent aussi un identifiant d'installation et de session aléatoire, le shell et l'émulateur de terminal utilisés (parmi une liste fixe) et si la sortie est redirigée ; les exécutions en CI sont totalement anonymes. Les spans d'analyse et de vérification, qui portent le libellé de la cible (par exemple `firebase:<project-id>`) et les erreurs des vérifications, sont envoyés pour l'observabilité. Vous pouvez désactiver la télémétrie avec le drapeau (flag) `--sqa-opt-out`, ou en définissant `DO_NOT_TRACK=1` (ou `ARGVIO_DISABLED=1`).
+
+## Clause de non-responsabilité (Disclaimer)
+
+Ce scanner est fourni uniquement à des fins éducatives et d'information. Il ne doit pas être utilisé à des fins malveillantes ou pour attaquer un système sans autorisation préalable. Respectez toujours la sécurité et la vie privée d'autrui.

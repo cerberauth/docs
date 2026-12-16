@@ -1,0 +1,173 @@
+---
+title: Configuration reference
+description: Full YAML configuration reference for the scimply standalone server.
+sidebar:
+  order: 2
+---
+
+The `scimply serve` command loads a YAML config file (default `scimply.yaml`, override with `-c`).
+
+All fields are optional — omitted fields use the defaults listed below. The file is read once at startup, so restart the server after a change. Environment variables are not expanded inside the file. Only `auth.token_env` and `auth.token_files` read secrets from the environment or from files.
+
+A walkthrough is in [Getting started](/docs/scimply/getting-started/), and the settings are explained in [Choose a store](/docs/scimply/guides/choose-a-store/), [Authentication and security](/docs/scimply/guides/authentication-and-security/) and [Observability](/docs/scimply/guides/observability/).
+
+## Server
+
+```yaml
+server:
+  addr: ":8080"              # listen address
+  base_path: "/scim/v2"      # URL prefix for all SCIM endpoints (default: /scim/v2)
+  base_url: ""               # public URL of the SCIM root for Location / meta.location, e.g. "https://idp.example.com/scim/v2" (defaults to the request Host)
+  read_timeout: "5s"
+  write_timeout: "10s"
+  shutdown_timeout: "30s"    # graceful shutdown window on SIGINT/SIGTERM
+  default_page_size: 100     # resources per page when the client sends no count
+  max_page_size: 1000        # upper bound for count
+  max_bulk_ops: 100          # operations allowed in one /Bulk request
+  max_body_size: 1048576     # bytes; larger request bodies get 413
+  max_bulk_payload_size: 1048576 # bytes; /Bulk body limit, advertised as bulk.maxPayloadSize
+  tls:
+    cert_file: ""            # path to TLS certificate (PEM)
+    key_file: ""             # path to TLS private key (PEM)
+```
+
+TLS is enabled when both `cert_file` and `key_file` are set.
+
+## Logging
+
+```yaml
+log:
+  level: "info"    # debug | info | warn | error
+  format: "json"   # json | text
+```
+
+Logs are written to stderr.
+
+## Audit logging
+
+```yaml
+audit:
+  type: "none"       # none | json
+  output: "stdout"   # stdout | stderr | /path/to/file.ndjson
+```
+
+When `type` is `json`, each SCIM operation is written as an NDJSON line. Output defaults to stdout; set a file path to write to disk.
+
+## Authentication
+
+```yaml
+auth:
+  type: "none"         # none | bearer_token
+  token_env:           # environment variables holding accepted tokens
+    - "SCIM_TOKEN"
+  token_files:         # files holding accepted tokens (e.g. mounted secrets)
+    - "/run/secrets/scim_token"
+  tokens:              # plain-text tokens (avoid in production)
+    - "secret-token-1"
+```
+
+Tokens from all three sources are accepted and compared in constant time. Startup fails if a referenced variable is unset or a file is missing or empty. With `type: bearer_token` at least one token is required. With `type: none` every request is accepted.
+
+## Store
+
+```yaml
+store:
+  type: "memory"   # memory | postgres | mysql | mongodb | scim
+```
+
+### In-memory (default)
+
+No additional fields. Data is lost on restart.
+
+Database stores need their tables or collections to exist. `auto_migrate` defaults to `false`. Set it to `true` to have SCIMply create what is missing at startup.
+
+### PostgreSQL
+
+```yaml
+store:
+  type: "postgres"
+  postgres:
+    dsn: "postgres://user:pass@localhost:5432/scimdb"
+    table_prefix: "scim_"
+    max_conns: 10        # default 10
+    min_conns: 1         # default 2
+    conn_timeout: "30s"
+    auto_migrate: true   # default false
+```
+
+### MySQL / MariaDB
+
+```yaml
+store:
+  type: "mysql"
+  mysql:
+    dsn: "user:pass@tcp(localhost:3306)/scimdb?parseTime=true"
+    table_prefix: "scim_"
+    max_conns: 10
+    auto_migrate: true
+```
+
+### MongoDB
+
+```yaml
+store:
+  type: "mongodb"
+  mongodb:
+    uri: "mongodb://localhost:27017"
+    database: "scimdb"
+    collection_prefix: "scim_"
+    timeout: "30s"
+    auto_migrate: true
+```
+
+### SCIM proxy
+
+Forwards all operations to an upstream SCIM server.
+
+```yaml
+store:
+  type: "scim"
+  scim:
+    base_url: "https://upstream.example.com/scim/v2"
+    token: "upstream-bearer-token"
+    version: ""    # set to "v1" or "1.1" for a SCIM 1.1 upstream
+    timeout: "30s"
+```
+
+## Telemetry
+
+Exports traces and logs over OTLP/HTTP. When `endpoint` is empty, the standard `OTEL_EXPORTER_OTLP_*` environment variables apply.
+
+```yaml
+telemetry:
+  endpoint: ""      # e.g. "https://otel-collector.example.com:4318"
+  headers: {}       # extra HTTP headers for the exporter, e.g. authorization
+```
+
+See [Observability](/docs/scimply/guides/observability/#opentelemetry). Anonymous usage statistics are not part of this file, and you can turn them off with `--sqa-opt-out` or `DO_NOT_TRACK=1`.
+
+## Defaults at a glance
+
+| Setting                           | Default                       |
+| --------------------------------- | ----------------------------- |
+| `server.addr`                     | `:8080`                       |
+| `server.base_path`                | `/scim/v2`                    |
+| `server.read_timeout`             | `5s`                          |
+| `server.write_timeout`            | `10s`                         |
+| `server.shutdown_timeout`         | `30s`                         |
+| `server.default_page_size`        | `100`                         |
+| `server.max_page_size`            | `1000`                        |
+| `server.max_bulk_ops`             | `100`                         |
+| `server.max_body_size`            | 1 MiB                         |
+| `auth.type`                       | `none`                        |
+| `store.type`                      | `memory`                      |
+| `table_prefix`, `collection_prefix` | `scim_`                     |
+| `store.postgres.max_conns`        | `10`                          |
+| `store.postgres.min_conns`        | `2`                           |
+| `store.mysql.max_conns`           | `10`                          |
+| `store.mongodb.database`          | `scim`                        |
+| `store.*.auto_migrate`            | `false`                       |
+| `store.scim.version`              | `v2`                          |
+| `store.scim.timeout`, `store.mongodb.timeout` | `30s`             |
+| `audit.type` / `audit.output`     | `none` / `stdout`             |
+| `log.level` / `log.format`        | `info` / `json`               |

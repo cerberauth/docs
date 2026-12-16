@@ -1,0 +1,47 @@
+---
+title: "Firebase Cloud Functions : Énumération des noms de fonctions"
+description: "L'existence d'une fonction se distingue à la réponse (200/401/403 = existe, 404 = absente), ce qui permet à un attaquant de cartographier les fonctions. Indique leur nombre et un échantillon masqué."
+vulnerability:
+  finding: "functions-name-enumeration"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-118: Collect and Analyze Information","href":"https://capec.mitre.org/data/definitions/118.html"}]
+  checks: {"baasguard":["firebase.functions.function_enumeration"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","enumeration","information-disclosure"]
+---
+L'existence d'une fonction se distingue à la réponse (200/401/403 = existe, 404 = absente), ce qui permet à un attaquant de cartographier les fonctions. Indique leur nombre et un échantillon masqué.
+
+## Exemple
+
+Les fonctions existantes répondent 401, 403 ou 200, les absentes 404 :
+
+```bash
+for n in admin export backup debug test; do
+  printf "%s " $n
+  curl -s -o /dev/null -w "%{http_code}\n" "https://us-central1-<project-id>.cloudfunctions.net/$n"
+done
+# admin 403   export 401   backup 404   debug 200   test 404
+```
+
+## Comment le détecter ?
+
+### Avec BaaSGuard
+
+BaaSGuard exécute ce contrôle lors d'un scan du backend Cloud Functions for Firebase :
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Ne scannez que des projets qui vous appartiennent ou que vous êtes explicitement autorisé à tester.
+
+## Quel est l'impact ?
+
+Un attaquant cartographie les fonctions du projet et cible directement celles qui sont sensibles ou oubliées. C’est de la reconnaissance et pas une vulnérabilité en soi.
+
+## Comment corriger ?
+
+Ne comptez pas sur des noms cachés. Protégez chaque fonction par l’authentification et App Check, supprimez les fonctions de debug et de test, et évitez les noms prévisibles pour les fonctions d’administration.

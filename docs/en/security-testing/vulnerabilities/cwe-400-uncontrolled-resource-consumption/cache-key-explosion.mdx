@@ -1,0 +1,49 @@
+---
+title: "Unbounded Cache-Key Cardinality"
+description: "Every distinct query-parameter value becomes its own cache entry, so an attacker can fill the cache and force an origin request for each one."
+vulnerability:
+  finding: "cache-key-explosion"
+  severity: "Medium"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-400: Uncontrolled Resource Consumption","href":"https://cwe.mitre.org/data/definitions/400.html"}]
+  checks: {"cache-detective":["cache.key_explosion"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["denial-of-service","caching"]
+---
+import { Aside } from '@/components/docs'
+
+Most caches key on the full query string by design. If nothing caps the number of distinct entries, an attacker can fill the cache with junk and force an origin request per unique value, which defeats the cache.
+
+## Example
+
+Each value of the parameter creates a new entry, and every request goes to the origin:
+
+```bash
+for i in $(seq 1 100000); do
+  curl -s "https://app.example.com/search?q=x&cb=$i" -o /dev/null &
+done
+# each URL is a MISS: the cache fills and the origin receives the whole load
+```
+
+## What is the impact?
+
+It is an exposure assessment, not a defect in most setups: the finding is Low, and the fix is edge-side.
+
+## How to detect it?
+
+### With Cache Detective
+
+<Aside type="caution">
+  This check only runs with `--aggressive` and `--max-aggressive-requests` of at least `21`. It leaves 20 junk entries in the target’s cache.
+</Aside>
+
+Sends the resource 20 times, each with a different random value for one query parameter (its first existing one, or `cd_key`), and checks whether every value became its own cache entry, a `MISS` each time, and a `HIT` on repeating the first. Any `HIT` among the 20 means a cap, a shared overflow bucket or an unkeyed parameter, and ends the check without a finding.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive --max-aggressive-requests 21
+```
+
+## How to remediate?
+
+Rate limit requests at the edge, use a query-parameter allowlist, or normalize query strings (sort and drop unknown parameters) before they enter the cache key.

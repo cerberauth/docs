@@ -1,0 +1,52 @@
+---
+title: "Firebase Project Configuration: Web Config Embedded in Client JS"
+description: "A Firebase web config embedded in client JS is expected and used for recon. This flags only when the served config additionally leaks something unexpected, such as service-account fields."
+vulnerability:
+  finding: "apikeys-web-config-in-js"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.apikeys.web_config_in_js"]}
+  tags: ["firebase","api-keys","information-disclosure"]
+---
+A Firebase web config embedded in client JS is expected and used for recon. This flags only when the served config additionally leaks something unexpected, such as service-account fields.
+
+## Example
+
+The web config in client JavaScript is normal. It becomes a finding when it carries more than the public fields:
+
+```js
+const firebaseConfig = {
+  apiKey: "AIza...",            // public
+  authDomain: "app.firebaseapp.com",
+  projectId: "app",
+  storageBucket: "app.appspot.com",
+  // should never appear here:
+  private_key: "-----BEGIN PRIVATE KEY-----...",
+  client_email: "firebase-adminsdk-...@app.iam.gserviceaccount.com",
+}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the API Keys & Project Configuration backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The standard fields give an attacker the entry points of the project, so security must rest on rules and App Check. Service-account fields in a bundle give full privileged access.
+
+## How to remediate?
+
+Keep only the public web config in the client, restrict the API key, enforce App Check and write strict rules. Remove any secret from the bundle and rotate it.

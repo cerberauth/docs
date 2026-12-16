@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication: Email Verification Not Enforced Before Data Access"
+description: "A freshly created, unverified account obtains an ID token that can write to a configured datastore, so email verification is not enforced before data access."
+vulnerability:
+  finding: "auth-email-verification-not-enforced"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-285: Improper Authorization","href":"https://cwe.mitre.org/data/definitions/285.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.auth.email_verification_not_enforced"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+A freshly created, unverified account obtains an ID token that can write to a configured datastore, so email verification is not enforced before data access.
+
+## Example
+
+A new account never confirms its address, yet its token is accepted by the datastore:
+
+```bash
+# sign up with an address the attacker does not own, then write with the token
+curl -X PATCH ".../documents/notes/n1" -H "Authorization: Bearer <id-token>" -d '{...}'
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+Anyone can claim an email address they do not control and use the app as that person, which defeats domain-based and invitation-based access.
+
+## How to remediate?
+
+Send verification emails on sign-up and require `email_verified` in the rules and in server code before granting data access.
+
+```txt
+allow read, write: if request.auth != null && request.auth.token.email_verified == true;
+```

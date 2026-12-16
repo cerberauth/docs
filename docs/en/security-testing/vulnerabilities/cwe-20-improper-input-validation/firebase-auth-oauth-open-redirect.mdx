@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication: OAuth Open Redirect / Unvalidated continueUri"
+description: "accounts:createAuthUri accepts an off-allowlist continueUri/redirect to an attacker-controlled host instead of rejecting it with UNAUTHORIZED_DOMAIN, enabling an OAuth open-redirect."
+vulnerability:
+  finding: "auth-oauth-open-redirect"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-601: URL Redirection to Untrusted Site ('Open Redirect')","href":"https://cwe.mitre.org/data/definitions/601.html"}]
+  capec: [{"text":"CAPEC-194: Fake the Source of Data","href":"https://capec.mitre.org/data/definitions/194.html"}]
+  checks: {"baasguard":["firebase.auth.oauth_open_redirect"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","open-redirect"]
+---
+accounts:createAuthUri accepts an off-allowlist continueUri/redirect to an attacker-controlled host instead of rejecting it with UNAUTHORIZED_DOMAIN, enabling an OAuth open-redirect.
+
+## Example
+
+`createAuthUri` accepts a `continueUri` on a host that is not authorised for the project:
+
+```bash
+curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=<api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"providerId":"google.com","continueUri":"https://evil.example/callback"}'
+# expected: {"error":{"message":"UNAUTHORIZED_DOMAIN"}}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Firebase Authentication backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This check sends intrusive, capped payloads and only runs with `--aggressive`. Any canary data it writes is deleted afterwards unless `--no-cleanup` is set.
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The sign-in flow can send users, with their authorization code or token, to an attacker’s site, enabling phishing and token theft.
+
+## How to remediate?
+
+Keep the Authorized domains list in the Authentication settings to your own hosts only, remove `localhost` and wildcard-like entries from production, and validate any redirect your own code builds.

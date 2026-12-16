@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Functions: Trigger-Chaining Infinite Loop"
+description: "Write-triggered functions that fan out can loop and incur runaway billing. Not safely testable black-box; manual-review item to review write-trigger fan-out."
+vulnerability:
+  finding: "functions-trigger-loop"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-834: Excessive Iteration","href":"https://cwe.mitre.org/data/definitions/834.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.functions.trigger_loop"]}
+  tags: ["firebase","cloud-functions","denial-of-service"]
+---
+Write-triggered functions that fan out can loop and incur runaway billing. Not safely testable black-box; manual-review item to review write-trigger fan-out.
+
+## Example
+
+A function triggered by a write to a document writes to the same document, which triggers it again:
+
+```js
+exports.onUpdate = onDocumentUpdated('items/{id}', async (event) => {
+  // every update triggers another update, forever
+  await event.data.after.ref.update({ updatedAt: FieldValue.serverTimestamp() })
+})
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+This is a manual-review item. Look at every function triggered by Firestore, Realtime Database or Storage writes, and at what it writes in turn.
+
+## What is the impact?
+
+A loop runs thousands of invocations a minute until quotas or the budget run out. Attackers can also trigger it deliberately with a crafted write.
+
+## How to remediate?
+
+Stop when there is nothing to change (compare before and after), write to a different document or collection than the one that triggers the function, and set `maxInstances` with budget alerts.
+
+```js
+if (before.status === after.status) return null   // nothing changed, stop
+```

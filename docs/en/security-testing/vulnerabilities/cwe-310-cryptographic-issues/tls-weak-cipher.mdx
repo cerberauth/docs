@@ -1,0 +1,50 @@
+---
+title: "Weak TLS Cipher Suite Accepted"
+description: "The server accepts weak cipher suites such as RC4, 3DES, NULL or export ciphers."
+vulnerability:
+  finding: "tls-weak-cipher"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"}]
+  checks: {"vulnapi":["tls.cipher_weak"],"proxyaudit":["proxy.tls.cipher_strength"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+The server accepts weak cipher suites such as RC4, 3DES, NULL or export ciphers.
+
+## Example
+
+The server agrees to a cipher suite that is considered broken:
+
+```bash
+$ nmap --script ssl-enum-ciphers -p 443 api.example.com
+|   TLS_RSA_WITH_3DES_EDE_CBC_SHA - weak
+|   TLS_RSA_WITH_RC4_128_SHA - broken
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.cipher_weak
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+Weak suites can be broken or downgraded to, letting an attacker decrypt or tamper with the traffic.
+
+## How to remediate?
+
+Restrict the cipher list to modern AEAD suites (AES-GCM, ChaCha20-Poly1305), or rely on TLS 1.3.

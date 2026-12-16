@@ -1,0 +1,104 @@
+---
+title: GitHub Actions
+description: Run VulnAPI in GitHub Actions to scan your APIs for vulnerabilities and security risks before they reach production.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs'
+
+Run `vulnapi` in your GitHub Actions workflows to scan your APIs for vulnerabilities and security risks as part of your CI/CD pipeline, so they are tested **before they are deployed to production**.
+
+## Using cerberauth/vulnapi-action
+
+The [`cerberauth/vulnapi-action`](https://github.com/marketplace/actions/vulnapi-action) action installs `vulnapi` and runs the scan. The step fails when a finding reaches `severityThreshold`, and on pull requests it posts a comment listing the findings.
+
+```yaml
+- uses: cerberauth/vulnapi-action@v2
+  with:
+    curl: 'curl http://localhost:8080 -H "Authorization: Bearer eyJhbGci..."'
+```
+
+### Inputs
+
+| Input | Description | Default |
+|---|---|---|
+| `curl` | curl command of the request to scan, as with `vulnapi scan curl` | `''` |
+| `openapi` | Path or URL of the OpenAPI document to scan, as with `vulnapi scan openapi` | `''` |
+| `version` | Version to install | `latest` |
+| `scans` / `excludeScans` | Checks to run or skip, like `--scans` / `--exclude-scans` | `''` |
+| `rateLimit` | Request rate limit, like `--rate` | `''` |
+| `proxy` | Proxy URL for all requests | `''` |
+| `severityThreshold` | CVSS score above which a finding fails the step | `''` |
+| `comment` | Post or update a PR comment with the findings | `true` |
+| `scan-id` | Keeps the comments of several scans on one PR apart | `''` |
+| `output-format` / `output-path` | Also write the report to a file (exposed as the `report-path` output) | `''` |
+| `report-url` / `report-format` / `report-headers` | POST the report to an endpoint | `''` |
+| `show-all-findings`, `no-color`, `quiet` | Terminal output control | `false` |
+| `telemetry` | Anonymous usage statistics | `true` |
+| `token` | GitHub token used to call the GitHub API | `github.token` |
+
+### Example: scan on pull request
+
+```yaml
+name: API security scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  vulnapi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Scan the API
+        uses: cerberauth/vulnapi-action@v2
+        with:
+          openapi: ./openapi.json
+          severityThreshold: 7
+```
+
+### Example: upload SARIF to code scanning
+
+```yaml
+- uses: cerberauth/vulnapi-action@v2
+  id: vulnapi
+  continue-on-error: true
+  with:
+    openapi: ./openapi.json
+    output-format: sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: ${{ steps.vulnapi.outputs.report-path }}
+```
+
+<Aside type="caution">
+  Scan a staging environment rather than production, and keep tokens and credentials in [encrypted secrets](https://docs.github.com/en/actions/security-guides/encrypted-secrets), never in plain workflow files.
+</Aside>
+
+## Using the CLI directly
+
+If you need more control, install `vulnapi` in a step and run any command:
+
+```yaml
+- name: Install vulnapi
+  run: go install github.com/cerberauth/vulnapi@latest
+
+- name: Scan
+  run: vulnapi scan openapi ./openapi.json --severity-threshold 7
+```
+
+Or with the Docker image:
+
+```yaml
+- name: Scan
+  run: docker run --rm -v "$PWD":/data cerberauth/vulnapi scan openapi /data/openapi.json --severity-threshold 7
+```
+
+`vulnapi scan` exits `1` when a finding reaches `--severity-threshold` (default `1.0`), which fails the step. See [exit behaviour](/docs/vulnapi/reference/cli/#exit-behaviour).

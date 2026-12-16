@@ -1,0 +1,47 @@
+---
+title: "Firebase Cloud Functions: Function Name Enumeration"
+description: "Function existence is distinguishable by response (200/401/403 = exists, 404 = absent), letting an attacker map the function surface. Reports the count and a redacted sample."
+vulnerability:
+  finding: "functions-name-enumeration"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-118: Collect and Analyze Information","href":"https://capec.mitre.org/data/definitions/118.html"}]
+  checks: {"baasguard":["firebase.functions.function_enumeration"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","enumeration","information-disclosure"]
+---
+Function existence is distinguishable by response (200/401/403 = exists, 404 = absent), letting an attacker map the function surface. Reports the count and a redacted sample.
+
+## Example
+
+Existing functions answer 401, 403 or 200, missing ones 404:
+
+```bash
+for n in admin export backup debug test; do
+  printf "%s " $n
+  curl -s -o /dev/null -w "%{http_code}\n" "https://us-central1-<project-id>.cloudfunctions.net/$n"
+done
+# admin 403   export 401   backup 404   debug 200   test 404
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Functions for Firebase backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+An attacker maps the functions of the project and goes straight to the sensitive or forgotten ones. This is reconnaissance and not a vulnerability by itself.
+
+## How to remediate?
+
+Do not rely on hidden names. Protect each function with authentication and App Check, remove debug and test functions, and avoid predictable names for administrative ones.

@@ -1,0 +1,56 @@
+---
+title: "SSRF Reaches Internal Hosts via the Proxy"
+description: "Forwarding through the proxy reaches loopback, link-local cloud metadata endpoints and private network ranges."
+vulnerability:
+  finding: "ssrf-internal-access"
+  severity: "Critical"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-918: Server-Side Request Forgery (SSRF)","href":"https://cwe.mitre.org/data/definitions/918.html"}]
+  capec: [{"text":"CAPEC-664: Server Side Request Forgery","href":"https://capec.mitre.org/data/definitions/664.html"}]
+  checks: {"proxyaudit":["proxy.ssrf.internal_target_access"]}
+  cvss: {"score":"9.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:H/SI:L/SA:N"}
+  tags: ["ssrf"]
+---
+import { Aside } from '@/components/docs'
+
+Forwarding through the proxy reaches loopback, link-local cloud metadata endpoints and private network ranges.
+
+## Example
+
+The proxy forwards a request to an address of the internal network or to the cloud metadata service:
+
+```bash
+curl -s --request-target "http://169.254.169.254/latest/meta-data/iam/security-credentials/" https://proxy.example.com/
+curl -s --request-target "http://127.0.0.1:8080/admin" https://proxy.example.com/
+```
+
+## What is the impact?
+
+An attacker can read cloud instance credentials from the metadata service and reach services that are not exposed to the internet.
+
+## How to detect it?
+
+<Aside type="caution">
+  This check belongs to the aggressive suite and only runs with `--aggressive`. Only run it against systems you own or have explicit written permission to test.
+</Aside>
+
+Building on the open-proxy primitive, probes whether forwarding reaches the
+proxy's own loopback, link-local cloud-metadata endpoints
+(`169.254.169.254`, `metadata.google.internal`), and private RFC 1918
+ranges. Detection is differential: it first learns how the proxy answers an
+unresolvable forward, then flags only internal targets whose response is a
+success distinct from that baseline. If the proxy serves its backend for
+any authority (not forwarding), the check skips.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## How to remediate?
+
+In addition to disabling absolute-URI forwarding, apply
+egress filtering so the proxy cannot connect to loopback, link-local, and
+private ranges, and enforce IMDSv2 (session-token) on cloud instances.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-918-server-side-request-forgery/ssrf-internal-access/) for the impact and how it is detected by each tool.

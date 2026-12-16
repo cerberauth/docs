@@ -1,0 +1,51 @@
+---
+title: "Firebase Firestore: Over-Broad auth != null"
+description: "Firestore accepts a token not issued for ownership (a foreign-project token, or any authenticated/anonymous user), the signature of over-broad rules that only check auth != null instead of ownership."
+vulnerability:
+  finding: "firestore-cross-project-token"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.firestore.cross_project_token"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","access-control"]
+---
+Firestore accepts a token not issued for ownership (a foreign-project token, or any authenticated/anonymous user), the signature of over-broad rules that only check auth != null instead of ownership.
+
+## Example
+
+A rule that only checks `auth != null` accepts any valid Firebase ID token, including one issued by another project or an anonymous session:
+
+```txt
+match /documents/{id} {
+  allow read, write: if request.auth != null;
+}
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Cloud Firestore backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --foreign-token <token>
+```
+
+Only scan projects you own or are explicitly authorised to test.
+
+## What is the impact?
+
+The condition proves that someone is signed in, not who they are or that they belong to your app. Any attacker can create an account and reach all data covered by the rule.
+
+## How to remediate?
+
+Tie access to the identity and role of the caller: owner checks, custom claims, or membership documents.
+
+```txt
+allow read: if request.auth != null
+            && request.auth.token.sign_in_provider != 'anonymous'
+            && resource.data.ownerId == request.auth.uid;
+```

@@ -1,0 +1,45 @@
+---
+title: "Client-IP Header Trusted"
+description: "The proxy or backend trusts a client-supplied X-Forwarded-For, X-Real-IP or True-Client-IP header instead of the real connection peer."
+vulnerability:
+  finding: "client-ip-header-spoofing"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-348: Use of Less Trusted Source","href":"https://cwe.mitre.org/data/definitions/348.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.true_client_ip","proxy.headertrust.x_forwarded_for","proxy.headertrust.x_real_ip"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+The proxy or backend trusts a client-supplied X-Forwarded-For, X-Real-IP or True-Client-IP header instead of the real connection peer.
+
+## Example
+
+The application logs and decides on the address given by the client:
+
+```bash
+curl https://app.example.com/ -H "X-Forwarded-For: 10.0.0.5" -H "X-Real-IP: 10.0.0.5" -H "True-Client-IP: 10.0.0.5"
+# the application records 10.0.0.5, an address inside the allowed range
+```
+
+## What is the impact?
+
+A client can choose the IP address the application sees, which defeats IP-based logging, geolocation, access control and rate limiting.
+
+## How to detect it?
+
+The check sends a distinctive, non-routable marker value in the header and looks for it in the response body or headers. A response with no reflection does not prove the header is handled safely, so treat the result as a signal to investigate.
+
+Checks: `proxy.headertrust.x_forwarded_for`, `proxy.headertrust.x_real_ip`, `proxy.headertrust.true_client_ip`.
+
+Sends a spoofed value in the respective client-IP header and checks for reflection, tested independently since a proxy may honor one and not the others.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+At the edge, overwrite (not append/trust) these headers with the actual peer address, or strip them from inbound requests before forwarding.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/client-ip-header-spoofing/) for the impact and how it is detected by each tool.

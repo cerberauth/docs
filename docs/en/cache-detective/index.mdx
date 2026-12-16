@@ -1,0 +1,106 @@
+---
+title: Introduction
+description: Cache Detective is an Open Source CLI that analyzes HTTP caches and CDNs for cacheability issues, cache-key problems, cache poisoning and cache deception.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Welcome to Cache Detective Documentation!
+
+## What is Cache Detective?
+
+Cache Detective is an Open Source CLI that analyzes live URLs for HTTP cacheability, live cache state, CDN behavior and cache-related security issues. It reports every finding with its risk level, CVSS score, CWE and OWASP category.
+
+Cache Detective covers the whole caching layer in front of your service:
+* **Cacheability**: parses Cache-Control, Expires, Pragma and Vary, and the RFC 9111 status and method defaults, to determine whether a response is cacheable.
+* **Live cache state**: detects HIT, MISS, STALE, EXPIRED and BYPASS from known CDN headers, with a timing and Age heuristic fallback.
+* **CDN fingerprinting and cache keys**: identifies the fronting CDN or reverse proxy, and probes what actually varies the cache key, declared Vary headers versus unkeyed inputs.
+* **Security testing**: opt-in cache poisoning, cache deception and request smuggling probes for live, authorized targets.
+
+## Installation
+
+Before making your first scan with Cache Detective, you have to download and install it. Please follow the instructions on the [Installation](/docs/cache-detective/installation/) page.
+
+<Aside type="tip">Ready to scan? Follow the [First Scan](/docs/cache-detective/first-scan/) guide.</Aside>
+
+## Usage
+
+### Scanning a URL
+
+To analyze a single URL, execute the following command:
+
+```bash
+cache-detective scan --url [URL]
+```
+
+### Scanning a whole site
+
+To scan a list of URLs, a sitemap, a browser session or a same-origin crawl, use `--list`, `--sitemap`, `--har` or `--crawl`:
+
+```bash
+cache-detective scan --sitemap https://example.com/sitemap.xml
+cache-detective scan --url https://example.com/ --crawl
+```
+
+See [Crawl and scan a whole site](/docs/cache-detective/guides/crawl-a-site/).
+
+### Probing for cache poisoning and deception
+
+```bash
+cache-detective scan --url [URL] --aggressive
+```
+
+### Detecting drift between two scans
+
+```bash
+cache-detective diff before.json after.json
+```
+
+## Output
+
+`cache-detective scan` prints a report of every finding. Below is a condensed example:
+
+```
+Cache Behavior Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://example.com/account
+  Tool:       cache-detective 0.3.0
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Authenticated response marked cacheable
+    CWE:        CWE-524
+    CVSS 4.0:   8.1  CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N
+    OWASP:      A01:2021-Broken Access Control
+```
+
+See the [Output Formats](/docs/cache-detective/reference/output-formats/) reference for the report fields, the JSON, SARIF and other formats, and CI/CD integration.
+
+## Vulnerabilities Detected
+
+All the vulnerabilities detected by the project are listed at this URL: [Cache Vulnerabilities Detected](/docs/cache-detective/vulnerabilities/).
+
+> More vulnerabilities will be added in future releases. If you have any suggestions or requests for additional vulnerabilities to be included, please feel free to open an issue or submit a pull request.
+
+## Additional Options
+
+See the [CLI Reference](/docs/cache-detective/reference/cli/) for complete command documentation, and the [Guides](/docs/cache-detective/guides/) for crawling, drift detection and cache poisoning tests.
+
+## Telemetry
+
+The CLI collects anonymous usage data to help improve the tool: which command ran, the names (never the values) of the flags used, how the command exited and how long it took, the CLI version, OS and architecture, and basic resource usage, how often a command was mistyped (never what you typed), whether it crashed (never the crash message), plus a few counts that never contain your input: how many URLs each scan covers and where they came from (`--url`, `--list`, `--sitemap`, `--har` or `--crawl`), the outcome of each check (passed, vulnerable, skipped or error, with the check's name and severity), how long each check took and how many findings each scan reports by severity. Interactive runs also include a random install and session identifier, the shell and terminal emulator you run it in (from a fixed list) and whether its output is piped; runs in CI are fully anonymous. URLs, headers, cookies, responses and evidence are never collected. You can opt out of telemetry by passing the `--sqa-opt-out` flag, or by setting `DO_NOT_TRACK=1` (or `ARGVIO_DISABLED=1`).
+
+## Disclaimer
+
+This tool is provided for educational and informational purposes only. It should not be used for malicious purposes or to attack any system without proper authorization. Always respect the security and privacy of others.

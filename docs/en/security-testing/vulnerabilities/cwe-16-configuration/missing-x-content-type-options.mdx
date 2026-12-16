@@ -1,0 +1,51 @@
+---
+title: "X-Content-Type-Options Header Missing"
+description: "The response does not set X-Content-Type-Options: nosniff, so browsers may guess a content type different from the declared one."
+vulnerability:
+  finding: "missing-x-content-type-options"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_content_options_missing"],"proxyaudit":["proxy.headers.content_type_options"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers","input-validation"]
+---
+Without `X-Content-Type-Options: nosniff`, some browsers sniff the content of a response and may treat uploaded text or JSON as HTML or script.
+
+## Example
+
+Without `nosniff`, a browser may treat an uploaded text file as a script or a page:
+
+```http
+HTTP/2 200
+content-type: text/plain
+# missing: x-content-type-options: nosniff
+# a file served as text/plain that contains <script> may be sniffed and rendered as HTML
+```
+
+## What is the impact?
+
+Content that was served as harmless data can be interpreted as an executable type, which turns a file upload or a reflected value into cross-site scripting. VulnAPI reports it as Info and ProxyAudit scores it 5.1.
+
+## How to detect it?
+
+### With VulnAPI
+
+The `misconfiguration.http_headers` scan reports `X-Content-Type-Options Header Not Set`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### With ProxyAudit
+
+Tests for `X-Content-Type-Options: nosniff`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Add `X-Content-Type-Options: nosniff` to every response.

@@ -1,0 +1,113 @@
+---
+title: Introduction
+description: Baffao is an OAuth 2.0 and OpenID Connect backend for browser applications. It signs users in, keeps tokens on the server and gives the browser a cookie, following RFC 10017.
+hero:
+  tagline: Keep OAuth tokens out of the browser. Baffao signs users in, holds their tokens on the server and gives your frontend an HttpOnly cookie.
+  actions:
+    - text: Get started
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: View on GitHub
+      link: https://github.com/cerberauth/baffao
+      icon: github
+      variant: minimal
+sidebar:
+  order: 1
+---
+
+import { Aside, Card, CardGrid, LinkCard } from '@/components/docs'
+
+Baffao is a server that sits between a browser application and your OAuth 2.0 / OpenID Connect authorization server. It is the OAuth client, so the browser never is. It implements the backend patterns of [RFC 10017 / BCP 212, "OAuth 2.0 for Browser-Based Applications"](https://www.rfc-editor.org/rfc/rfc10017.html), as a ready-to-deploy server (`baffao-server`).
+
+## The problem
+
+A single-page application that signs users in with OAuth usually ends up with access and refresh tokens in JavaScript memory or in `localStorage`. Any script running on the page can read them: an XSS flaw, a compromised npm dependency, a malicious browser extension. A stolen refresh token lets the attacker keep access from their own machine, long after the user closes the tab.
+
+The current security guidance for browser applications, RFC 10017 (BCP 212), recommends **not handing tokens to the browser at all**. Doing that correctly is more than a login redirect:
+
+- **The login flow has many checks.** PKCE, a one-time `state`, an OIDC `nonce`, the RFC 9207 `iss` parameter against authorization server mix-up, ID Token validation and a fresh session after every login.
+- **Cookies and CSRF need care.** `__Host-` prefixed `HttpOnly` cookies, `SameSite`, a custom request header, CORS, `Sec-Fetch-Site` and `Origin` checks.
+- **Token handling is stateful.** Refresh before expiry, rotation, concurrent refreshes across instances, down-scoped tokens, revocation on logout.
+- **A proxy to your APIs is an SSRF risk.** Path traversal, open redirects and leaked headers are easy to get wrong.
+
+Baffao packages all of this once, so each application does not rebuild it.
+
+## How Baffao solves it
+
+Without Baffao, the browser is the OAuth client and holds the tokens. With Baffao, the browser only holds a cookie it cannot read, and Baffao is the OAuth client.
+
+![Without Baffao, JavaScript in the browser holds the access and refresh tokens, so any script on the page can steal them. With Baffao, the browser only holds an HttpOnly cookie, and Baffao holds the tokens, talks to the authorization server and calls your APIs.](./architecture-overview.svg)
+
+Baffao then does the work that used to live in your frontend:
+
+1. **Logs the user in.** It runs the authorization code flow with PKCE against your authorization server, validates the ID Token and creates a server-side session.
+2. **Holds the tokens.** Access and refresh tokens are stored encrypted, refreshed before they expire, and revoked on logout. They never reach the browser (except in the Token-Mediating Backend pattern, see below).
+3. **Gives the browser a cookie.** A `__Host-Http-baffao-session` cookie that is `Secure`, `HttpOnly` and `SameSite=Strict`.
+4. **Calls your APIs for the browser.** The frontend calls `/baffao/api/orders/42`. Baffao checks the request, adds the access token and forwards it to the upstream API you allow-listed.
+
+<CardGrid stagger>
+  <Card title="No tokens in JavaScript" icon="approve-check">
+    Access and refresh tokens stay on the server, encrypted at rest. An XSS flaw can no longer exfiltrate them.
+  </Card>
+  <Card title="Secure by default" icon="setting">
+    Confidential client, PKCE S256, `__Host-` cookies, CSRF header on every request, strict CORS, rate limits. Insecure settings need `dev_mode`.
+  </Card>
+  <Card title="Three RFC 10017 patterns" icon="random">
+    Backend For Frontend, Token-Mediating Backend or session-only. Pick one with a single `mode` setting.
+  </Card>
+  <Card title="Run it anywhere" icon="rocket">
+    A single static server driven by one JSON file, with in-memory, Redis or PostgreSQL storage and Prometheus metrics.
+  </Card>
+</CardGrid>
+
+## Three patterns, one `mode` setting
+
+RFC 10017 describes several architectures. Baffao implements the three that use a backend. They differ in what the browser and your application receive.
+
+![The three modes. Backend For Frontend: the browser sends a cookie to Baffao, which calls the resource servers with a bearer token. Token-Mediating Backend: Baffao returns short-lived access tokens, and the browser calls the resource servers directly. Session only: Baffao forwards requests to your application with identity headers or a signed JWT.](./three-modes.svg)
+
+| | Backend For Frontend (`bff`) | Token-Mediating Backend (`tmb`) | Session only (`session`) |
+|---|---|---|---|
+| RFC 10017 | §6.1, recommended | §6.2 | §7.1 |
+| Browser receives | A cookie. API responses through the proxy. | A cookie and short-lived access tokens on request. | A cookie. |
+| Tokens in JavaScript | Never | Access tokens only, never refresh tokens | Never |
+| Who calls the API | Baffao, on behalf of the browser | The browser, directly | Your application |
+| Choose it when | A single-page app calls OAuth-protected APIs | The frontend must call resource servers directly | A server-rendered app only needs to know who the user is |
+
+Not sure which one fits? See [Choose a pattern](/docs/baffao/choose-a-pattern/).
+
+## Typical uses
+
+**Secure a single-page application.** Run Baffao on the same origin as your React, Vue or Angular app, list your APIs as proxy routes, and replace your OAuth client library with three `fetch` calls. See [Getting started](/docs/baffao/getting-started/).
+
+**Add OpenID Connect login to an application you do not want to change.** Put Baffao in front of a server-rendered or legacy application in session mode. The application receives `x-baffao-sub`, other allow-listed claims, or a short-lived signed JWT it can verify, and no longer handles login at all.
+
+## What Baffao does not do
+
+Knowing the boundaries up front saves time:
+
+- **It does not stop malicious JavaScript from using the session.** Code running in your application's origin can still send requests while the page is open (RFC 10017 calls this client hijacking). Baffao limits the damage with narrow proxy routes and rate limits, but only preventing XSS stops it. See the [threat model](/docs/baffao/threat-model/).
+- **It is not an authorization server.** You bring a server that speaks OpenID Connect or OAuth 2.0 with metadata discovery (Baffao is tested against Ory Hydra) and register Baffao as a confidential client. See the [authorization server checklist](/docs/baffao/authorization-server-checklist/).
+- **It is one authorization server per instance**, with one redirect URI. Run one instance per authorization server.
+- **It does not host your frontend**, though it can serve static files from the same origin for simple setups.
+- **Sender-constrained tokens (DPoP), CIBA, `private_key_jwt`, mTLS, PAR and JAR** are not in the open-source distribution. They are in Baffao Enterprise.
+
+<Aside type="tip">
+  Baffao must be served from the **same origin** as your frontend, for example `https://app.example.com` for both
+  the application and `/baffao/*`. This keeps cookies, CORS and CSRF protection simple and strict.
+</Aside>
+
+## Where to go next
+
+<CardGrid>
+  <LinkCard title="Getting started" description="Run Baffao and sign a user in from your frontend in a few minutes." href="/docs/baffao/getting-started/" />
+  <LinkCard title="How it works" description="The login flow, API calls, tokens, sessions and CSRF defenses, step by step." href="/docs/baffao/how-it-works/" />
+  <LinkCard title="Choose a pattern" description="BFF, Token-Mediating Backend or session mode: a decision guide." href="/docs/baffao/choose-a-pattern/" />
+  <LinkCard title="Configuration reference" description="Every option, default and environment variable." href="/docs/baffao/configuration/" />
+  <LinkCard title="Threat model" description="Which attacks Baffao stops, and what remains your responsibility." href="/docs/baffao/threat-model/" />
+</CardGrid>
+
+## License
+
+Licensed under either of Apache License, Version 2.0 or MIT license, at your option.

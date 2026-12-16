@@ -1,0 +1,49 @@
+---
+title: "Cleartext HTTP Accepted"
+description: "The API answers plain HTTP instead of redirecting every request to HTTPS, so credentials and data can travel unencrypted."
+vulnerability:
+  finding: "tls-cleartext-http"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-319: Cleartext Transmission of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/319.html"}]
+  checks: {"vulnapi":["tls.http_accepted"],"proxyaudit":["proxy.tls.https_redirect"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+The API answers plain HTTP instead of redirecting every request to HTTPS, so credentials and data can travel unencrypted.
+
+## Example
+
+The API answers on port 80 with the data, instead of redirecting to HTTPS:
+
+```bash
+$ curl -i http://api.example.com/v1/users
+HTTP/1.1 200 OK            # expected: 301 Moved Permanently, Location: https://api.example.com/v1/users
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.http_accepted
+```
+
+### With ProxyAudit
+
+Scan the reverse proxy or API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## What is the impact?
+
+Anyone on the network path can read and modify the traffic: credentials, tokens and personal data sent over plain HTTP are exposed, and responses can be tampered with.
+
+## How to remediate?
+
+Serve the API over HTTPS only, redirect every plain-HTTP request with a 301 or 308, and send `Strict-Transport-Security` so browsers stop trying HTTP.

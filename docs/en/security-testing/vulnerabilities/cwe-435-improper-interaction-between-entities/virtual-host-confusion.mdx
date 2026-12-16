@@ -1,0 +1,41 @@
+---
+title: "Virtual-Host Confusion via Crafted Host Header"
+description: "A client-supplied Host header routes the request to a different, potentially internal, virtual host or backend."
+vulnerability:
+  finding: "virtual-host-confusion"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-441: Unintended Proxy or Intermediary ('Confused Deputy')","href":"https://cwe.mitre.org/data/definitions/441.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.vhost_confusion"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+A client-supplied Host header routes the request to a different, potentially internal, virtual host or backend.
+
+## Example
+
+The `Host` header selects a virtual host that is not meant to be public:
+
+```bash
+curl https://203.0.113.10/ -H "Host: admin.internal.example.com" -k
+curl https://app.example.com/ -H "Host: localhost"
+```
+
+## What is the impact?
+
+Internal or administrative backends that were never meant to be internet-facing become reachable through the public proxy.
+
+## How to detect it?
+
+Unlike the reflection-based checks above, this one sends a fixed list of common internal/admin hostnames (e.g. `internal-admin.local`) as the `Host` header and compares the response body against a baseline request made with the target's own host — a direct test of whether the client-supplied `Host` header can route the request to a different (potentially internal) backend, rather than just a signal that the header is trusted somewhere.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Route on the SNI/listener the connection was actually received on (or an explicit virtual-host allowlist), not the client-supplied `Host` header.
+
+See the [vulnerability page](/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/virtual-host-confusion/) for the impact and how it is detected by each tool.

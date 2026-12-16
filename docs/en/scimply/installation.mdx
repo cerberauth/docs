@@ -1,0 +1,80 @@
+---
+title: Installation
+description: Install the SCIMply server with Homebrew, Docker, a release binary or go install, and verify the download.
+sidebar:
+  order: 2
+---
+
+import { Aside, Tabs, TabItem } from '@/components/docs'
+
+SCIMply ships as one static binary, `scimply`, and as a container image whose entrypoint is that binary. Pick whichever fits how you run services.
+
+<Tabs syncKey="install">
+  <TabItem label="Docker">
+
+```sh
+docker pull ghcr.io/cerberauth/scimply
+```
+
+The image is also published on Docker Hub as `cerberauth/scimply`. It is built on a distroless base, runs as a non-root user and is published for `linux/amd64`, `linux/arm64` and `linux/arm/v7`. Tags are `latest`, `vX`, `vX.Y` and `vX.Y.Z`.
+
+See [Deploy with Docker](/docs/scimply/deployment/docker/) to run it.
+
+  </TabItem>
+  <TabItem label="Homebrew">
+
+```sh
+brew install cerberauth/tap/scimply
+```
+
+  </TabItem>
+  <TabItem label="Binary">
+
+Download the archive for your platform from the [GitHub releases page](https://github.com/cerberauth/scimply/releases). Builds exist for Linux, macOS and Windows on the common architectures. Extract it and put `scimply` on your `PATH`.
+
+  </TabItem>
+  <TabItem label="Go">
+
+```sh
+go install github.com/cerberauth/scimply/cmd/scimply@latest
+```
+
+Requires a Go toolchain. This installs the server binary. To use SCIMply inside your own Go program, see the [library installation](/docs/scimply/library/installation/) instead.
+
+  </TabItem>
+</Tabs>
+
+Check that it runs:
+
+```sh
+scimply version
+```
+
+## Verify a download
+
+Each release publishes a `checksums.txt` file, signed with [Sigstore cosign](https://docs.sigstore.dev/) and accompanied by SBOMs. Container images are signed too. After downloading the release assets, verify the signed checksums, then the archive:
+
+```sh
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp 'https://github.com/cerberauth/scimply/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+
+sha256sum --ignore-missing -c checksums.txt
+```
+
+<Aside type="note">
+  The certificate identity above matches the release workflow of the
+  `cerberauth/scimply` repository. Tighten it to the exact workflow reference
+  if your policy requires it.
+</Aside>
+
+## Usage data
+
+The `scimply` binary sends anonymous usage statistics and crash reports, never any of your data. You can turn this off at any time. See [Observability](/docs/scimply/guides/observability/#anonymous-usage-statistics) for what is collected and how to opt out.
+
+## Next steps
+
+- [Getting started](/docs/scimply/getting-started/): write a config file and start the server
+- [Deploy with Docker](/docs/scimply/deployment/docker/)

@@ -1,0 +1,49 @@
+---
+title: "Undeclared Cache-Key Input"
+description: "A request header changes the response but is not declared in Vary, so a cache can serve one variant to a request that should have received another."
+vulnerability:
+  finding: "undeclared-cache-key-input"
+  severity: "Medium"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  checks: {"proxyaudit":["proxy.caching.vary_consistency"],"cache-detective":["cache.vary_key"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching"]
+---
+The `Vary` header declares which request headers the cache must include in its key. An input that changes the response but is not declared in `Vary` lets a cache keyed only on the declared dimensions serve one variant to a request that should have received another.
+
+## Example
+
+The response changes with a header that `Vary` does not list, so the cache serves one variant to everyone:
+
+```bash
+curl https://app.example.com/ -H "Accept-Language: fr"     # French page, cached, no Vary: Accept-Language
+curl https://app.example.com/ -H "Accept-Language: en"     # still French
+```
+
+## What is the impact?
+
+It is a cache-poisoning surface whenever the input is attacker-controlled. The opposite case, a dimension declared in `Vary` with no observable effect, is reported as Info: it fragments the cache for no benefit.
+
+## How to detect it?
+
+### With Cache Detective
+
+For each of `Accept-Encoding`, `Accept-Language`, `User-Agent` and a custom header, the check sends a request that varies only that input and compares the response with a baseline. It issues extra requests but is read-only from the target’s point of view, so it does not need `--aggressive`.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+### With ProxyAudit
+
+Probes whether `Accept-Encoding`, `Accept-Language` and a custom header change the response, and compares that with the declared `Vary` header.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## How to remediate?
+
+Declare every request header the response actually varies on in `Vary`, or stop varying on it.

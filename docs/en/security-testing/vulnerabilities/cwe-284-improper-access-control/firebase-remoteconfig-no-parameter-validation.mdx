@@ -1,0 +1,47 @@
+---
+title: "Firebase Remote Config: Values Are Client-Overridable"
+description: "Remote Config values are client-overridable by design, so any security decision based on them is unsafe. A manual-review item recommending server-side enforcement; no active probe."
+vulnerability:
+  finding: "remoteconfig-no-parameter-validation"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-602: Client-Side Enforcement of Server-Side Security","href":"https://cwe.mitre.org/data/definitions/602.html"}]
+  capec: [{"text":"CAPEC-207: Removing Important Client Functionality","href":"https://capec.mitre.org/data/definitions/207.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.no_parameter_validation"]}
+  tags: ["firebase","remote-config","input-validation"]
+---
+Remote Config values are client-overridable by design, so any security decision based on them is unsafe. A manual-review item recommending server-side enforcement; no active probe.
+
+## Example
+
+An app that trusts a Remote Config value for a security decision lets the user decide, as a client can override any value:
+
+```js
+const isPremium = getValue(remoteConfig, 'is_premium').asBoolean()
+if (isPremium) unlockPremiumFeatures()      // a modified client sets it to true
+```
+
+## How to detect it?
+
+### With BaaSGuard
+
+BaaSGuard runs this check as part of a scan of the Remote Config backend:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+This is an informational, manual-review item: it cannot be proven from outside the project, so BaaSGuard reports it for coverage without a severity.
+
+Only scan projects you own or are explicitly authorised to test.
+
+This is a manual-review item. Search the client code for Remote Config values that control access, pricing, limits or security features.
+
+## What is the impact?
+
+Anyone with a modified client or a debugger bypasses the feature gate, the paywall or the limit.
+
+## How to remediate?
+
+Treat Remote Config as presentation and rollout configuration only, and enforce entitlements, limits and permissions on the server, in rules or functions.
