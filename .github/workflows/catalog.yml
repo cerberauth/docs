@@ -40,9 +40,49 @@ jobs:
           # Findings must exist in the latest release of each tool. A tool
           # with no release yet falls back to its default branch.
           jq -r '.tools[].repo' scripts/vulnerability-sources.json | while read -r repo; do
-            tag="$(gh api "repos/${repo}/releases/latest" --jq .tag_name 2>/dev/null || true)"
+            tag="$(gh release view --repo "${repo}" --json tagName --jq .tagName 2>/dev/null || true)"
             echo "${repo}: ${tag:-default branch}"
             git clone --depth 1 ${tag:+--branch "$tag"} "https://github.com/${repo}.git" "${RUNNER_TEMP}/sources/${repo#*/}"
           done
 
-      - run: node scripts/vulnerability-sync.mjs --sources "${RUNNER_TEMP}/sources" --require-all
+      - name: Check the catalog
+        run: |
+          # The findings are defined by the tools. Until a release of a tool
+          # defines them (the `feat/findings` pull requests), there is nothing
+          # to check the pages against.
+          if ! compgen -G "${RUNNER_TEMP}/sources/*/findings" > /dev/null; then
+            echo "::notice::No tool defines findings yet, the catalog is not checked."
+            exit 0
+          fi
+          node scripts/vulnerability-sync.mjs --sources "${RUNNER_TEMP}/sources" --require-all
+
+  cli:
+    name: CLI reference matches the flags of the tools
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # The binaries of the tools are built to read their flags.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - run: npm ci
+
+      - name: Fetch the security tools
+        run: |
+          # The reference documents the development version of each tool, which
+          # a release does not have yet, so the default branch is used.
+          jq -r '.tools[].repo, .libraries[].repo' scripts/vulnerability-sources.json | while read -r repo; do
+            git clone --depth 1 "https://github.com/${repo}.git" "${RUNNER_TEMP}/sources/${repo#*/}"
+          done
+
+      - run: node scripts/cli-sync.mjs --sources "${RUNNER_TEMP}/sources" --require-all
+        env:
+          # Each tool pins its own Go version in go.mod.
+          GOTOOLCHAIN: auto

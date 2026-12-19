@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-VulnAPI prend en charge trois formats de sortie : `table` (par défaut), `json` et `yaml`. Utilisez `--report-format` pour choisir le format et `--report-transport` + `--report-file` / `--report-url` pour contrôler la destination de la sortie.
+VulnAPI affiche son rapport dans le terminal (`terminal`, les tableaux ci-dessous) par défaut. Utilisez `--format` pour choisir le format d'affichage dans le terminal, `--output` avec `--output-format` pour écrire aussi le rapport dans un fichier, et `--report-url` avec `--report-format` pour l'envoyer à un point de terminaison HTTP. Formats pris en charge : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit` et `gitlab`.
 
 ## Table (par défaut)
 
@@ -49,9 +49,8 @@ Exportez un rapport JSON structuré vers un fichier :
 ```bash
 vulnapi scan curl https://api.example.com/endpoint \
   -H "Authorization: Bearer <token>" \
-  --report-format json \
-  --report-transport file \
-  --report-file report.json
+  --output-format json \
+  --output report.json
 ```
 
 La sortie JSON contient un tableau de résultats de scan, chacun avec les détails de l'opération, les métadonnées du problème, le score CVSS, la classification OWASP, et les réponses des tentatives de scan. Utilisez ce format pour un traitement automatisé, des tableaux de bord, ou le stockage d'artefacts en CI/CD.
@@ -60,9 +59,8 @@ La sortie JSON contient un tableau de résultats de scan, chacun avec les détai
 
 ```bash
 vulnapi scan curl https://api.example.com/endpoint \
-  --report-format yaml \
-  --report-transport file \
-  --report-file report.yaml
+  --output-format yaml \
+  --output report.yaml
 ```
 
 Le format YAML contient les mêmes données que le format JSON, en syntaxe YAML.
@@ -86,8 +84,8 @@ vulnapi scan curl https://api.example.com/endpoint \
   run: |
     vulnapi scan openapi ./openapi.json \
       --severity-threshold 7.0 \
-      --report-format json \
-      --report-file vulnapi-report.json
+      --output-format json \
+      --output vulnapi-report.json
   # L'étape échoue quand un résultat a un CVSS >= 7.0
 ```
 

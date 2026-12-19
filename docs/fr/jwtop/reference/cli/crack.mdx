@@ -50,6 +50,18 @@ echo <token> | jwtop crack --url <url>
 | `--other-issuer-token` | Token validement signé émis par un autre émetteur du même fournisseur d'identité, envoyé par `jwt.issuer_not_validated` |
 | `--signing-key` | Chemin ou URL de la clé privée PEM du token, utilisée pour re-signer les tokens aux claims modifiés (les tokens HMAC utilisent le secret cassé) |
 | `--max-token-lifetime` | Durée de vie au-delà de laquelle `jwt.long_lifetime` signale le token (par défaut `24h`) |
+| `--delay` | Délai entre les requêtes de sondage vers l'URL cible, ex. `200ms` (par défaut : aucun délai) |
+| `--format` | Format d'affichage dans le terminal : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` (par défaut `terminal`) |
+| `--jku-server-addr` | Adresse d'écoute d'un serveur JWKS local utilisé par le contrôle jkuinjection, ex. `0.0.0.0:8089` (doit être joignable par la cible ; le contrôle est ignoré si absente) |
+| `--no-color` | Désactiver les couleurs ANSI dans la sortie du terminal |
+| `--output` | Chemin du fichier dans lequel écrire aussi le rapport |
+| `--output-format` | Format pour `--output` : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` (par défaut `json`) |
+| `--quiet` | Ne pas afficher le rapport dans le terminal |
+| `--report-format` | Format pour `--report-url` : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` (par défaut `json`) |
+| `--report-header` | En-têtes HTTP supplémentaires pour l'envoi du rapport (`clé=valeur`) |
+| `--report-url` | Point de terminaison HTTP vers lequel envoyer le rapport (`POST`) |
+| `--show-all-findings` | Afficher tous les résultats sur la sortie standard, pas seulement les vulnérables. `--output` et `--report-url` incluent toujours tous les résultats |
+| `--x5u-server-addr` | Adresse d'écoute d'un serveur de certificats local utilisé par le contrôle x5uinjection, ex. `0.0.0.0:8090` (doit être joignable par la cible ; le contrôle est ignoré si absente) |
 
 ## Outils de cracking externes
 

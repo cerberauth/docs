@@ -28,6 +28,9 @@ Exactly one of these must be set:
 | `--sitemap` | URL of a `sitemap.xml` to scan (flat `<urlset>` only, not `<sitemapindex>`) |
 | `--har` | Path to a `.har` file to import GET/HEAD requests from |
 | `--crawl` | Crawl same-origin links starting from `--url` instead of scanning it alone |
+| `--crawl-delay` | Delay between page fetches during `--crawl` |
+| `--har-replay-headers` | Replay each `--har` entry's recorded request headers and cookies (including any session tokens in the capture); explicit `--header`/`--cookie`/`--bearer` still override them by name |
+| `--rate-limit` | Maximum probe requests per second across all concurrent resources (0 = unlimited) |
 
 ### Crawl-specific flags
 

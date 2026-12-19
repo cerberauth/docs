@@ -59,14 +59,19 @@ All `scan` and `discover` commands share these flags. HTTP client flags follow t
 | `--jwt-other-audience-token <token>` | `` | Validly signed JWT issued for another audience, sent by `jwt.audience_not_validated` |
 | `--jwt-other-issuer-token <token>` | `` | Validly signed JWT issued by another issuer of the same identity provider, sent by `jwt.issuer_not_validated` |
 | `--jwt-max-lifetime <duration>` | `24h` | JWT lifetime above which `jwt.long_lifetime` reports the token |
-| `--report-format <format>` | `table` | Output format: `table`, `json`, `yaml` |
-| `--report-transport <transport>` | `file` | Report transport: `file`, `http` |
-| `--report-file <path>` | `` | File path to write the report to |
-| `--report-url <url>` | `` | URL to send the report to (when `--report-transport http`) |
+| `--report-format <format>` | `json` | Format for `--report-url`: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--report-url <url>` | `` | URL to send the report to (HTTP `POST`) |
 | `--no-progress` | `false` | Disable the progress bar |
 | `--severity-threshold <score>` | `1.0` | CVSS score at or above which a finding exits `1` and the report goes to stderr |
 | `--only-scans-above-threshold` | `false` | Only run checks that could reach `--severity-threshold`; exits on any finding since all of them do |
 | `--allow-unsafe-methods` | `false` | Allow checks to send unsafe HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) with valid credentials |
+| `--format <format>` | `terminal` | Terminal display format: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--no-color` | `` | Disable ANSI colors in terminal output |
+| `--output <path>` | `` | File path to additionally write the report to, in the format of `--output-format` |
+| `--output-format <format>` | `json` | Format for `--output`: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--quiet` | `` | Suppress terminal display of the report |
+| `--report-header <key=value>` | `` | Additional HTTP header for the `--report-url` request (repeatable) |
+| `--show-all-findings` | `` | Show every finding on stdout, not just vulnerable ones. `--output` and `--report-url` always include every finding |
 
 > **Deprecated:** `--rate-limit` (`-r`) was replaced by `--rate`. The old flag is still accepted as an alias.
 

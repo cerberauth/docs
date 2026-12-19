@@ -59,14 +59,19 @@ Toutes les commandes `scan` et `discover` partagent ces options. Les options du 
 | `--jwt-other-audience-token <token>` | `` | JWT validement signé émis pour une autre audience, envoyé par `jwt.audience_not_validated` |
 | `--jwt-other-issuer-token <token>` | `` | JWT validement signé émis par un autre émetteur du même fournisseur d'identité, envoyé par `jwt.issuer_not_validated` |
 | `--jwt-max-lifetime <duration>` | `24h` | Durée de vie au-delà de laquelle `jwt.long_lifetime` signale le token |
-| `--report-format <format>` | `table` | Format de sortie : `table`, `json`, `yaml` |
-| `--report-transport <transport>` | `file` | Transport du rapport : `file`, `http` |
-| `--report-file <path>` | `` | Chemin du fichier où écrire le rapport |
-| `--report-url <url>` | `` | URL vers laquelle envoyer le rapport (avec `--report-transport http`) |
+| `--report-format <format>` | `json` | Format pour `--report-url` : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--report-url <url>` | `` | URL vers laquelle envoyer le rapport (`POST` HTTP) |
 | `--no-progress` | `false` | Désactiver la barre de progression |
 | `--severity-threshold <score>` | `1.0` | Score CVSS à partir duquel un résultat entraîne le code `1` et le rapport est écrit sur stderr |
 | `--only-scans-above-threshold` | `false` | N'exécute que les contrôles pouvant atteindre `--severity-threshold` ; échoue sur n'importe quel résultat puisque tous peuvent l'atteindre |
 | `--allow-unsafe-methods` | `false` | Autorise les contrôles à envoyer des méthodes HTTP non sûres (`POST`, `PUT`, `PATCH`, `DELETE`) avec des identifiants valides |
+| `--format <format>` | `terminal` | Format d'affichage dans le terminal : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--no-color` | `` | Désactiver les couleurs ANSI dans la sortie du terminal |
+| `--output <path>` | `` | Chemin du fichier dans lequel écrire aussi le rapport, au format de `--output-format` |
+| `--output-format <format>` | `json` | Format pour `--output` : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--quiet` | `` | Ne pas afficher le rapport dans le terminal |
+| `--report-header <key=value>` | `` | En-tête HTTP supplémentaire pour la requête `--report-url` (répétable) |
+| `--show-all-findings` | `` | Afficher tous les résultats sur la sortie standard, pas seulement les vulnérables. `--output` et `--report-url` incluent toujours tous les résultats |
 
 > **Déprécié :** `--rate-limit` (`-r`) a été remplacé par `--rate`. L'ancienne option est toujours acceptée en tant qu'alias.
 
