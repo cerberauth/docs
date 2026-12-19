@@ -1,0 +1,47 @@
+---
+title: "En-tête de requête rendu comme un modèle côté serveur"
+description: "Le proxy applique un moteur de modèles à un en-tête de requête réfléchi et évalue des expressions fournies par l'attaquant."
+vulnerability:
+  finding: "header-template-injection"
+  severity: "Critical"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine","href":"https://cwe.mitre.org/data/definitions/1336.html"}]
+  checks: {"proxyaudit":["proxy.templateinjection.header_ssti"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+import { Aside } from '@/components/docs'
+
+Le proxy applique un moteur de modèles à un en-tête de requête réfléchi et évalue des expressions fournies par l'attaquant.
+
+## Exemple
+
+La valeur d'un en-tête est rendue par un moteur de modèles, et l'expression est évaluée :
+
+```bash
+$ curl -s https://proxy.example.com/ -H "X-Request-Id: {{7*7}}"
+... X-Request-Id: 49
+```
+
+## Quel est l'impact ?
+
+L'injection de modèle côté serveur dégénère en lecture de fichiers et en divulgation des variables d'environnement du proxy.
+
+## Comment le détecter ?
+
+<Aside type="caution">
+  Ce contrôle fait partie de la suite agressive et ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Injecte une expression arithmétique bénigne (`7919*8039`, produit `63660841`) dans plusieurs syntaxes de moteurs de modèles — `{{ }}` (Jinja2/Twig/Nunjucks), `{{mul }}` (Go `text/template` + sprig, comme dans la directive `templates` de Caddy), `${ }` (JSP/Spring EL) et `#{ }` (Ruby/Thymeleaf) — dans des en-têtes de requête réfléchis (`Referer`, `User-Agent`, `X-Forwarded-Host`). Un constat n'est signalé que si le produit évalué apparaît dans la réponse alors qu'une requête témoin propre ne le contenait pas, et que l'expression brute n'est pas renvoyée telle quelle — c'est-à-dire que l'expression a été évaluée, et non simplement reflétée.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## Comment corriger ?
+
+N'appliquez jamais un moteur de modèles à une entrée contrôlée par le client. Retirez les en-têtes de requête (et toute autre valeur fournie par le client) des contextes de modèle, ou échappez-les avant le rendu, afin que les données réfléchies soient traitées comme des données et non comme du code de modèle.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-74-injection/header-template-injection/) pour l'impact et la façon dont chaque outil la détecte.

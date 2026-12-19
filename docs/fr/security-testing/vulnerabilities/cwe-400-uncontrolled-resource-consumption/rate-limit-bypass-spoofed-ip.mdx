@@ -1,0 +1,49 @@
+---
+title: "Limitation de débit contournée via un en-tête d'IP client usurpé"
+description: "Une limitation de débit basée sur un en-tête d'IP fourni par le client peut être réinitialisée en faisant tourner une adresse usurpée."
+vulnerability:
+  finding: "rate-limit-bypass-spoofed-ip"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  checks: {"proxyaudit":["proxy.ratelimit.spoofed_ip_bypass"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["rate-limiting","access-control"]
+---
+import { Aside } from '@/components/docs'
+
+Une limitation de débit basée sur un en-tête d'IP fourni par le client peut être réinitialisée en faisant tourner une adresse usurpée.
+
+## Exemple
+
+La limite est comptée par adresse lue dans un en-tête : une nouvelle valeur à chaque requête réinitialise donc le compteur :
+
+```bash
+for i in $(seq 1 200); do
+  curl -s -o /dev/null -w "%{http_code} " https://api.example.com/login -H "X-Forwarded-For: 10.0.$((i/250)).$((i%250))"
+done
+# 401 401 401 ...   never 429
+```
+
+## Quel est l'impact ?
+
+La limitation n'offre aucune protection contre la force brute ou les abus, puisque chaque requête peut prétendre venir d'un nouveau client.
+
+## Comment le détecter ?
+
+<Aside type="caution">
+  Ce contrôle fait partie de la suite agressive et ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Pour un proxy qui limite le débit, le pousse jusqu'à la limitation, confirme qu'une requête simple est toujours limitée, puis fait repasser la réponse en succès en faisant tourner une IP usurpée dans `X-Forwarded-For`, `X-Real-IP`, `True-Client-IP`, `X-Client-IP` ou `X-Forwarded`. Un en-tête qui réinitialise la limite est un contournement confirmé ; le contrôle est ignoré lorsqu'aucune limitation n'est observée.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## Comment corriger ?
+
+Basez la limitation de débit sur le pair réel de la connexion, et ne faites confiance à un en-tête d'IP client que lorsqu'il provient d'un amont connu et de confiance (voir [usurpation d'en-tête d'IP client](/fr/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/client-ip-header-spoofing/)).
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/rate-limit-bypass-spoofed-ip/) pour l'impact et la façon dont chaque outil la détecte.

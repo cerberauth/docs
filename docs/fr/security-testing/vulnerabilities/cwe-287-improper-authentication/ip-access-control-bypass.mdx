@@ -1,0 +1,41 @@
+---
+title: "Contrôle d'accès par IP contourné via un en-tête d'IP client usurpé"
+description: "Une liste d'autorisation ou de refus d'adresses IP qui fait confiance à X-Forwarded-For ou X-Real-IP peut être contournée en usurpant une adresse de bouclage."
+vulnerability:
+  finding: "ip-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-290: Authentication Bypass by Spoofing","href":"https://cwe.mitre.org/data/definitions/290.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.acl_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+Une liste d'autorisation ou de refus d'adresses IP qui fait confiance à X-Forwarded-For ou X-Real-IP peut être contournée en usurpant une adresse de bouclage.
+
+## Exemple
+
+La règle fait confiance à un en-tête que le client peut définir : l'attaquant présente donc l'adresse autorisée :
+
+```bash
+curl -i https://app.example.com/internal                              # 403
+curl -i https://app.example.com/internal -H "X-Forwarded-For: 127.0.0.1"   # 200
+```
+
+## Quel est l'impact ?
+
+Les chemins internes et d'administration protégés uniquement par l'adresse du client deviennent accessibles depuis n'importe où sur Internet.
+
+## Comment le détecter ?
+
+Contrairement aux contrôles précédents basés sur la réflexion, celui-ci sonde une liste fixe de chemins internes ou d'administration courants et compare la réponse avec et sans en-tête `X-Forwarded-For`/`X-Real-IP` de bouclage usurpé — un test direct pour savoir si un contrôle d'accès par IP (ou une limitation de débit en aval basée sur le même en-tête) peut être contourné, plutôt qu'un simple signal que l'en-tête est utilisé quelque part.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Appliquez les contrôles d'accès par IP et les limitations de débit sur l'adresse réelle du pair TCP, et non sur un en-tête fourni par le client ; si un proxy de confiance doit légitimement transmettre l'IP d'origine du client, écrasez l'en-tête en périphérie (sans l'ajouter ni lui faire confiance).
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/ip-access-control-bypass/) pour l'impact et la façon dont chaque outil la détecte.

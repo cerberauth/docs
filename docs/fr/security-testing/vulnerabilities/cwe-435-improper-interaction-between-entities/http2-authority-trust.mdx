@@ -1,0 +1,47 @@
+---
+title: "Pseudo-en-tête HTTP/2 :authority pris pour argent comptant"
+description: "Le proxy fait confiance à un pseudo-en-tête HTTP/2 :authority fourni par le client sans le valider par rapport à ses hôtes virtuels."
+vulnerability:
+  finding: "http2-authority-trust"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  checks: {"proxyaudit":["proxy.protocol.h2_authority_trust"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["http2","header-trust"]
+---
+import { Aside } from '@/components/docs'
+
+Le proxy fait confiance à un pseudo-en-tête HTTP/2 :authority fourni par le client sans le valider par rapport à ses hôtes virtuels.
+
+## Exemple
+
+Le `:authority` d'une requête HTTP/2 désigne un autre hôte virtuel que celui de la connexion TLS :
+
+```bash
+curl --http2 https://public.example.com/ --connect-to ::public.example.com: -H "Host: internal.example.com"
+# or in a raw frame:  :authority = internal.example.com
+```
+
+## Quel est l'impact ?
+
+C'est l'équivalent HTTP/2 de l'injection d'en-tête Host : il peut influencer le routage, les clés de cache et la génération d'URL absolues.
+
+## Comment le détecter ?
+
+<Aside type="caution">
+  Ce contrôle fait partie de la suite agressive et ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Sur une connexion HTTP/2 forcée, envoie une valeur marqueur distinctive et non routable comme pseudo-en-tête `:authority` et ne signale un constat que si le proxy la reflète (dans le corps ou un en-tête de réponse) alors qu'une requête témoin propre ne le fait pas — le proxy fait confiance à un `:authority` fourni par le client qu'il n'a jamais validé. C'est l'équivalent HTTP/2 de l'injection d'en-tête Host : il peut influencer le routage, les clés de cache et la génération d'URL absolues via le plan de contrôle h2. Face à une cible HTTP/1.1 uniquement (sans ALPN `h2`), le contrôle est ignoré.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## Comment corriger ?
+
+Validez le `:authority` par rapport aux hôtes virtuels configurés du proxy, et assurez-vous que la conversion `:authority`→`Host` vers le backend est cohérente et canonisée.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/http2-authority-trust/) pour l'impact et la façon dont chaque outil la détecte.

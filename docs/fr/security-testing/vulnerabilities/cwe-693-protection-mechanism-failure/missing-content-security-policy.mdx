@@ -1,0 +1,54 @@
+---
+title: "En-tête Content-Security-Policy absent"
+description: "La réponse n'a pas d'en-tête Content-Security-Policy restreignant les origines d'où peuvent être chargés les scripts, les styles et les autres ressources."
+vulnerability:
+  finding: "missing-content-security-policy"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_csp_missing"],"proxyaudit":["proxy.headers.csp"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+Une Content-Security-Policy indique au navigateur quelles sources de scripts, de styles, de frames et d'autres ressources il peut considérer comme fiables. Sans elle, le navigateur exécute tout ce que contient la page.
+
+## Exemple
+
+Sans politique, un script injecté s'exécute avec les mêmes droits que la page :
+
+```http
+HTTP/2 200
+content-type: text/html
+# missing: content-security-policy: default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'
+```
+
+## Quel est l'impact ?
+
+Une politique limite les dégâts du cross-site scripting et de l'injection de contenu. Sans elle, une seule faille d'injection suffit à un attaquant pour exécuter des scripts arbitraires dans la session de l'utilisateur.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Le scan `misconfiguration.http_headers` signale l'absence de l'en-tête `Content-Security-Policy`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Avec ProxyAudit
+
+Vérifie la présence d'un en-tête `Content-Security-Policy`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Ajoutez une `Content-Security-Policy` qui restreint les sources de scripts, de styles et de ressources à ce dont l'application a réellement besoin. Commencez en mode rapport seul pour découvrir ce qui casse, puis appliquez-la.
+
+## Références
+
+- [MDN: Content-Security-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP)

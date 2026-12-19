@@ -1,0 +1,50 @@
+---
+title: "Protection contre le clickjacking absente"
+description: "La réponse ne définit ni X-Frame-Options ni directive CSP frame-ancestors : n'importe quel site peut donc l'intégrer dans une frame."
+vulnerability:
+  finding: "clickjacking-protection-missing"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_csp_frame_ancestors_missing","misconfiguration.http_headers_frame_options_missing"],"proxyaudit":["proxy.headers.frame_options"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+Le clickjacking trompe un utilisateur pour qu'il clique sur une page encadrée de façon invisible dans une page malveillante. Les navigateurs l'empêchent lorsque la réponse porte `X-Frame-Options` ou une directive `frame-ancestors` dans son `Content-Security-Policy`.
+
+## Exemple
+
+N'importe quel site peut charger la page dans une frame invisible et inciter les utilisateurs à cliquer dessus :
+
+```html
+<iframe src="https://app.example.com/settings/delete-account"
+        style="opacity:0.0001; position:absolute; top:0; left:0; width:100%; height:100%"></iframe>
+<button>Win a prize</button>   <!-- the click lands on the hidden "Delete" button -->
+```
+
+## Quel est l'impact ?
+
+Un attaquant peut faire exécuter à un utilisateur des actions dans une application authentifiée, comme confirmer un paiement ou modifier un paramètre, sans qu'il s'en rende compte.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Le scan `misconfiguration.http_headers` signale `X-Frame-Options Header Not Set` et `CSP Frame Ancestors Not Set`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Avec ProxyAudit
+
+Vérifie la présence de `X-Frame-Options` **ou** d'une directive CSP `frame-ancestors`. L'une ou l'autre suffit.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Définissez `X-Frame-Options: DENY` (ou `SAMEORIGIN`), ou `Content-Security-Policy: frame-ancestors 'none'` (ou une origine précise).

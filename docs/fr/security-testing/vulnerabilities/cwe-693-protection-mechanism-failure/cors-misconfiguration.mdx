@@ -1,0 +1,64 @@
+---
+title: "Mauvaise configuration CORS"
+description: "Des en-têtes Cross-Origin Resource Sharing qui reflètent des origines arbitraires, autorisent les identifiants avec un joker, acceptent l'origine null ou sont absents sur une API."
+vulnerability:
+  finding: "cors-misconfiguration"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"},{"text":"CWE-346: Origin Validation Error","href":"https://cwe.mitre.org/data/definitions/346.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_wildcard"],"proxyaudit":["proxy.headers.cors"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cors"]
+---
+CORS indique aux navigateurs quelles origines peuvent lire les réponses d'un serveur. Une politique permissive permet à un site malveillant, visité par un utilisateur authentifié, de lire les données de cet utilisateur depuis l'API.
+
+## Exemple
+
+L'API reflète n'importe quelle origine et autorise les identifiants : un site malveillant peut donc lire la réponse d'un visiteur connecté :
+
+```http
+GET /api/me HTTP/1.1
+Origin: https://evil.example
+Cookie: session=<victim>
+
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: https://evil.example
+Access-Control-Allow-Credentials: true
+```
+
+## Quel est l'impact ?
+
+Le cas le plus grave est une `Origin` arbitraire reflétée dans `Access-Control-Allow-Origin` avec `Access-Control-Allow-Credentials: true`. N'importe quel site web peut alors envoyer des requêtes avec identifiants et lire les réponses. Des en-têtes CORS absents ou génériques (joker) sont informatifs.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI signale un en-tête `Access-Control-Allow-Origin` absent et un en-tête permissif comme Info, et une `Origin` arbitraire reflétée avec `Access-Control-Allow-Credentials: true` comme High. Ils font partie du scan `misconfiguration.http_headers` ; la réflexion a son propre ID, `misconfiguration.http_headers_cors_origin_reflection`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Avec ProxyAudit
+
+Envoie des requêtes inter-origines vers une liste fixe de chemins courants d'API et de compte avec une `Origin` usurpée (une origine marqueur contrôlée par l'attaquant, et l'origine littérale `null`) ainsi qu'une requête preflight `OPTIONS`, et inspecte directement les en-têtes de réponse `Access-Control-*`. Il signale :
+
+- une `Origin` arbitraire reflétée dans `Access-Control-Allow-Origin` combinée à `Access-Control-Allow-Credentials: true`,
+- un joker `Access-Control-Allow-Origin: *` combiné à `Access-Control-Allow-Credentials: true`,
+- l'origine littérale `null` acceptée,
+- une requête preflight qui accorde un accès avec identifiants à une origine arbitraire,
+- un `Access-Control-Max-Age` supérieur à la durée pendant laquelle un navigateur majeur met en cache une requête preflight (2 heures).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Validez `Origin` par rapport à une liste d'autorisation explicite et ne la reflétez jamais telle quelle. Ne combinez jamais une origine joker avec `Access-Control-Allow-Credentials: true`, ne considérez jamais `null` comme une origine valide, et définissez `Access-Control-Max-Age` à une valeur courte et choisie délibérément.
+
+## Références
+
+- [MDN: Cross-Origin Resource Sharing](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS)

@@ -1,0 +1,43 @@
+---
+title: "Réponse sensible sans no-store / no-cache"
+description: "Une réponse JSON qui contient des données personnelles ou des jetons n'a ni Cache-Control no-store ni no-cache : les navigateurs et les caches partagés peuvent donc la conserver."
+vulnerability:
+  finding: "sensitive-response-missing-no-store"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.info_disclosure"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching","information-disclosure"]
+---
+Une réponse de type JSON contenant des données personnelles ou des jetons (une adresse e-mail, un JWT, un champ `api_key`, `password` ou `csrf_token`, un numéro ayant la forme d'une carte bancaire, un numéro de sécurité sociale) sans `Cache-Control: no-store` et `no-cache` à la fois. [OWASP WSTG-ATHN-06](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/06-Testing_for_Browser_Cache_Weaknesses) demande les deux directives, renforcées par `must-revalidate`, `max-age=0` et `s-maxage=0` en défense en profondeur sur les pages sensibles.
+
+## Exemple
+
+Une réponse JSON contenant des données personnelles ne porte aucune directive pour la garder hors des caches :
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+{"email":"alice@example.com","iban":"FR76..."}
+# missing: Cache-Control: no-store
+```
+
+## Quel est l'impact ?
+
+Les données sensibles peuvent être stockées dans l'historique du navigateur et dans les caches intermédiaires, puis lues plus tard par quelqu'un d'autre.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+Vérifié sur chaque ressource explorée, que la requête soit authentifiée ou non.
+
+```bash
+cache-detective scan --url https://example.com/ --crawl
+```
+
+## Comment corriger ?
+
+Envoyez `Cache-Control: no-store, no-cache` sur chaque réponse qui contient des données sensibles, et ajoutez `must-revalidate`, `max-age=0` et `s-maxage=0` sur les pages les plus sensibles.

@@ -1,0 +1,59 @@
+---
+title: "Déni de service par empoisonnement de cache (CPDoS)"
+description: "Une requête qui fait échouer l'origine est stockée par le cache, qui rejoue ensuite l'erreur aux visiteurs ordinaires."
+vulnerability:
+  finding: "cache-poisoned-denial-of-service"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.cpdos"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["denial-of-service","cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+Le déni de service par empoisonnement de cache reproduit les trois variantes de la divulgation originale de 2019 sur le [CPDoS](https://cpdos.org/) : l'attaquant envoie une requête que le cache accepte mais que l'origine rejette, et le cache stocke l'erreur obtenue pour la vraie ressource.
+
+## Exemple
+
+Un en-tête que le cache n'inclut pas dans sa clé fait échouer l'origine, et l'erreur est stockée pour l'URL normale :
+
+```bash
+curl -i https://app.example.com/ -H "X-Oversize: $(head -c 20000 /dev/zero | tr '\0' A)"
+# HTTP/2 400   cache-status: stored
+curl -i https://app.example.com/       # every visitor now gets the 400
+```
+
+## Quel est l'impact ?
+
+La page devient indisponible pour tous les visiteurs jusqu'à l'expiration de l'entrée de cache, avec une seule requête de l'attaquant.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce contrôle ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Chaque variante est une paire empoisonnement puis confirmation : provoquer une erreur de l'origine, puis vérifier qu'une requête **simple** ultérieure reçoit la même erreur.
+
+- **HTTP Header Oversize (HHO)** : un bloc d'en-têtes surdimensionné que le cache accepte mais que la limite plus basse de l'origine rejette. Signalé uniquement lorsque l'erreur est encore servie quelques secondes plus tard.
+- **HTTP Method Override (HMO)** : un en-tête de remplacement de méthode (`X-HTTP-Method-Override`, `X-Method-Override` ou `X-HTTP-Method`) défini à `DELETE`, `PUT` ou `PATCH`, que l'origine honore et que le cache ignore. La sévérité augmente lorsque le statut obtenu n'a pas de sémantique de cache par défaut selon la RFC 9110 section 15.1.
+- **HTTP Meta Character (HMC)** : un caractère de contrôle (NUL, CR ou LF) injecté dans la valeur d'un paramètre de requête existant, rejeté par l'origine alors que le cache n'utilise que le chemin dans sa clé. Il faut une ressource avec au moins un paramètre de requête.
+
+Le contrôle s'arrête après la première variante confirmée par ressource.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## Comment corriger ?
+
+Ne mettez pas en cache les réponses d'erreur, ou seulement très brièvement. Faites appliquer au cache et à l'origine les mêmes limites de taille d'en-tête, ignorez ou supprimez les en-têtes de remplacement de méthode en périphérie, et validez l'entrée avant que le cache décide de stocker la réponse.
+
+## Références
+
+- [CPDoS: Cache-Poisoned Denial-of-Service](https://cpdos.org/)

@@ -1,0 +1,41 @@
+---
+title: "Traversée de répertoire"
+description: "Un paramètre de chemin permet à un appelant de lire des fichiers en dehors du répertoire que l'application voulait exposer."
+vulnerability:
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {}
+  tags: ["path-traversal"]
+---
+La traversée de répertoire, ou traversée de chemin, se produit lorsqu'une entrée utilisateur sert à construire un chemin de fichier sans être normalisée ni confinée à un répertoire autorisé. Des séquences comme `../`, leurs variantes encodées et les chemins absolus permettent d'en sortir.
+
+## Exemple
+
+Un paramètre de chemin atteint un fichier situé en dehors du répertoire prévu :
+
+```bash
+$ curl "https://api.example.com/files?name=../../../../etc/passwd"
+root:x:0:0:root:/root:/bin/bash
+$ curl "https://api.example.com/files?name=..%2f..%2f..%2fetc%2fpasswd"
+```
+
+## Quel est l'impact ?
+
+Un attaquant lit des fichiers arbitraires auxquels l'application a accès : configuration, code source, identifiants, fichiers système.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI liste la traversée de répertoire dans ses [vulnérabilités d'API](/fr/docs/vulnapi/vulnerabilities/) mais ne dispose pas encore de scan automatisé pour celle-ci. Testez-la manuellement.
+
+### Avec ProxyAudit
+
+ProxyAudit teste la couche proxy pour la [traversée d'alias nginx](/fr/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/nginx-alias-traversal/) et pour le [contournement de la normalisation de chemin](/fr/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/path-normalization-access-control-bypass/). Il ne teste pas les points de terminaison de l'application.
+
+## Comment corriger ?
+
+Ne construisez pas de chemins de fichiers à partir d'entrées utilisateur. Lorsque c'est inévitable, résolvez le chemin final, vérifiez qu'il reste dans le répertoire de base autorisé et rejetez tout le reste. Préférez des identifiants qui correspondent à des fichiers plutôt que des noms de fichiers.

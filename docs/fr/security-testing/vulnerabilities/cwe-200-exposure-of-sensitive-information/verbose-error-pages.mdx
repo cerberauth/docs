@@ -1,0 +1,45 @@
+---
+title: "Une page d'erreur verbeuse divulgue des détails internes"
+description: "Des pages d'erreur du proxy ou de ses backends divulguent des traces d'appels, des chemins de fichiers du backend ou des noms d'hôtes internes."
+vulnerability:
+  finding: "verbose-error-pages"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-209: Generation of Error Message Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/209.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.verbose_errors"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Des pages d'erreur du proxy ou de ses backends divulguent des traces d'appels, des chemins de fichiers du backend ou des noms d'hôtes internes.
+
+## Exemple
+
+Une réponse d'erreur divulgue la pile d'appels, les chemins de fichiers et l'hôte interne :
+
+```http
+HTTP/1.1 500 Internal Server Error
+
+java.lang.NullPointerException
+  at com.acme.billing.InvoiceService.load(InvoiceService.java:88)
+  at /srv/app/releases/20240312/...
+upstream: http://10.0.4.17:8080
+```
+
+## Quel est l'impact ?
+
+Des détails internes aident un attaquant à cartographier l'infrastructure, à identifier les logiciels et leurs versions, et à préparer des attaques plus ciblées.
+
+## Comment le détecter ?
+
+Déclenche des réponses d'erreur via un chemin inexistant et une requête avec un en-tête `Range` mal formé, puis inspecte les corps à la recherche de traces d'appels, de chemins de fichiers du backend ou de noms d'hôtes internes.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Configurez des pages d'erreur génériques pour le proxy et chaque backend ; ne renvoyez jamais de traces d'appels ni de chemins internes aux clients.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/verbose-error-pages/) pour l'impact et la façon dont chaque outil la détecte.

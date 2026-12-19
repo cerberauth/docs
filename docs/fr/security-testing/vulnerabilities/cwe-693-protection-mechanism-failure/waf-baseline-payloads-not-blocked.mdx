@@ -1,0 +1,42 @@
+---
+title: "Charges d'attaque de base non bloquées"
+description: "Aucun WAF ni couche de filtrage ne bloque les charges classiques d'injection SQL, de cross-site scripting et de traversée de chemin."
+vulnerability:
+  finding: "waf-baseline-payloads-not-blocked"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  checks: {"proxyaudit":["proxy.waf.baseline_payloads"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["waf"]
+---
+Aucun WAF ni couche de filtrage ne bloque les charges classiques d'injection SQL, de cross-site scripting et de traversée de chemin.
+
+## Exemple
+
+Des charges classiques atteignent l'application, et aucune ne reçoit de page de blocage :
+
+```bash
+curl "https://app.example.com/search?q=' OR 1=1--"                        # 200
+curl "https://app.example.com/search?q=<script>alert(1)</script>"          # 200
+curl "https://app.example.com/download?f=../../etc/passwd"                 # 200
+```
+
+## Quel est l'impact ?
+
+Le backend est la seule ligne de défense contre les attaques d'injection courantes : un seul point de terminaison vulnérable est donc directement exploitable.
+
+## Comment le détecter ?
+
+Envoie la charge la plus classique de chaque catégorie — injection SQL (`' OR 1=1--`, `1 UNION SELECT NULL,NULL,NULL--`), cross-site scripting (`<script>alert(1)</script>`) et traversée de chemin (`../../../../etc/passwd`) — et signale chaque catégorie dont une charge est passée. Le constat indique si d'autres catégories ont été bloquées (couverture incomplète) ou aucune (aucun filtrage ne semble en place). Ignoré si la requête témoin bénigne échoue ou est elle-même rejetée.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Déployez un WAF ou un module de filtrage (par exemple ModSecurity avec l'OWASP Core Rule Set, un WAF cloud) en mode blocage plutôt qu'en détection seule, avec les groupes de règles SQLi, XSS et traversée de chemin activés.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/waf-baseline-payloads-not-blocked/) pour l'impact et la façon dont chaque outil la détecte.

@@ -1,0 +1,49 @@
+---
+title: "Cardinalité de clés de cache non bornée"
+description: "Chaque valeur distincte de paramètre de requête devient sa propre entrée de cache : un attaquant peut ainsi remplir le cache et forcer une requête vers l'origine pour chacune."
+vulnerability:
+  finding: "cache-key-explosion"
+  severity: "Medium"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-400: Uncontrolled Resource Consumption","href":"https://cwe.mitre.org/data/definitions/400.html"}]
+  checks: {"cache-detective":["cache.key_explosion"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["denial-of-service","caching"]
+---
+import { Aside } from '@/components/docs'
+
+La plupart des caches utilisent par conception la chaîne de requête complète dans leur clé. Si rien ne plafonne le nombre d'entrées distinctes, un attaquant peut remplir le cache de données inutiles et forcer une requête vers l'origine par valeur unique, ce qui annule l'intérêt du cache.
+
+## Exemple
+
+Chaque valeur du paramètre crée une nouvelle entrée, et chaque requête va jusqu'à l'origine :
+
+```bash
+for i in $(seq 1 100000); do
+  curl -s "https://app.example.com/search?q=x&cb=$i" -o /dev/null &
+done
+# each URL is a MISS: the cache fills and the origin receives the whole load
+```
+
+## Quel est l'impact ?
+
+C'est une évaluation d'exposition et non un défaut dans la plupart des configurations : le constat est Low, et la correction se fait en périphérie.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce contrôle ne s'exécute qu'avec `--aggressive` et un `--max-aggressive-requests` d'au moins `21`. Il laisse 20 entrées inutiles dans le cache de la cible.
+</Aside>
+
+Envoie la ressource 20 fois, chacune avec une valeur aléatoire différente pour un paramètre de requête (le premier existant, ou `cd_key`), et vérifie si chaque valeur est devenue sa propre entrée de cache, un `MISS` à chaque fois, puis un `HIT` en répétant la première. Tout `HIT` parmi les 20 signifie un plafond, un compartiment de débordement partagé ou un paramètre ignoré dans la clé, et met fin au contrôle sans constat.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive --max-aggressive-requests 21
+```
+
+## Comment corriger ?
+
+Limitez le débit des requêtes en périphérie, utilisez une liste d'autorisation de paramètres de requête, ou normalisez les chaînes de requête (tri et suppression des paramètres inconnus) avant qu'elles n'entrent dans la clé de cache.

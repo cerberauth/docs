@@ -1,0 +1,49 @@
+---
+title: "Entrée de clé de cache non déclarée"
+description: "Un en-tête de requête modifie la réponse mais n'est pas déclaré dans Vary : un cache peut donc servir une variante à une requête qui aurait dû en recevoir une autre."
+vulnerability:
+  finding: "undeclared-cache-key-input"
+  severity: "Medium"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  checks: {"proxyaudit":["proxy.caching.vary_consistency"],"cache-detective":["cache.vary_key"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching"]
+---
+L'en-tête `Vary` déclare quels en-têtes de requête le cache doit inclure dans sa clé. Une entrée qui modifie la réponse sans être déclarée dans `Vary` permet à un cache indexé uniquement sur les dimensions déclarées de servir une variante à une requête qui aurait dû en recevoir une autre.
+
+## Exemple
+
+La réponse change selon un en-tête que `Vary` ne liste pas : le cache sert donc une seule variante à tout le monde :
+
+```bash
+curl https://app.example.com/ -H "Accept-Language: fr"     # French page, cached, no Vary: Accept-Language
+curl https://app.example.com/ -H "Accept-Language: en"     # still French
+```
+
+## Quel est l'impact ?
+
+C'est une surface d'empoisonnement de cache dès que l'entrée est contrôlée par l'attaquant. Le cas inverse, une dimension déclarée dans `Vary` sans effet observable, est signalé comme Info : il fragmente le cache sans bénéfice.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+Pour chacun de `Accept-Encoding`, `Accept-Language`, `User-Agent` et un en-tête personnalisé, le contrôle envoie une requête qui ne fait varier que cette entrée et compare la réponse à une référence. Il émet des requêtes supplémentaires mais reste en lecture seule du point de vue de la cible : il ne nécessite donc pas `--aggressive`.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+### Avec ProxyAudit
+
+Vérifie si `Accept-Encoding`, `Accept-Language` et un en-tête personnalisé modifient la réponse, et compare avec l'en-tête `Vary` déclaré.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Déclarez dans `Vary` chaque en-tête de requête sur lequel la réponse varie réellement, ou cessez de varier dessus.

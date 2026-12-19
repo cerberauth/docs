@@ -1,0 +1,43 @@
+---
+title: "Réponse cacheable qui définit un cookie"
+description: "Une réponse qui définit un cookie peut être stockée par un cache partagé, qui rejoue ensuite le Set-Cookie du premier visiteur à tous les suivants."
+vulnerability:
+  finding: "cacheable-response-sets-cookie"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.session_cacheable"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching","cookies"]
+---
+Une page de connexion, un tableau de bord ou une page d'accueil qui génère un cookie de session ou CSRF par visiteur est dangereuse lorsqu'elle est mise en cache : un cache partagé qui la stocke rejoue le `Set-Cookie` du premier visiteur, ainsi que tout jeton lié à la session dans le corps, à tous les visiteurs suivants. C'est l'équivalent non authentifié de la [réponse authentifiée marquée comme cacheable](/fr/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/authenticated-response-cacheable/).
+
+## Exemple
+
+Un cache partagé stocke la première réponse avec son `Set-Cookie`, puis rejoue le même cookie de session à chaque visiteur suivant :
+
+```http
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=600
+Set-Cookie: session=9f8e7d6c; Path=/; HttpOnly
+Age: 120                                  # served from cache
+```
+
+## Quel est l'impact ?
+
+Fixation de session ou partage de session entre visiteurs. La sévérité commence à Medium, passe à High lorsque le nom d'un cookie laisse penser qu'il porte une session ou un secret (`sess`, `sid`, `auth`, `token`, `jwt`, `csrf`, `xsrf`, `login`, `remember`), et à Critical lorsque le corps contient aussi un jeton ou un champ d'identifiants.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+L'analyse de cacheabilité signale une réponse cacheable qui définit un cookie et n'a ni `private` ni `no-store`, lorsque la requête ne portait aucun identifiant. Seuls les noms des cookies apparaissent dans les preuves, jamais leurs valeurs.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## Comment corriger ?
+
+Envoyez `Cache-Control: private` ou `no-store` sur chaque réponse qui définit un cookie, et ne laissez pas le CDN mettre en cache les réponses contenant `Set-Cookie`.

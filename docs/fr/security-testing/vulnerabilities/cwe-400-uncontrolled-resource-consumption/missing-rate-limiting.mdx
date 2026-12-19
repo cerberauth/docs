@@ -1,0 +1,47 @@
+---
+title: "Aucune limitation des requêtes par client au niveau du proxy"
+description: "Le proxy ne limite pas les requêtes d'un même client."
+vulnerability:
+  finding: "missing-rate-limiting"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  checks: {"proxyaudit":["proxy.ratelimit.missing_throttling"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["rate-limiting"]
+---
+import { Aside } from '@/components/docs'
+
+Le proxy ne limite pas les requêtes d'un même client.
+
+## Exemple
+
+Un même client envoie un grand nombre de requêtes sans jamais être limité :
+
+```bash
+for i in $(seq 1 500); do curl -s -o /dev/null -w "%{http_code} " https://api.example.com/login; done
+# 200 200 200 ... 200   (expected 429 Too Many Requests after a few attempts)
+```
+
+## Quel est l'impact ?
+
+Sans limitation, le bourrage d'identifiants, le scraping et l'épuisement des ressources atteignent le backend sans frein.
+
+## Comment le détecter ?
+
+<Aside type="caution">
+  Ce contrôle fait partie de la suite agressive et ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Envoie une petite rafale depuis un seul client et signale lorsqu'aucune des requêtes n'est limitée. Sévérité informative à faible : une limitation au niveau du backend ou d'une couche externe n'est pas visible avec une rafale d'un seul client.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## Comment corriger ?
+
+Appliquez une limitation du débit des requêtes par client au niveau du proxy (par exemple `limit_req` de nginx, un plan de passerelle d'API).
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/missing-rate-limiting/) pour l'impact et la façon dont chaque outil la détecte.

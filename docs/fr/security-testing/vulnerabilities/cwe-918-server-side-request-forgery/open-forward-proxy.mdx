@@ -1,0 +1,48 @@
+---
+title: "Proxy direct ouvert / SSRF via une requête en URI absolue"
+description: "Le reverse proxy honore l'autorité d'une cible de requête en forme absolue et récupère des hôtes arbitraires pour le compte du client."
+vulnerability:
+  finding: "open-forward-proxy"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-918: Server-Side Request Forgery (SSRF)","href":"https://cwe.mitre.org/data/definitions/918.html"}]
+  capec: [{"text":"CAPEC-664: Server Side Request Forgery","href":"https://capec.mitre.org/data/definitions/664.html"}]
+  checks: {"proxyaudit":["proxy.ssrf.open_forward_proxy"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["ssrf"]
+---
+import { Aside } from '@/components/docs'
+
+Le reverse proxy honore l'autorité d'une cible de requête en forme absolue et récupère des hôtes arbitraires pour le compte du client.
+
+## Exemple
+
+Le reverse proxy accepte une URI absolue et la récupère :
+
+```bash
+$ curl -s --request-target "http://example.org/" -H "Host: example.org" https://proxy.example.com/
+<!doctype html><title>Example Domain</title> ...
+```
+
+## Quel est l'impact ?
+
+Le proxy fonctionne comme un relais ouvert vers l'Internet public et comme point de départ pour atteindre des services réservés à l'interne.
+
+## Comment le détecter ?
+
+<Aside type="caution">
+  Ce contrôle fait partie de la suite agressive et ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Envoie une requête en forme absolue pour `http://example.com/` et ne confirme un comportement de proxy ouvert que si le proxy renvoie le contenu de page reconnaissable de ce domaine, que le backend ne sert jamais. Établit la primitive SSRF fondamentale : le proxy honore l'autorité de la cible de requête fournie par le client au lieu de ne router que vers son backend.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## Comment corriger ?
+
+Rejetez les cibles de requête en forme absolue (ou ignorez leur autorité) et routez strictement vers l'amont configuré ; n'exploitez jamais un reverse proxy avec la sémantique de proxy direct activée sur un écouteur exposé à Internet.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-918-server-side-request-forgery/open-forward-proxy/) pour l'impact et la façon dont chaque outil la détecte.

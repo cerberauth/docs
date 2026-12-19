@@ -1,0 +1,50 @@
+---
+title: "Traversée d'alias nginx par oubli de slash (off-by-slash)"
+description: "Un location nginx sans slash final combiné à une directive alias permet à un attaquant de sortir du répertoire aliasé."
+vulnerability:
+  finding: "nginx-alias-traversal"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.nginx_alias_traversal"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["path-traversal"]
+---
+Un `location` nginx sans slash final combiné à une directive `alias` permet à un attaquant de sortir du répertoire aliasé.
+
+## Exemple
+
+Le `location` n'a pas de slash final alors que l'`alias` en a un : le chemin après `/static` est donc ajouté sans séparateur :
+
+```txt
+location /static {
+    alias /srv/app/static/;
+}
+
+$ curl http://example.com/static../secrets.env
+# resolves to /srv/app/static/../secrets.env
+```
+
+## Quel est l'impact ?
+
+Des fichiers situés en dehors du répertoire aliasé deviennent lisibles, ce qui peut exposer le code source, la configuration et les secrets stockés à côté des fichiers statiques.
+
+## Comment le détecter ?
+
+Ignoré pour les cibles qui ne s'identifient pas comme nginx via l'en-tête `Server`. Pour une liste fixe de préfixes de location courants de type alias (`/files`, `/static`, `/assets`, `/media`, `/public`, `/uploads`, `/download`), récupère `<préfixe>/index.html` et, si cela renvoie `200`, récupère aussi `<préfixe>index.html` — le même nom de fichier ajouté directement au préfixe sans séparateur `/`. Un contenu identique pour les deux signifie que le `location` correspondant à ce préfixe n'a pas de slash final : nginx ne retire donc que le préfixe littéral et ajoute le reste du chemin de la requête tel quel au répertoire de l'`alias` — à partir de là, un attaquant peut substituer une traversée `../` au nom de fichier pour sortir complètement du répertoire aliasé (le constat classique [Gixy `alias_traversal`](https://github.com/yandex/gixy/blob/master/docs/en/plugins/aliastraversal.md)).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Ajoutez un slash final au `location` (par exemple `location /files/ { alias ...; }`), ou utilisez `root` à la place d'`alias` lorsque les chemins du location et du système de fichiers sont censés coïncider.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/nginx-alias-traversal/) pour l'impact et la façon dont chaque outil la détecte.
+
+## Références
+
+- [Gixy alias_traversal](https://github.com/yandex/gixy/blob/master/docs/en/plugins/aliastraversal.md)

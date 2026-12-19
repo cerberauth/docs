@@ -1,0 +1,41 @@
+---
+title: "Point de terminaison GraphQL découvrable"
+description: "Un point de terminaison GraphQL répond à un chemin connu comme /graphql."
+vulnerability:
+  finding: "discoverable-graphql-endpoint"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.graphql"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["graphql","information-disclosure"]
+---
+Un point de terminaison GraphQL accessible à un chemin prévisible comme `/graphql` est le point d'entrée pour interroger, et parfois modifier, tout le graphe de données. Le trouver est la première étape de la plupart des attaques GraphQL.
+
+## Exemple
+
+Le point de terminaison répond à un chemin connu, sans authentification, à une requête triviale :
+
+```bash
+$ curl -s https://api.example.com/graphql -H "Content-Type: application/json" -d '{"query":"{ __typename }"}'
+{"data":{"__typename":"Query"}}
+```
+
+## Quel est l'impact ?
+
+Seul, il est informatif. Combiné à l'[introspection](/fr/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/graphql-introspection/) ou à une autorisation faible, le point de terminaison offre une visibilité complète sur le schéma et ses données.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Le scan de découverte `discover.well_known_paths` recherche GraphQL et d'autres chemins courants.
+
+```bash
+vulnapi discover api [url]
+```
+
+## Comment corriger ?
+
+Exigez une authentification et une autorisation sur le point de terminaison et sur chaque résolveur, désactivez l'introspection en production et appliquez des limites de profondeur et de coût aux requêtes.

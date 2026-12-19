@@ -1,0 +1,46 @@
+---
+title: "stale-while-revalidate / stale-if-error non honorés"
+description: "Le cache placé en frontal déclare stale-while-revalidate ou stale-if-error mais ne se comporte pas comme déclaré."
+vulnerability:
+  finding: "stale-directives-not-honored"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.stale_serving"]}
+  tags: ["caching"]
+---
+Les directives `stale-while-revalidate` et `stale-if-error` ([RFC 5861](https://www.rfc-editor.org/rfc/rfc5861)) permettent à un cache de servir un contenu périmé pendant qu'il le rafraîchit en arrière-plan, ou lorsque l'origine est défaillante. Les déclarer ne suffit pas : le cache en frontal doit les honorer.
+
+## Exemple
+
+L'origine déclare des directives de service de contenu périmé, mais le cache renvoie un échec (miss) et attend l'origine au lieu de servir la copie périmée :
+
+```http
+Cache-Control: max-age=60, stale-while-revalidate=300, stale-if-error=86400
+# after 61 s with the origin down: expected a stale 200, got 502
+```
+
+## Quel est l'impact ?
+
+Les visiteurs attendent une récupération synchrone auprès de l'origine, ou reçoivent une `5xx` pendant une panne de l'origine, alors que les directives déclarées promettaient une réponse périmée.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+Le contrôle ne s'exécute que sur une ressource qui déclare déjà l'une des deux directives. Pour `stale-while-revalidate`, il demande la ressource une première fois pour obtenir une référence, attend la fenêtre de péremption (plafonnée par `--stale-window-max-wait`, `30s` par défaut), puis vérifie qu'une réponse périmée est servie rapidement et qu'un rafraîchissement en arrière-plan a lieu. Un comportement non honoré est de sévérité Low.
+
+`stale-if-error` n'est testé qu'avec `--aggressive` : le contrôle envoie un en-tête de sonde (`X-Cache-Detective-Simulate-Error`) qu'une origine instrumentée peut utiliser pour simuler une panne. Une origine réelle l'ignore, auquel cas le résultat reste non concluant. Une `5xx` au lieu de la dernière réponse valide connue est de sévérité Medium.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## Comment corriger ?
+
+Activez la fonctionnalité de service de contenu périmé du CDN pour qu'elle corresponde aux directives, ou supprimez les directives que le cache ne prend pas en charge.
+
+## Références
+
+- [RFC 5861: HTTP Cache-Control Extensions for Stale Content](https://www.rfc-editor.org/rfc/rfc5861)

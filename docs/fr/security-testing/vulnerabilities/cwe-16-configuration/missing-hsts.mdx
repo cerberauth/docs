@@ -1,0 +1,50 @@
+---
+title: "En-tête Strict-Transport-Security absent"
+description: "La réponse ne définit pas d'en-tête Strict-Transport-Security, ou en définit un trop faible : les navigateurs ne retiennent donc pas d'utiliser uniquement HTTPS."
+vulnerability:
+  finding: "missing-hsts"
+  severity: "Info"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"},{"text":"CWE-319: Cleartext Transmission of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/319.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_hsts_missing"],"proxyaudit":["proxy.tls.hsts"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers","tls"]
+---
+HTTP Strict Transport Security (HSTS) indique au navigateur de contacter un hôte uniquement en HTTPS, pendant une durée donnée. Sans lui, un utilisateur qui saisit une URL `http://` ou suit un ancien lien peut être intercepté avant la redirection vers HTTPS.
+
+## Exemple
+
+Une réponse sans `Strict-Transport-Security` permet à un attaquant présent sur le réseau de rétrograder la première requête en HTTP :
+
+```http
+HTTP/2 200
+content-type: text/html
+# missing: strict-transport-security: max-age=63072000; includeSubDomains; preload
+```
+
+## Quel est l'impact ?
+
+Il augmente le risque d'attaques par rétrogradation de protocole et de détournement de cookies sur des réseaux non fiables. Le constat est informatif : il mérite d'être corrigé, mais n'est pas exploitable à lui seul.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Le scan `misconfiguration.http_headers` signale `HSTS Header Not Set`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Avec ProxyAudit
+
+Le contrôle `proxy.tls.hsts` vérifie que l'en-tête `Strict-Transport-Security` a un `max-age` d'au moins 180 jours, `includeSubDomains` et `preload`. Il fait partie des [contrôles TLS](/fr/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls/) de ProxyAudit.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Redirigez HTTP vers HTTPS, puis envoyez `Strict-Transport-Security: max-age=31536000; includeSubDomains` sur les réponses HTTPS. N'ajoutez `preload` qu'une fois que chaque sous-domaine est servi en HTTPS.

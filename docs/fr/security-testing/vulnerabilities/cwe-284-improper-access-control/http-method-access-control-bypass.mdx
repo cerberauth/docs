@@ -1,0 +1,42 @@
+---
+title: "Contournement du contrôle d'accès via la méthode HTTP"
+description: "Un contrôle d'accès qui ne protège que la méthode HTTP attendue peut être contourné en envoyant la même requête avec une autre méthode."
+vulnerability:
+  finding: "http-method-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-650: Trusting HTTP Permission Methods on the Server Side","href":"https://cwe.mitre.org/data/definitions/650.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.method_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+Un contrôle d'accès qui ne protège que la méthode HTTP attendue peut être contourné en envoyant la même requête avec une autre méthode.
+
+## Exemple
+
+La règle restreint `GET`, et une autre méthode atteint le même gestionnaire :
+
+```bash
+curl -i https://app.example.com/admin            # 403
+curl -i -X POST https://app.example.com/admin       # 200
+curl -i -X HEAD https://app.example.com/admin       # 200
+```
+
+## Quel est l'impact ?
+
+Un chemin refusé pour GET peut quand même être atteint avec HEAD, POST, PUT, PATCH, DELETE ou OPTIONS, ce qui expose le même gestionnaire, et souvent son comportement de modification d'état, à des clients non autorisés.
+
+## Comment le détecter ?
+
+Sonde la même liste fixe de chemins protégés courants et, pour ceux qui refusent un `GET`, réessaie le même chemin avec `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` et `OPTIONS`. Une méthode qui réussit là où `GET` était refusé signifie que le contrôle d'accès ne protège que la méthode qu'il attend, au lieu de toutes les méthodes que le backend route vers ce gestionnaire.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Appliquez le contrôle d'accès indépendamment de la méthode HTTP, ou refusez par défaut et n'autorisez explicitement que les méthodes qu'un chemin est censé prendre en charge.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/http-method-access-control-bypass/) pour l'impact et la façon dont chaque outil la détecte.

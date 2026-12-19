@@ -1,0 +1,37 @@
+---
+title: "Divulgation d'adresses IP privées"
+description: "Les réponses de l'API révèlent des adresses réseau privées de systèmes internes."
+vulnerability:
+  severity: "Low"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {}
+  tags: ["information-disclosure"]
+---
+Des adresses privées (RFC 1918) peuvent apparaître dans les en-têtes de réponse, les messages d'erreur et les corps de réponse, par exemple dans un en-tête `Location`, une trace d'appels ou un champ de débogage.
+
+## Exemple
+
+Une réponse ou une redirection divulgue une adresse du réseau interne :
+
+```http
+HTTP/1.1 302 Found
+Location: http://10.0.4.17:8080/login
+
+{"error":"upstream 192.168.1.20:5432 refused connection"}
+```
+
+## Quel est l'impact ?
+
+Les adresses révèlent l'organisation du réseau interne et aident un attaquant à cibler des services internes, notamment par SSRF.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI liste la divulgation d'adresses IP privées dans ses [vulnérabilités d'API](/fr/docs/vulnapi/vulnerabilities/) mais ne dispose pas encore de scan automatisé pour celle-ci. Testez-la manuellement.
+
+## Comment corriger ?
+
+Renvoyez des messages d'erreur génériques, supprimez les adresses internes des en-têtes et des corps de réponse en périphérie, et désactivez la sortie de débogage en production.

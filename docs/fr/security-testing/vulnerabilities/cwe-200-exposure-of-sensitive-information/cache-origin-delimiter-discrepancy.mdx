@@ -1,0 +1,65 @@
+---
+title: "Le cache et l'origine ne s'accordent pas sur les délimiteurs de chemin ou la normalisation"
+description: "L'origine et le cache traitent différemment un caractère comme délimiteur de chemin, ou résolvent différemment les segments de point, ce qui est le fondement de l'empoisonnement et de la tromperie de cache."
+vulnerability:
+  finding: "cache-origin-delimiter-discrepancy"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.delimiter_mapper"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","caching"]
+---
+import { Aside } from '@/components/docs'
+
+L'origine tronque sa route à certains caractères alors que le cache en frontal les utilise tels quels dans sa clé (un **délimiteur propre à l'origine**), ou le cache tronque sa clé là où l'origine route sur le chemin complet (un **délimiteur propre au cache**). La même divergence existe pour la normalisation des segments de point : le cache normalise `../` avant ou après avoir appliqué ses règles de cache. C'est le fondement de la [tromperie de cache web](/fr/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/) et de l'empoisonnement de clé de cache, tels que décrits dans [Gotta cache ’em all](https://portswigger.net/research/gotta-cache-em-all).
+
+## Exemple
+
+L'origine ignore tout ce qui suit un délimiteur comme `;` alors que le cache utilise le chemin complet dans sa clé. L'origine sert la page privée, et le cache la stocke sous une URL qui ressemble à une ressource statique :
+
+```bash
+curl https://app.example.com/account;style.css -H "Cookie: session=<alice>"
+# origin: routes to /account (the ;style.css is a matrix parameter)
+# cache: sees a .css file and stores it
+```
+
+## Quel est l'impact ?
+
+Avec un délimiteur propre à l'origine, le cache stocke la vraie réponse de l'origine, éventuellement authentifiée, sous une URL distincte choisie par l'attaquant. Avec un délimiteur propre au cache, toute réponse que l'on peut faire renvoyer à l'origine pour l'URL délimitée remplace la vraie ressource pour tous les visiteurs. Les constats vont d'Info (l'ordre est seulement documenté ou la traversée simple est normalisée) à High.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce contrôle ne s'exécute qu'avec `--aggressive`. Une couverture complète demande jusqu'à 30 requêtes par ressource : augmentez donc `--max-aggressive-requests` au-delà de sa valeur par défaut de `10`.
+</Aside>
+
+Chaque délimiteur candidat utilise une sonde de référence, de suffixe et d'insertion : la référence sans délimiteur (R0), le chemin plus un suffixe aléatoire (R1), et le chemin plus le délimiteur plus le suffixe (R2). Si R2 correspond à R0, l'origine a tronqué sa route au délimiteur : c'est un délimiteur propre à l'origine. Pour les candidats où R2 diffère, le contrôle teste le sens inverse sur une entrée isolée par un cache-buster afin de trouver les délimiteurs propres au cache. Les candidats sont `;`, `.`, `$`, `%00`, `%0a`, `%23` et `%5c`.
+
+Il sonde aussi l'ordre de normalisation du chemin avec des traversées de segments de point, encodées (`..%2f`) et simples (`../`), et mesure sur une entrée isolée par un cache-buster si le cache normalise avant ou après avoir construit sa clé. L'ordre mesuré est comparé au comportement documenté pour le CDN détecté.
+
+| Constat | Sévérité |
+|---|---|
+| Délimiteur de chemin propre à l'origine | High (cacheable) / Medium |
+| L'origine normalise une traversée de chemin encodée | High |
+| L'origine normalise une traversée de chemin simple | Info |
+| Délimiteur de chemin propre au cache | High |
+| Le cache utilise telle quelle la traversée encodée `..%2f` dans sa clé | High |
+| Le cache utilise telle quelle la traversée simple `../` dans sa clé | Medium |
+| Le cache normalise la traversée avant d'appliquer ses règles de cache | Info |
+| L'ordre de normalisation du chemin par le cache n'est pas observable | Info |
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## Comment corriger ?
+
+Configurez l'origine et le cache pour qu'ils s'accordent sur les délimiteurs et la normalisation : rejetez les requêtes contenant des délimiteurs que l'application n'utilise pas, décodez et normalisez le chemin avant d'appliquer les règles de cache (ou faites en sorte que l'origine ignore les mêmes caractères que le cache), et ne vous fiez jamais au seul suffixe du chemin pour décider de la cacheabilité.
+
+## Références
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

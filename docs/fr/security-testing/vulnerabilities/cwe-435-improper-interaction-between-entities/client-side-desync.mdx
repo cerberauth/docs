@@ -1,0 +1,52 @@
+---
+title: "Précondition de désynchronisation côté client (CSD)"
+description: "Une réponse de redirection en connexion persistante envoie sur le réseau plus d'octets que son Content-Length déclaré."
+vulnerability:
+  finding: "client-side-desync"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-33: HTTP Request Smuggling","href":"https://capec.mitre.org/data/definitions/33.html"}]
+  checks: {"cache-detective":["cache.smuggling_desync"]}
+  tags: ["request-smuggling"]
+---
+import { Aside } from '@/components/docs'
+
+La désynchronisation côté client est fondamentalement côté client : le navigateur d'une victime réutilise une connexion pour sa prochaine requête de même origine et y préfixe les octets restants de la réponse d'un serveur. Un scanner côté serveur ne peut pas la déclencher, mais il peut observer sa précondition : une réponse de redirection en connexion persistante dont les octets sur le réseau dépassent le `Content-Length` déclaré, ce que produit le défaut d'un framework applicatif qui envoie un « court corps HTML au cas où le client ne suivrait pas la redirection ». Voir [Browser-Powered Desync Attacks](https://portswigger.net/research/browser-powered-desync-attacks).
+
+## Exemple
+
+Une redirection indique qu'elle n'a pas de corps, mais le serveur en envoie un. Les octets restants sont lus par le navigateur comme le début de la réponse suivante sur la même connexion :
+
+```http
+HTTP/1.1 301 Moved Permanently
+Location: /home/
+Content-Length: 0            # but extra bytes follow on the wire
+
+GET /attacker-controlled HTTP/1.1     <- leftover, parsed as the next response
+```
+
+## Quel est l'impact ?
+
+C'est une piste indicative pour des tests manuels, jamais un constat confirmé.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce module ne s'exécute qu'avec `--aggressive` et `--enable-smuggling` ensemble.
+</Aside>
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive --enable-smuggling
+```
+
+## Comment corriger ?
+
+Assurez-vous que le corps de la réponse d'une redirection correspond exactement à son `Content-Length`, ou fermez la connexion après l'avoir envoyée.
+
+## Références
+
+- [Browser-Powered Desync Attacks](https://portswigger.net/research/browser-powered-desync-attacks)

@@ -1,0 +1,49 @@
+---
+title: "Listage de répertoire activé"
+description: "Un serveur web renvoie l'index des fichiers d'un répertoire au lieu d'une page ou d'une erreur."
+vulnerability:
+  finding: "directory-listing"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-548: Exposure of Information Through Directory Listing","href":"https://cwe.mitre.org/data/definitions/548.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.directory_listing"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Le listage de répertoire, ou autoindex, fait répondre le serveur à une requête sur un répertoire par la liste de ses fichiers. Les répertoires de ressources statiques, de téléversements et de fichiers sont l'endroit où on le rencontre le plus souvent.
+
+## Exemple
+
+L'URL d'un répertoire renvoie son contenu au lieu d'une page :
+
+```http
+GET /uploads/ HTTP/1.1
+
+HTTP/1.1 200 OK
+<title>Index of /uploads</title>
+<a href="backup-2024.sql.gz">backup-2024.sql.gz</a>
+<a href="passwords.xlsx">passwords.xlsx</a>
+```
+
+## Quel est l'impact ?
+
+Des fichiers qui n'ont jamais été référencés par l'application, comme des sauvegardes, des exports et d'anciennes versions, deviennent découvrables et téléchargeables.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI liste le listage de répertoire dans ses [vulnérabilités d'API](/fr/docs/vulnapi/vulnerabilities/) mais ne dispose pas encore de scan automatisé pour celle-ci. Testez-la manuellement.
+
+### Avec ProxyAudit
+
+Sonde les chemins courants de ressources statiques (`/`, `/static/`, `/assets/`, `/files/`, `/public/`, `/uploads/`) à la recherche de listages de répertoire de type autoindex.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Désactivez l'autoindex des répertoires (`autoindex off;` sur nginx, `Options -Indexes` sur Apache) pour chaque emplacement de fichiers statiques, et ne stockez pas dans un répertoire servi des fichiers qui doivent rester privés.
