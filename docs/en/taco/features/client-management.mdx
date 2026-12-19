@@ -34,7 +34,7 @@ Taco records when it created or rotated a client's secret, and reads the expiry 
 - the client page warns when the secret expires within 14 days, or already has;
 - the dashboard counts the secrets that are expiring or expired (refreshed by the daily aggregation);
 - the platform policy accepts `maxSecretAgeDays`: a secret older than that, counted from its last rotation, is treated as expiring, then expired;
-- the daily aggregation cron emits `client.secret_expiring` and `client.secret_expired` [webhook](/docs/iam-administration/platform/webhooks/) events, once per client and per secret (rotating the secret starts over).
+- the daily aggregation cron emits `client.secret_expiring` and `client.secret_expired` [webhook](/docs/taco/features/webhooks/) events, once per client and per secret (rotating the secret starts over).
 
 A secret taco has not seen created or rotated has no age: only a provider-reported expiry applies to it.
 
@@ -57,4 +57,4 @@ The resource servers page (`/resource-servers`) manages the APIs (audiences) tha
 | Native resource servers | ❌        | ✅    | ❌             | ❌   | ❌       | ✅             | ❌                    |
 | Client cloning          | ✅        | ✅    | ✅             | ✅   | ✅       | ✅             | ⚠️ Provider-dependent |
 
-See the [Providers](/docs/iam-administration/providers/hydra/) section for setup and provider-specific notes.
+See the [Providers](/docs/taco/providers/hydra/) section for setup and provider-specific notes.

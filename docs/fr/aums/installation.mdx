@@ -1,0 +1,67 @@
+---
+title: Installation
+description: 'Installez AUMS : choisissez un fournisseur et un plan, configurez l’environnement et lancez le conteneur.'
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Installez AUMS en cinq étapes : choisissez le fournisseur d’identité que vous utilisez déjà, choisissez un plan, définissez quelques variables d'environnement et lancez le conteneur.
+
+## 1. Choisissez un fournisseur
+
+AUMS prend en charge neuf fournisseurs CIAM. Choisissez celui que vous utilisez déjà :
+
+- Auth0
+- Firebase
+- AWS Cognito
+- Keycloak
+- Azure Entra ID
+- SuperTokens
+- Ory (Kratos / Ory Network)
+- Better Auth (une application qui utilise ses plugins admin et organization)
+- SCIM (tout fournisseur SCIM 2.0 conforme aux RFC 7643/7644)
+
+Consultez la section [Fournisseurs](/fr/docs/aums/providers/) pour les instructions de configuration de chacun.
+
+## 2. Choisissez un niveau de plan
+
+Définissez `PLAN_TIER` sur `lite`, `team` ou `business`. Consultez la [comparaison des plans](/fr/docs/aums/#niveaux-de-plan) pour les différences de fonctionnalités.
+
+## 3. Configurez les variables d'environnement
+
+Au minimum, définissez :
+
+```bash
+BASE_URL=https://admin.example.com
+PLAN_TIER=lite
+BETTER_AUTH_SECRET=$(npm run auth:secret --silent)
+DATABASE_URL=postgresql://user:pass@host:5432/aums
+
+EMAIL_FROM="AUMS <noreply@example.com>"
+EMAIL_SERVER=smtps://user:pass@smtp.example.com
+
+# ... variables spécifiques au fournisseur
+```
+
+Référence complète : [Configuration](/fr/docs/aums/reference/configuration/).
+
+## 4. Lancez le conteneur
+
+```bash
+docker run -d \
+  --env-file .env \
+  -p 3000:3000 \
+  aums:auth0-lite-latest
+```
+
+## 5. Accédez au tableau de bord
+
+Ouvrez `BASE_URL` dans votre navigateur. Si le SSO n'est pas configuré, vous serez invité à vous connecter avec un e-mail/mot de passe. Créez le premier compte administrateur au premier démarrage.
+
+<Aside type="tip">
+  Vous travaillez en local ? Utilisez `http://localhost:3000` comme `BASE_URL`
+  et évitez le serveur e-mail en utilisant
+  [Mailpit](https://mailpit.axllent.org/) comme intercepteur SMTP local.
+</Aside>

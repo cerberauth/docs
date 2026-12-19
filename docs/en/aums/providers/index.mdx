@@ -1,0 +1,38 @@
+---
+title: Providers
+description: The identity providers AUMS connects to, what AUMS can manage on each one, and the credentials it needs.
+sidebar:
+  order: 0
+---
+
+AUMS sits on top of the identity provider you already run. Set `PROVIDER` to the provider you use, then follow its page for the credentials and permissions AUMS needs.
+
+## What AUMS can manage
+
+| Provider                  | `PROVIDER`    | Users | Organizations        | Audit logs       |
+| ------------------------- | ------------- | :---: | -------------------- | ---------------- |
+| Auth0                     | `auth0`       |  ✅   | ✅ Native            | ✅               |
+| AWS Cognito               | `cognito`     |  ✅   | ❌                   | ❌               |
+| Azure Entra ID            | `entra`       |  ✅   | ⚠️ Groups or attributes | ⚠️ Sign-ins only |
+| Keycloak                  | `keycloak`    |  ✅   | ✅ Native            | ✅               |
+| Firebase                  | `firebase`    |  ✅   | ⚠️ Firestore         | ❌               |
+| SuperTokens               | `supertokens` |  ✅   | ✅ Multi-tenancy     | ❌               |
+| Ory Kratos / Ory Network  | `ory`         |  ✅   | ⚠️ Ory Network only  | ❌               |
+| Better Auth               | `betterauth`  |  ✅   | ⚠️ Plugin, own only  | ❌               |
+| SCIM 2.0 service provider | `scim`        |  ✅   | ⚠️ Groups            | ❌               |
+
+Organizations and audit logs depend on what the provider exposes. See [organizations](/docs/aums/features/organizations/) and [audit logs](/docs/aums/features/audit-logs/) for how each feature behaves.
+
+## Provider setup
+
+- [Auth0](/docs/aums/providers/auth0/)
+- [AWS Cognito](/docs/aums/providers/cognito/)
+- [Azure Entra ID](/docs/aums/providers/entra/)
+- [Keycloak](/docs/aums/providers/keycloak/)
+- [Firebase](/docs/aums/providers/firebase/) — users in Firebase Authentication and organizations in Firestore.
+- [SuperTokens](/docs/aums/providers/supertokens/) — users and organizations through the Core Driver Interface (CDI).
+- [Ory](/docs/aums/providers/ory/) — users in a self-hosted Ory Kratos deployment or on Ory Network.
+- [Better Auth](/docs/aums/providers/betterauth/) — users and organizations of an application using the admin and organization plugins.
+- [SCIM](/docs/aums/providers/scim/) — any RFC 7643/7644-compliant SCIM 2.0 service provider.
+
+The variables shared by every provider (database, email, SSO) are in the [configuration reference](/docs/aums/reference/configuration/). Looking for OAuth client management? See the [Taco providers](/docs/taco/providers/).

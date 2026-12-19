@@ -6,5 +6,4 @@
 
 - [ ] `npm run lint` passes.
 - [ ] Every new or changed page in `docs/en/` has its counterpart in `docs/fr/`, or the French page is left out on purpose (it falls back to English).
-- [ ] A moved or deleted page has a redirect in cerberauth.com.
-- [ ] I previewed the change with the site (see the README).
+- [ ] A moved or deleted page is flagged in the description so a redirect can be added.

@@ -46,7 +46,7 @@ A finding can be **accepted** for one client, with a reason and optionally an ex
 
 - Scans and their findings are stored (the last 30 are kept), each finding with the organization that owned the client at the time: a client moved to another organization is reported under the new one at the next scan.
 - A scan runs every day at 03:00 UTC, behind a lock so only one replica runs it.
-- Scans are recorded in the audit log (`posture.scan`), and every new finding of high severity or more raises `posture.finding.new`, so the existing [webhooks](/docs/iam-administration/platform/webhooks/) deliver it.
+- Scans are recorded in the audit log (`posture.scan`), and every new finding of high severity or more raises `posture.finding.new`, so the existing [webhooks](/docs/taco/features/webhooks/) deliver it.
 
 ## Where to see it
 

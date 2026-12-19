@@ -1,0 +1,136 @@
+---
+title: Configuration
+description: Full environment variable reference for Taco, grouped by category.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+All configuration is done via environment variables. This page covers Taco. The settings of each provider are documented on its own page under [Providers](/docs/taco/providers/).
+
+## Core
+
+| Variable                         | Required | Default              | Description                                                                                                                                      |
+| -------------------------------- | -------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BASE_URL`                       | ✅       | —                    | Public URL of the instance (e.g. `https://taco.example.com`)                                      |
+| `AUTH_SECRET`                    | ✅       | —                    | 32-byte random secret for session signing. Generate with `openssl rand -base64 32`                                                               |
+
+<Aside type="caution">
+  `PLAN_TIER` must match the Docker image you are using. The plan is baked into
+  the image at build time.
+</Aside>
+
+## Database
+
+| Variable                | Required | Default      | Description                                                                                                                         |
+| ----------------------- | -------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`          | ✅       | —            | PostgreSQL connection string (e.g. `pgsql://user:pass@host:5432/taco`)   |
+| `DATABASE_DIALECT`      | —        | `postgresql` | Database dialect. Only `postgresql` is supported                                                                                    |
+| `DATABASE_CLIENT`       | —        | `postgresql` | Database client. Only `postgresql` is supported                                                                                     |
+
+## Email
+
+| Variable       | Required | Default | Description                                                                                       |
+| -------------- | -------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `EMAIL_FROM`   | ✅       | —       | Sender address (e.g. `Taco <noreply@example.com>`)                |
+| `EMAIL_SERVER` | ✅       | —       | SMTP connection string (e.g. `smtps://user:pass@smtp.example.com`)                                |
+
+## OIDC / SSO login (optional)
+
+Protect the dashboard behind your own OpenID Connect provider. Works with any compliant identity provider.
+
+| Variable                               | Required | Default                | Description                                           |
+| -------------------------------------- | -------- | ---------------------- | ----------------------------------------------------- |
+| `AUTH_CLIENT_OPENID_CONFIGURATION_URL` | —        | —                      | OIDC discovery URL (e.g. `https://oauth.example.com`) |
+| `AUTH_CLIENT_ID`                       | —        | —                      | OIDC client ID                                        |
+| `AUTH_CLIENT_SECRET`                   | —        | —                      | OIDC client secret                                    |
+| `AUTH_CLIENT_SCOPE`                    | —        | `openid profile email` | Space-separated OIDC scopes                           |
+
+## Scheduled tasks
+
+| Variable       | Required | Default | Description                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRON_ENABLED` | —        | `true`  | The server runs its scheduled tasks itself (webhook delivery every minute, retention and expiry daily at 03:17 UTC, and the security posture scan daily at 03:00 UTC), and once at startup unless they ran in the last minute or the last 24 hours. `false` stops them in that process, e.g. for a replica that should not run them |
+
+## Webhooks
+
+| Variable                          | Required | Default | Description                                                                                                                                                  |
+| --------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` | —        | `false` | Allow [webhooks](/docs/taco/features/webhooks/) to `http` URLs and to private network addresses. Only for self-hosted instances with trusted admins |
+
+## Public API authentication
+
+Taco exposes a public REST API under `/api/v1` ([reference](/docs/taco/api/)). It is a bearer-token resource server: it validates tokens issued by an external authorization server and never issues its own. The API is available on the Team and Business tiers.
+
+| Variable                               | Required      | Default | Description                                                                                                                                                                                          |
+| -------------------------------------- | ------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_AUTH_MODE`                        | ✅            | —       | `jwt` or `opaque`                                                                                                                                                                                    |
+| `API_AUTH_ISSUER`                      | ✅            | —       | Authorization server issuer URL                                                                                                                                                                      |
+| `API_AUTH_AUDIENCE`                    | ✅            | —       | Expected `aud` claim on incoming access tokens (`jwt` mode)                                                                                                                                          |
+| `API_AUTH_JWKS_URI`                    | when `jwt`    | —       | JWKS endpoint used to verify token signatures                                                                                                                                                        |
+| `API_AUTH_INTROSPECTION_URL`           | when `opaque` | —       | RFC 7662 introspection endpoint                                                                                                                                                                      |
+| `API_AUTH_INTROSPECTION_CLIENT_ID`     | when `opaque` | —       | Client ID the product uses to authenticate to the introspection endpoint                                                                                                                             |
+| `API_AUTH_INTROSPECTION_CLIENT_SECRET` | when `opaque` | —       | Client secret for the introspection endpoint                                                                                                                                                         |
+| `API_AUTH_SCOPE_CLAIM`                 | —             | `scope` | Claim (JWT) or introspection field read as the space-delimited scope list                                                                                                                            |
+| `API_AUTH_ALLOW_INSECURE_REQUESTS`     | —             | `false` | **Dev only** — allows `API_AUTH_ISSUER`/JWKS/introspection URLs to be `http://` instead of `https://`. Not gated by `NODE_ENV` (which `next start` forces to `production`) — must be set explicitly. |
+
+## Health checks
+
+Taco exposes two unauthenticated probe endpoints for orchestrators (Kubernetes, ECS, load balancers).
+
+- `GET /health` — liveness. Always returns `200 { "status": "ok" }` as long as the process is serving requests. Has no dependency checks — use this for startup/liveness probes.
+- `GET /health/ready` — readiness. Returns `200 { "status": "ok" }` only when the database is reachable, the login subsystem is correctly configured, and the configured `PROVIDER` can be reached (this makes a real call against the provider, obtaining a token where the provider requires one). Returns `503 { "status": "unavailable" }` if any check fails. The response never includes which check failed or any error detail — that's logged server-side only, so the probe can't be used to fingerprint internal infrastructure.
+
+No environment variables are needed to enable these endpoints — they check the app's existing configuration.
+
+## Provider selection
+
+| Variable               | Required | Default | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROVIDER`             | ✅       | —       | Provisioning backend: `ory`, `auth0`, `entra`, `okta`, `keycloak`, `cognito`, or `rfc7592`. Formerly `OPENID_PROVIDER`, still accepted (deprecated)                                                                                                                                                                                                                                                                                                                    |
+| `TACO_READ_ONLY`       | —        | `false` | `true` makes the deployment read-only: taco never writes to the identity provider (create, update, delete, clone, rotate secret, disable, APIs). Writes are refused with `403`, the UI hides the controls, `/api/v1/capabilities` reports `readOnly: true` and provisioning API calls answer `403 read_only`. Scans, exports and ownership assignment keep working. See [read-only credentials](/docs/taco/read-only-credentials/)                      |
+| `PROVIDER_CLIENTS_MAX` | —        | `1000`  | Most clients Taco lists from the provider at once (Applications list, CSV export, statistics, API extraction). Taco follows the provider's pagination up to this cap                                                                                                                                                                                                                                                                                                   |
+
+## Provider management API authentication
+
+Generic credentials Taco uses to call the selected provider's management API. Not needed for Auth0, Entra ID, Okta, Keycloak or AWS Cognito, which use their own provider-specific variables (see below).
+
+| Variable                             | Required                  | Default              | Description                                             |
+| ------------------------------------ | ------------------------- | -------------------- | ------------------------------------------------------- |
+| `OPENID_PROVIDER_AUTH_TYPE`          | —                         | —                    | `none` or `client_credentials`                          |
+| `OPENID_PROVIDER_AUTH_ISSUER`        | when `client_credentials` | —                    | Token endpoint issuer used to fetch admin access tokens |
+| `OPENID_PROVIDER_AUTH_CLIENT_ID`     | when `client_credentials` | —                    | Admin client ID                                         |
+| `OPENID_PROVIDER_AUTH_CLIENT_SECRET` | when `client_credentials` | —                    | Admin client secret                                     |
+| `OPENID_PROVIDER_AUTH_TOKEN_METHOD`  | —                         | `client_secret_post` | `client_secret_post` or `client_secret_basic`           |
+| `OPENID_PROVIDER_AUTH_SCOPE`         | —                         | —                    | Scope requested for the admin access token              |
+| `OPENID_PROVIDER_AUTH_AUDIENCE`      | —                         | —                    | Audience requested for the admin access token           |
+
+Provider-specific variables (`ORY_ADMIN_URL`, `AUTH0_DOMAIN`, `ENTRA_*`, `OKTA_*`, `KEYCLOAK_*`, `COGNITO_*`, `RFC7592_BASE_URL`) are documented on each [provider page](/docs/taco/providers/). `ORY_ADMIN_URL` was formerly `ORY_BASE_URL`, and `KEYCLOAK_CLIENT_ID|SECRET` were `KEYCLOAK_ADMIN_CLIENT_ID|SECRET`; the old names are still accepted (deprecated).
+
+## Statistics aggregation (Team / Business tiers)
+
+| Variable                             | Required | Default | Description                                                                                                                             |
+| ------------------------------------ | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `STATS_CRON_SECRET`                  | ✅       | —       | Bearer token required by `POST /api/cron/aggregation`                                                                                   |
+| `STATS_AGGREGATION_INTERVAL_MINUTES` | —        | `1440`  | Business tier only — aggregation interval in minutes                                                                                    |
+| `STATS_WEBHOOK_SECRET`               | —        | —       | Shared secret for `POST /api/events/ingest` (`X-Webhook-Secret` header or bearer token). When unset, the endpoint rejects every request |
+
+## Public API organization routing
+
+| Variable                           | Required | Default | Description                                                                                                                                               |
+| ---------------------------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_DEFAULT_ORGANIZATION_ENABLED` | —        | `false` | Enables the unprefixed convenience routes (e.g. `GET /api/v1/registrations`) that resolve the organization from the caller's default-organization mapping |
+
+<Aside type="caution">
+  The organization is never read from the token. Every request must either name
+  it explicitly (`/api/v1/organizations/{organizationId}/...`) or rely on the
+  default-organization mapping configured per subject in **Settings →
+  Organization → API Access**.
+</Aside>
+
+<Aside type="tip">
+  Running locally? Use `docker-compose.dev.yml` combined with a provider compose
+  file (`docker-compose.hydra.yml` or `docker-compose.rfc7592.yml`) to get a
+  working provider without external accounts.
+</Aside>

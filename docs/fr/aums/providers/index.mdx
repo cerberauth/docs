@@ -1,0 +1,38 @@
+---
+title: Fournisseurs
+description: Les fournisseurs d'identité auxquels AUMS se connecte, ce qu'AUMS peut gérer sur chacun et les identifiants nécessaires.
+sidebar:
+  order: 0
+---
+
+AUMS se place au-dessus du fournisseur d'identité que vous utilisez déjà. Définissez `PROVIDER` avec votre fournisseur, puis suivez sa page pour les identifiants et les permissions dont AUMS a besoin.
+
+## Ce qu'AUMS peut gérer
+
+| Fournisseur                        | `PROVIDER`    | Utilisateurs | Organisations              | Journaux d'audit  |
+| ---------------------------------- | ------------- | :----------: | -------------------------- | ----------------- |
+| Auth0                              | `auth0`       |      ✅      | ✅ Natives                 | ✅                |
+| AWS Cognito                        | `cognito`     |      ✅      | ❌                         | ❌                |
+| Azure Entra ID                     | `entra`       |      ✅      | ⚠️ Groupes ou attributs    | ⚠️ Connexions uniquement |
+| Keycloak                           | `keycloak`    |      ✅      | ✅ Natives                 | ✅                |
+| Firebase                           | `firebase`    |      ✅      | ⚠️ Firestore               | ❌                |
+| SuperTokens                        | `supertokens` |      ✅      | ✅ Multi-tenancy           | ❌                |
+| Ory Kratos / Ory Network           | `ory`         |      ✅      | ⚠️ Ory Network uniquement  | ❌                |
+| Better Auth                        | `betterauth`  |      ✅      | ⚠️ Plugin, les siennes uniquement | ❌         |
+| Fournisseur de service SCIM 2.0    | `scim`        |      ✅      | ⚠️ Groupes                 | ❌                |
+
+Les organisations et les journaux d'audit dépendent de ce que le fournisseur expose. Consultez les [organisations](/fr/docs/aums/features/organizations/) et les [journaux d'audit](/fr/docs/aums/features/audit-logs/) pour le comportement de chaque fonctionnalité.
+
+## Configuration des fournisseurs
+
+- [Auth0](/fr/docs/aums/providers/auth0/)
+- [AWS Cognito](/fr/docs/aums/providers/cognito/)
+- [Azure Entra ID](/fr/docs/aums/providers/entra/)
+- [Keycloak](/fr/docs/aums/providers/keycloak/)
+- [Firebase](/fr/docs/aums/providers/firebase/) — utilisateurs dans Firebase Authentication et organisations dans Firestore.
+- [SuperTokens](/fr/docs/aums/providers/supertokens/) — utilisateurs et organisations via la Core Driver Interface (CDI).
+- [Ory](/fr/docs/aums/providers/ory/) — utilisateurs d'un déploiement Ory Kratos auto-hébergé ou d'Ory Network.
+- [Better Auth](/fr/docs/aums/providers/betterauth/) — utilisateurs et organisations d'une application qui utilise les plugins admin et organization.
+- [SCIM](/fr/docs/aums/providers/scim/) — tout fournisseur de service SCIM 2.0 conforme aux RFC 7643/7644.
+
+Les variables communes à tous les fournisseurs (base de données, e-mail, SSO) sont dans la [référence de configuration](/fr/docs/aums/reference/configuration/). Vous cherchez la gestion des clients OAuth ? Consultez les [fournisseurs Taco](/fr/docs/taco/providers/).

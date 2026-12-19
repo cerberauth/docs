@@ -1,0 +1,32 @@
+---
+title: Providers
+description: The authorization servers Taco connects to, what Taco can manage on each one, and the credentials it needs.
+sidebar:
+  order: 0
+---
+
+Taco sits in front of the authorization server you already run. Set `PROVIDER` to the one you use, then follow its page for the credentials and permissions Taco needs.
+
+## What Taco can manage
+
+| Provider              | `PROVIDER` | OAuth2/OIDC clients | SAML clients | Resource servers | Client cloning        |
+| --------------------- | ---------- | :-----------------: | :----------: | ---------------- | --------------------- |
+| Ory Hydra             | `hydra`    |         ✅          |      ❌      | ⚠️ Derived       | ✅                    |
+| Auth0                 | `auth0`    |         ✅          |      ✅      | ✅ Native        | ✅                    |
+| Azure Entra ID        | `entra`    |         ✅          |      ✅      | ❌               | ✅                    |
+| Okta                  | `okta`     |         ✅          |      ✅      | ❌               | ✅                    |
+| Keycloak              | `keycloak` |         ✅          |      ✅      | ❌               | ✅                    |
+| AWS Cognito           | `cognito`  |         ✅          |      ❌      | ✅ Native        | ✅                    |
+| RFC 7592 server       | `rfc7592`  |         ✅          |      ❌      | ⚠️ Derived       | ⚠️ Provider-dependent |
+
+## Provider setup
+
+- [Ory Hydra](/docs/taco/providers/hydra/) — self-hosted OAuth2/OIDC server.
+- [Auth0](/docs/taco/providers/auth0/)
+- [Azure Entra ID](/docs/taco/providers/entra/)
+- [Okta](/docs/taco/providers/okta/) — app integrations.
+- [Keycloak](/docs/taco/providers/keycloak/)
+- [AWS Cognito](/docs/taco/providers/cognito/)
+- [RFC 7592](/docs/taco/providers/rfc7592/) — any authorization server that implements dynamic client registration management.
+
+The variables shared by every provider (database, email, SSO) are in the [configuration reference](/docs/taco/reference/configuration/). Looking for user and organization management? See the [AUMS providers](/docs/aums/providers/).

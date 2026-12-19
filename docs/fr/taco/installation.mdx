@@ -1,0 +1,66 @@
+---
+title: Installation
+description: 'Installez Taco : choisissez un fournisseur et un plan, configurez l’environnement et lancez le conteneur.'
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Installez Taco en cinq étapes : choisissez le serveur d’autorisation que vous utilisez déjà, choisissez un plan, définissez quelques variables d'environnement et lancez le conteneur.
+
+## 1. Choisissez un fournisseur
+
+Taco prend en charge sept backends de provisionnement. Choisissez celui que vous utilisez déjà :
+
+- Ory Hydra (serveur OAuth2/OIDC auto-hébergé)
+- Auth0
+- Azure Entra ID (app registrations)
+- Okta (app integrations)
+- Keycloak (clients de realm)
+- AWS Cognito (app clients de user pool)
+- Tout serveur d'autorisation compatible RFC 7592 (Spring Authorization Server, etc.)
+
+Consultez la section [Fournisseurs](/fr/docs/taco/providers/) pour les instructions de configuration de chacun.
+
+## 2. Choisissez un niveau de plan
+
+Définissez `PLAN_TIER` sur `lite`, `team` ou `business`. Consultez la [comparaison des plans](/fr/docs/taco/#niveaux-de-plan) pour les différences de fonctionnalités.
+
+## 3. Configurez les variables d'environnement
+
+Au minimum, définissez :
+
+```bash
+BASE_URL=https://taco.example.com
+PLAN_TIER=lite
+AUTH_SECRET=$(openssl rand -base64 32)
+DATABASE_URL=pgsql://user:pass@host:5432/taco
+
+EMAIL_FROM="Taco <noreply@example.com>"
+EMAIL_SERVER=smtps://user:pass@smtp.example.com
+
+PROVIDER=ory
+# ... variables spécifiques au fournisseur
+```
+
+Référence complète : [Configuration](/fr/docs/taco/reference/configuration/).
+
+## 4. Lancez le conteneur
+
+```bash
+docker run -d \
+  --env-file .env \
+  -p 3000:3000 \
+  ghcr.io/cerberauth/taco:lite-latest
+```
+
+## 5. Accédez au tableau de bord
+
+Ouvrez `BASE_URL` dans votre navigateur. Si le SSO n'est pas configuré, vous serez invité à vous connecter avec un e-mail/mot de passe. Créez le premier compte administrateur au premier démarrage.
+
+<Aside type="tip">
+  En local ? Utilisez `docker-compose.hydra.yml` pour démarrer une instance Ory
+  Hydra locale et Postgres en une commande : `docker compose -f
+  docker-compose.dev.yml -f docker-compose.hydra.yml up`.
+</Aside>

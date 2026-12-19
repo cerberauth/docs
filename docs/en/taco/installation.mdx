@@ -1,0 +1,66 @@
+---
+title: Installation
+description: 'Install Taco: choose a provider and plan, configure the environment and run the container.'
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Install Taco in five steps: pick the authorization server you already run, pick a plan, set a handful of environment variables and run the container.
+
+## 1. Choose a provider
+
+Taco supports seven provisioning backends. Pick the one you already run:
+
+- Ory Hydra (self-hosted OAuth2/OIDC server)
+- Auth0
+- Azure Entra ID (app registrations)
+- Okta (app integrations)
+- Keycloak (realm clients)
+- AWS Cognito (user pool app clients)
+- Any RFC 7592-compliant authorization server (Spring Authorization Server, etc.)
+
+See the [Providers](/docs/taco/providers/) section for setup instructions for each one.
+
+## 2. Choose a plan tier
+
+Set `PLAN_TIER` to `lite`, `team`, or `business`. See the [plan comparison](/docs/taco/#plan-tiers) for feature differences.
+
+## 3. Configure environment variables
+
+At minimum, set:
+
+```bash
+BASE_URL=https://taco.example.com
+PLAN_TIER=lite
+AUTH_SECRET=$(openssl rand -base64 32)
+DATABASE_URL=pgsql://user:pass@host:5432/taco
+
+EMAIL_FROM="Taco <noreply@example.com>"
+EMAIL_SERVER=smtps://user:pass@smtp.example.com
+
+PROVIDER=ory
+# ... provider-specific vars
+```
+
+Full reference: [Configuration](/docs/taco/reference/configuration/).
+
+## 4. Run the container
+
+```bash
+docker run -d \
+  --env-file .env \
+  -p 3000:3000 \
+  ghcr.io/cerberauth/taco:lite-latest
+```
+
+## 5. Access the dashboard
+
+Open `BASE_URL` in your browser. If SSO is not configured, you will be prompted to sign in with email/password. Create the first admin account on first run.
+
+<Aside type="tip">
+  Running locally? Use `docker-compose.hydra.yml` to spin up a local Ory Hydra
+  instance and Postgres in one command: `docker compose -f
+  docker-compose.dev.yml -f docker-compose.hydra.yml up`.
+</Aside>

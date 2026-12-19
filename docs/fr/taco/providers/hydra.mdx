@@ -1,0 +1,69 @@
+---
+title: Ory Hydra
+description: Configurez Taco pour gérer des clients OAuth2/OIDC sur une instance Ory Hydra auto-hébergée via l'Admin API de Hydra.
+sidebar:
+  order: 10
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Disponibilité des fonctionnalités
+
+| Fonctionnalité      | Support                                                        |
+| ------------------- | -------------------------------------------------------------- |
+| Clients OAuth2/OIDC | ✅ Complet                                                     |
+| Clients SAML        | ❌ Non pris en charge par Hydra                                |
+| Resource servers    | ⚠️ Dérivés des audiences des clients existants (lecture seule) |
+| Clonage de client   | ✅ Complet                                                     |
+
+## Configuration
+
+<Steps>
+
+1. **Lancer Ory Hydra**
+
+   Hydra expose deux ports : une **API publique** (`4444`) utilisée par les clients pendant le flux OAuth, et une **Admin API** (`4445`) utilisée par Taco pour gérer les clients. Seule l'Admin API doit être accessible depuis Taco.
+
+   ```bash
+   docker compose -f docker-compose.dev.yml -f docker-compose.hydra.yml up
+   ```
+
+   Cela démarre Hydra (publique + admin), son job de migration, et une instance Postgres dédiée, conformément à la configuration dans `.docker/hydra`.
+
+2. **Définir les variables d'environnement**
+
+   ```bash
+   PROVIDER=ory
+   ORY_ADMIN_URL=http://localhost:4445
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  `ORY_ADMIN_URL` doit pointer vers le port de l'**Admin API** (`4445` par
+  défaut), pas vers le port de l'API publique (`4444`). N'exposez jamais l'Admin
+  API de Hydra à Internet — placez-la derrière un réseau privé ou une
+  authentification mutuelle TLS.
+</Aside>
+
+## Aucune authentification d'API de gestion nécessaire
+
+L'Admin API de Hydra n'a pas d'authentification native intégrée — le contrôle d'accès est censé être appliqué au niveau réseau. Laissez `OPENID_PROVIDER_AUTH_TYPE` non défini avec ce fournisseur. Pour un projet Ory Network, définissez `ORY_ADMIN_URL` sur l'URL du projet et `ORY_API_KEY` sur une clé API du projet (envoyée comme bearer token).
+
+## Notes sur la gestion des clients
+
+- Les grant types, response types et la méthode d'authentification du token endpoint correspondent directement aux champs natifs des clients OAuth2 de Hydra.
+- Les resource servers sont **dérivés**, pas stockés nativement : Taco liste les valeurs distinctes d'`audience` observées parmi les clients existants. Renommer ou supprimer un « resource server » n'affecte que les futures modifications de client, pas directement l'état de Hydra.
+- Les secrets client ne sont retournés par Hydra qu'à la création. Faites pivoter le secret d'un client depuis sa page de détail si nécessaire.
+
+## Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord Taco avec des jetons émis par Hydra, enregistrez un client OAuth2 séparé dans Hydra pour le flux de connexion propre à Taco (authorization code, confidentiel) :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=http://localhost:4444/.well-known/openid-configuration
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux redirect URIs autorisées de ce client.

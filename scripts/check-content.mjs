@@ -1,11 +1,9 @@
-// Validates the documentation content without building the site.
+// Validates the documentation content.
 //
-// The Astro/Starlight build in cerberauth.com is the source of truth, but it is
-// slow and lives in another repository. This script catches the common mistakes
-// early, with the file and line to fix:
+// It catches the common content mistakes early, with the file and line to fix:
 //
 //   - frontmatter: `title` and `description` are required, and the
-//     `vulnerability` block (with its tags) follows the schema of cerberauth.com
+//     `vulnerability` block (with its tags) follows the content schema
 //   - `_meta.yml`: valid keys, `label` is required
 //   - translations: every `fr/` page has an `en/` page
 //   - links: absolute internal links point to a page that exists, use the
@@ -25,7 +23,6 @@ const content = join(root, 'docs')
 const locales = ['en', 'fr']
 const pageExtensions = ['.mdx', '.md']
 
-// Keep in sync with the `vulnerability` schema in cerberauth.com/src/content.config.ts.
 const severities = ['Critical', 'High', 'Medium', 'Low', 'Info']
 const tools = ['vulnapi', 'jwtop', 'baasguard', 'proxyaudit', 'cache-detective']
 const metaKeys = ['label', 'order', 'collapsed']

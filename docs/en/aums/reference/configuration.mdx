@@ -1,0 +1,126 @@
+---
+title: Configuration
+description: Full environment variable reference for AUMS, grouped by category.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+All configuration is done via environment variables. This page covers AUMS, including the settings of the Auth0, Firebase, AWS Cognito and SCIM providers. The other providers are documented on their own page under [Providers](/docs/aums/providers/).
+
+## Core
+
+| Variable                         | Required | Default              | Description                                                                                                                                      |
+| -------------------------------- | -------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BASE_URL`                       | ✅       | —                    | Public URL of the instance (e.g. `https://admin.example.com`)                                      |
+| `BETTER_AUTH_SECRET`             | ✅       | —                    | 32-byte random secret for session signing. Generate with `npm run auth:secret`                                                                   |
+| `PROVIDER_CONFIG_ENCRYPTION_KEY` | —        | `BETTER_AUTH_SECRET` | Key that encrypts secret provider settings at rest. Changing it (or the fallback) makes stored secrets unreadable: re-enter them in the settings |
+
+<Aside type="caution">
+  `PLAN_TIER` must match the Docker image you are using. The plan is baked into
+  the image at build time.
+</Aside>
+
+## Database
+
+| Variable                | Required | Default      | Description                                                                                                                         |
+| ----------------------- | -------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`          | ✅       | —            | PostgreSQL connection string (e.g. `postgresql://user:pass@host:5432/aums`)   |
+| `DATABASE_DIALECT`      | —        | `postgresql` | Database dialect. Only `postgresql` is supported                                                                                    |
+| `DATABASE_CLIENT`       | —        | `postgresql` | Database client. Only `postgresql` is supported                                                                                     |
+| `DATABASE_AUTO_MIGRATE` | —        | `true`       | Run migrations automatically on startup                                                                                             |
+
+## Email
+
+| Variable       | Required | Default | Description                                                                                       |
+| -------------- | -------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `EMAIL_FROM`   | ✅       | —       | Sender address (e.g. `AUMS <noreply@example.com>`)                |
+| `EMAIL_SERVER` | ✅       | —       | SMTP connection string (e.g. `smtps://user:pass@smtp.example.com`)                                |
+
+## OIDC / SSO login (optional)
+
+Protect the dashboard behind your own OpenID Connect provider. Works with any compliant identity provider.
+
+| Variable                               | Required | Default                | Description                                           |
+| -------------------------------------- | -------- | ---------------------- | ----------------------------------------------------- |
+| `AUTH_CLIENT_OPENID_CONFIGURATION_URL` | —        | —                      | OIDC discovery URL (e.g. `https://oauth.example.com`) |
+| `AUTH_CLIENT_ID`                       | —        | —                      | OIDC client ID                                        |
+| `AUTH_CLIENT_SECRET`                   | —        | —                      | OIDC client secret                                    |
+| `AUTH_CLIENT_SCOPE`                    | —        | `openid profile email` | Space-separated OIDC scopes                           |
+
+## Scheduled tasks
+
+| Variable       | Required | Default | Description                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRON_ENABLED` | —        | `true`  | The server runs its scheduled tasks itself (webhook delivery every minute, retention and expiry daily at 03:17 UTC), and once at startup unless they ran in the last minute or the last 24 hours. `false` stops them in that process, e.g. for a replica that should not run them |
+
+## Webhooks
+
+| Variable                          | Required | Default | Description                                                                                                                                                  |
+| --------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` | —        | `false` | Allow [webhooks](/docs/aums/features/webhooks/) to `http` URLs and to private network addresses. Only for self-hosted instances with trusted admins |
+
+## Public API authentication
+
+AUMS exposes a public REST API under `/api/v1` ([reference](/docs/aums/api/)). It is a bearer-token resource server: it validates tokens issued by an external authorization server and never issues its own. The API is available on the Business tier.
+
+| Variable                               | Required      | Default | Description                                                                                                                                                                                          |
+| -------------------------------------- | ------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_AUTH_MODE`                        | ✅            | —       | `jwt` or `opaque`                                                                                                                                                                                    |
+| `API_AUTH_ISSUER`                      | ✅            | —       | Authorization server issuer URL                                                                                                                                                                      |
+| `API_AUTH_AUDIENCE`                    | ✅            | —       | Expected `aud` claim on incoming access tokens (`jwt` mode)                                                                                                                                          |
+| `API_AUTH_JWKS_URI`                    | when `jwt`    | —       | JWKS endpoint used to verify token signatures                                                                                                                                                        |
+| `API_AUTH_INTROSPECTION_URL`           | when `opaque` | —       | RFC 7662 introspection endpoint                                                                                                                                                                      |
+| `API_AUTH_INTROSPECTION_CLIENT_ID`     | when `opaque` | —       | Client ID the product uses to authenticate to the introspection endpoint                                                                                                                             |
+| `API_AUTH_INTROSPECTION_CLIENT_SECRET` | when `opaque` | —       | Client secret for the introspection endpoint                                                                                                                                                         |
+| `API_AUTH_SCOPE_CLAIM`                 | —             | `scope` | Claim (JWT) or introspection field read as the space-delimited scope list                                                                                                                            |
+| `API_AUTH_ALLOW_INSECURE_REQUESTS`     | —             | `false` | **Dev only** — allows `API_AUTH_ISSUER`/JWKS/introspection URLs to be `http://` instead of `https://`. Not gated by `NODE_ENV` (which `next start` forces to `production`) — must be set explicitly. |
+
+## Admin actions and access control
+
+| Variable                     | Required | Default | Description                                                                                                                                                                                                                  |
+| ---------------------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REQUIRE_DELETE_APPROVAL`    | —        | `false` | Business tier: user deletions need a second admin's [approval](/docs/aums/features/approvals/)                                                                                                            |
+| `TENANT_ISOLATION`           | —        | —       | `strict`: an organization bound to no tenant gives its org roles no access to users (see [delegated administration](/docs/aums/features/delegated-administration/)). Unset keeps the previous behavior |
+| `ADMIN_AUDIT_RETENTION_DAYS` | —        | —       | Delete admin actions older than this many days, daily at 03:17 UTC. Unset keeps them forever. Run once by hand with `npm run audit:prune`                                                                                    |
+| `ASSIGNABLE_ROLES`           | —        | —       | Roles or groups admins may see and grant, in every organization. Comma separated names or ids; an entry ending in `*` matches a name prefix. Unset allows every role. Organizations can narrow it in their provider settings |
+
+## Provider settings
+
+### Auth0
+
+| Variable                   | Required | Description                                                                                                    |
+| -------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `AUTH0_DOMAIN`             | ✅       | Auth0 tenant domain (e.g. `your-tenant.auth0.com`)                                                             |
+| `AUTH0_CLIENT_ID`          | ✅       | Management API M2M application client ID                                                                       |
+| `AUTH0_CLIENT_SECRET`      | ✅       | Management API M2M application client secret                                                                   |
+| `AUTH0_DEFAULT_CONNECTION` | —        | Database connection used to create users, and to scope users when an organization has no connection configured |
+
+### Firebase
+
+| Variable                | Required | Description                                                 |
+| ----------------------- | -------- | ----------------------------------------------------------- |
+| `FIREBASE_PROJECT_ID`   | ✅       | GCP / Firebase project ID                                   |
+| `FIREBASE_PRIVATE_KEY`  | ✅       | Service account private key (PEM, include newlines as `\n`) |
+| `FIREBASE_CLIENT_EMAIL` | ✅       | Service account email address                               |
+
+### AWS Cognito
+
+| Variable                | Required | Description                               |
+| ----------------------- | -------- | ----------------------------------------- |
+| `COGNITO_REGION`        | ✅       | AWS region (e.g. `us-east-1`)             |
+| `COGNITO_USER_POOL_ID`  | ✅       | User pool ID (e.g. `us-east-1_xxxxxxxxx`) |
+| `AWS_ACCESS_KEY_ID`     | ✅       | AWS access key ID                         |
+| `AWS_SECRET_ACCESS_KEY` | ✅       | AWS secret access key                     |
+
+### SCIM
+
+| Variable               | Required | Default | Description                                                                                             |
+| ---------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------- |
+| `SCIM_BASE_URL`        | ✅       | —       | Base URL of the SCIM 2.0 service provider (e.g. `https://idp.example.com/scim/v2`)                      |
+| `SCIM_BEARER_TOKEN`    | ✅       | —       | Bearer token authorized against the SCIM service provider                                               |
+| `SCIM_GROUPS_ENABLED`  | —        | `true`  | Set to `false` if the service provider does not expose `/Groups`                                        |
+| `SCIM_GROUPS_AS_ROLES` | —        | `false` | With `SCIM_GROUPS_ENABLED=false`: use the `/Groups` as roles assigned to users instead of organizations |
+
+See the [SCIM provider guide](/docs/aums/providers/scim/) for details, including how to spin up [cerberauth/scimply](https://github.com/cerberauth/scimply) as a local test server. The other providers' variables are documented on each [provider page](/docs/aums/providers/).

@@ -1,0 +1,53 @@
+---
+title: "Organisations"
+description: "Comment Taco modélise les organisations, les membres et les rôles."
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+Les organisations sont la frontière de tenant de Taco. Ce que les membres peuvent faire dans une organisation dépend de ce que Taco gère : les clients OAuth et les APIs.
+
+<Aside type="caution">
+  Les organisations nécessitent le plan **Team ou Business**. Les équipes
+  nécessitent le plan **Business**. Aucune des deux n'est disponible sur le plan
+  Lite.
+</Aside>
+
+## Organisations
+
+Les organisations sont la frontière de tenant de premier niveau dans Taco. Les membres appartiennent à une organisation avec l'un des rôles suivants :
+
+| Rôle                       | Peut soumettre des enregistrements | Peut réviser | Peut gérer les profils de politique |
+| -------------------------- | ---------------------------------- | ------------ | ----------------------------------- |
+| Membre                     | ✓                                  | —            | —                                   |
+| Réviseur                   | ✓                                  | ✓            | —                                   |
+| Admin / propriétaire d'org | ✓                                  | ✓            | ✓ (au niveau de l'org)              |
+
+Les admins d'instance (`users.role = 'admin'`) peuvent agir sur toutes les organisations, indépendamment de leur appartenance.
+
+## Membres
+
+Gérez les membres depuis **Paramètres → Organisation → Membres** : invitez par e-mail, modifiez le rôle ou retirez un membre.
+
+## Équipes (plan Business)
+
+Les équipes regroupent des membres au sein d'une organisation et constituent l'unité à laquelle sont assignés les [profils de politique](/fr/docs/taco/features/workflow/#niveau-2--profil-de-politique-déquipe-bornes-par-équipe). Gérez les équipes depuis **Paramètres → Organisation → Équipes**.
+
+Une équipe sans profil de politique assigné voit systématiquement ses soumissions de clients acheminées vers une revue humaine — voir [Workflow d'enregistrement des clients](/fr/docs/taco/features/workflow/).
+
+## Image de marque (plan Business)
+
+Personnalisez le logo, les couleurs et le domaine par organisation depuis **Paramètres → Organisation → Image de marque**. Les valeurs par défaut à l'échelle de l'instance se définissent depuis **Paramètres → Instance → Image de marque**.
+
+## APIs
+
+Les APIs (serveurs de ressources) appartiennent à une organisation, comme les clients. Une API appartient à l'organisation de la personne qui la crée, et :
+
+- les membres ne voient que les APIs de leur organisation, et uniquement leurs propres clients dessus ;
+- les propriétaires et administrateurs d'organisation créent des APIs, et modifient ou suppriment celles que leur organisation possède ;
+- une API sans propriétaire (créée avant l'introduction de la propriété, ou par un administrateur d'instance sans organisation active) n'est visible que des administrateurs d'instance, qui peuvent l'attribuer à une organisation depuis la page de l'API ;
+- sur les fournisseurs sans APIs natives, la liste est déduite des audiences des clients de l'organisation (lecture seule).
+
+Les statistiques du tableau de bord couvrent toute l'instance : avec les organisations activées, seuls les administrateurs d'instance les voient.

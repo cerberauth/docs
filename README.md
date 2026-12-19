@@ -1,6 +1,6 @@
 # CerberAuth docs
 
-Content of the CerberAuth documentation, published at `https://www.cerberauth.com/docs`. This repository only holds content. The Astro/Starlight site, components, schema and build live in [cerberauth.com](https://github.com/cerberauth/cerberauth.com), which fetches this repository at build time.
+Content of the CerberAuth documentation, published at `https://www.cerberauth.com/docs`. This repository only holds content: the site that renders it is maintained separately.
 
 ## Structure
 
@@ -11,16 +11,16 @@ Content of the CerberAuth documentation, published at `https://www.cerberauth.co
 
 A page without a French file falls back to English.
 
-Every tool lives at the root of `docs/en/`, so its URL is `/docs/<tool>/` and never changes when the menu grouping does. The grouping in the left menu is configured in cerberauth.com (`src/config/docs-topics.mjs`), not by the folder layout.
+Every tool lives at the root of `docs/en/`, so its URL is `/docs/<tool>/` and never changes when the menu grouping does. The grouping in the left menu is configured in the site, not by the folder layout.
 
-| Path                                                                     | Contents                                                                                              |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `vulnapi/`, `jwtop/`, `baasguard/`, `proxyaudit/`, `cache-detective/`    | Security testing tools, one folder each                                                               |
-| `aums/`, `taco/`                                                         | IAM administration products, one folder each                                                          |
-| `stubidp/`, `iamigrate/`, `scimply/`                                     | One product each. `scimply/` documents the service, `scimply/library/` the Go library                 |
-| `harnessx/`, `reportx/`, `baffao/`, `openapi-oathkeeper/`                | Go libraries and smaller open source projects, one folder each                                        |
-| `security-testing/`, `iam-administration/`, `libraries/`, `open-source/` | Section landing pages, plus the vulnerability catalog and the shared IAM pages                        |
-| `diagrams/<tool>/`                                                       | Sources of the diagrams (Mermaid, Excalidraw), rendered to SVG next to the pages. See CONTRIBUTING.md |
+| Path                                                                  | Contents                                                                                              |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `vulnapi/`, `jwtop/`, `baasguard/`, `proxyaudit/`, `cache-detective/` | Security testing tools, one folder each                                                               |
+| `aums/`, `taco/`                                                      | IAM administration products, one folder each                                                          |
+| `stubidp/`, `iamigrate/`, `scimply/`                                  | One product each. `scimply/` documents the service, `scimply/library/` the Go library                 |
+| `harnessx/`, `reportx/`, `baffao/`, `openapi-oathkeeper/`             | Go libraries and smaller open source projects, one folder each                                        |
+| `security-testing/`, `libraries/`, `open-source/`                     | Section landing pages, plus the vulnerability catalog                                                 |
+| `diagrams/<tool>/`                                                    | Sources of the diagrams (Mermaid, Excalidraw), rendered to SVG next to the pages. See CONTRIBUTING.md |
 
 Sidebar labels and order come from `_meta.yml` files and `sidebar.order` frontmatter. Images sit next to the page that uses them.
 
@@ -28,7 +28,7 @@ Sidebar labels and order come from `_meta.yml` files and `sidebar.order` frontma
 
 `security-testing/vulnerabilities/` has one page per vulnerability, and it comes first in the Security Testing menu. Pages are grouped by classification, not by tool: one folder per CWE weakness (`cwe-284-improper-access-control/`, `cwe-200-exposure-of-sensitive-information/`, and so on), the folder of the page's first `cwe` entry. `jwt.mdx` and `firebase.mdx` are overview pages that group vulnerabilities by technology.
 
-Metadata (severity, tools, check IDs, CWE, CAPEC, OWASP, CVEs, CVSS, tags) is in the `vulnerability` frontmatter, validated by the schema in cerberauth.com and rendered under the page title. Do not repeat the OWASP, CWE, CAPEC or CVE links in the body: the header already shows them. Do not add internal product codes: the check IDs identify the checks.
+Metadata (severity, tools, check IDs, CWE, CAPEC, OWASP, CVEs, CVSS, tags) is in the `vulnerability` frontmatter, validated by the content checks and rendered under the page title. Do not repeat the OWASP, CWE, CAPEC or CVE links in the body: the header already shows them. Do not add internal product codes: the check IDs identify the checks.
 
 #### Keeping the catalog in step with the tools
 
@@ -61,7 +61,7 @@ A vulnerability detected by several tools has one page, whatever the tool, with 
 
 ### AUMS and Taco
 
-Everything the two products share is documented once, under `iam-administration/platform`, `providers`, `reference` and `getting-started`. Where behaviour differs, the page uses product tabs (`<Tabs syncKey="product">`) or one section per product. Product-only pages live in `aums/` and `taco/` at the root.
+AUMS and Taco each have their own folder, `aums/` and `taco/`, and nothing is shared between them: every page covers one product only. Each folder has `installation`, `features/` (including `organizations` and `webhooks`), `providers/` (one page per provider) and `reference/` (the configuration), and the product-specific pages (`api`, and `read-only-credentials` for Taco).
 
 ## Writing
 
@@ -79,16 +79,4 @@ npm run lint
 
 `npm run check` runs `scripts/check-content.mjs`: required frontmatter, `_meta.yml` keys, the `vulnerability` schema, a French page without an English one, broken internal links and images, and the `TabItem` pitfall. `npm run format:check` covers the repository configuration only: Prettier skips `docs/` because it breaks MDX components.
 
-CI (`.github/workflows/ci.yml`) runs both, then builds cerberauth.com against the pull request checkout. That job needs the `PAT` secret to clone the private site, so it does not run for forks. Pull request titles follow Conventional Commits. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Preview
-
-Clone cerberauth.com next to this repository and run it. `npm run dev` and `npm run build` copy this repository into `src/content/docs` first, and the build fails on broken docs links. Run `npm run docs:sync` after editing content while the dev server is running.
-
-```bash
-cd ../cerberauth.com
-npm install
-npm run dev
-```
-
-Set `DOCS_PATH` to the `docs/` directory (the one holding `en/` and `fr/`) of another checkout, or `DOCS_REF` to build another branch of the GitHub repository.
+CI (`.github/workflows/ci.yml`) runs both. Pull request titles follow Conventional Commits. See [CONTRIBUTING.md](CONTRIBUTING.md).

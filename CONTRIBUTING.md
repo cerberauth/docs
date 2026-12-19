@@ -92,9 +92,7 @@ CHROME_PATH=/usr/bin/google-chrome npm run diagrams -- baffao
 - The title follows [Conventional Commits](https://www.conventionalcommits.org),
   for example `docs: explain authenticated scans`, with a lowercase subject.
   Allowed types: `docs`, `feat`, `fix`, `chore`, `ci`, `build`, `revert`.
-- CI runs the content checks and builds the site with your changes. The build
-  needs a secret that pull requests from forks do not get: a maintainer will
-  build your change locally.
+- CI runs the content checks on your changes.
 
 ## Security
 

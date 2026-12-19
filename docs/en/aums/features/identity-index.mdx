@@ -72,7 +72,7 @@ A manual run goes on after the page is closed on a Node server. On a serverless 
 - **Changed users only**: Auth0's user search takes an update time. The other providers have no such query, so their directory is read in full every hour (a read that writes nothing when nothing changed).
 - **Sign-in methods and MFA**: Auth0 reads the enrolled authentication methods of each user (the user list only gives the connections), Keycloak its credentials and brokered logins, Ory its credentials (its identity list has none). Firebase and SuperTokens put them in the user list. Cognito, Entra ID, SCIM and Better Auth tell neither in a way AUMS reads yet.
 - **Active sessions**: the providers that let AUMS list a user's sessions.
-- **Better Auth organizations** are the ones its service account belongs to, and need `BETTERAUTH_ORGANIZATIONS=true` (see the [Better Auth setup](/docs/iam-administration/providers/betterauth/)).
+- **Better Auth organizations** are the ones its service account belongs to, and need `BETTERAUTH_ORGANIZATIONS=true` (see the [Better Auth setup](/docs/aums/providers/betterauth/)).
 - **Ory organizations** need an Ory Network API key (`ORY_API_KEY`); self-hosted Kratos has none.
 
 ## Settings
