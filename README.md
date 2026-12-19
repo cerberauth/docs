@@ -53,6 +53,17 @@ npm run catalog -- --scaffold <finding-id>          # create the en and fr pages
 
 The `Catalog` workflow runs on every pull request and every day against the default branch of each tool, so a finding added to a tool without a page, or a score changed in a tool, fails it. It reports **errors** for a finding without a page, a check reporting an unknown finding, a finding defined by two tools, a `link` that is not the URL of its page (`npm run catalog -- --fix-links` rewrites it in the tool checkouts) and frontmatter that is out of date (`npm run catalog:sync`), and **warnings** for classification only the page has. `--strict` turns warnings into errors.
 
+#### Keeping the CLI reference in step with the tools
+
+The flags of each tool's CLI are checked too. `scripts/cli-sync.mjs` builds the binary of each tool from its checkout (Go is required), reads its command tree through `--help`, and compares the flags of every command with the tables of its reference page, in en and fr: `<tool>/reference/cli/<command>.mdx` (the words of a subcommand joined by `-`), `index.mdx` for the root command and for the flags shared by every `scan` and `discover` command, or a `## <subcommand>` section of the page of its group (`jwtop exploit`). It reports a flag the page does not document, a flag the page documents that the command no longer has, a different short alias or default, and a code block of any page that uses a flag its command does not have. The curl flags VulnAPI inherits from cobracurl are not documented one by one (`cli.external`, `cli.include` in `vulnerability-sources.json`).
+
+```bash
+npm run cli                                         # verify, with the tools checked out next to this repository
+npm run cli:sync                                    # add the missing rows, remove the stale ones, fix aliases and defaults
+```
+
+`cli:sync` adds new rows with the English help text of the flag, in both locales: translate the French rows, and check the other pages that mention the flag. The `Catalog` workflow runs it, in its own `cli` job against the default branch of each tool (the reference documents the development version), on every pull request and every day.
+
 `tags` are lowercase kebab-case labels for filtering across folders: a technology (`jwt`, `firestore`, `graphql`), a protocol feature (`cors`, `tls`, `cookies`) or a kind of weakness or attack (`cache-poisoning`, `ssrf`, `access-control`). Reuse an existing tag before creating one. The catalog index has a tag filter (`<VulnerabilityFilter />`, also usable with `?tag=jwt`), and `<VulnerabilityTable tag="jwt" />` lists the pages with a tag.
 
 A vulnerability detected by several tools has one page, whatever the tool, with a `How to detect it?` section per tool and every tool in `vulnerability.tools`. `How to remediate?` is a single section that does not depend on the tool that found the issue. Do not describe how a tool is built (the libraries it embeds, its check engine) in these pages.

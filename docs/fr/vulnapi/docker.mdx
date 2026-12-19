@@ -27,12 +27,12 @@ Les images sont publiées pour `linux/amd64`, `linux/arm64` et `linux/arm/v7`, a
 
 ## Monter un document OpenAPI et écrire des rapports
 
-Les commandes qui lisent un fichier (`scan openapi`, `--config`) ou en écrivent un (`--report-file`) ont besoin qu'il soit dans le conteneur. Montez le répertoire qui le contient comme volume et utilisez le chemin dans le conteneur :
+Les commandes qui lisent un fichier (`scan openapi`, `--config`) ou en écrivent un (`--output`) ont besoin qu'il soit dans le conteneur. Montez le répertoire qui le contient comme volume et utilisez le chemin dans le conteneur :
 
 ```sh
 docker run --rm -v "$(pwd)":/data cerberauth/vulnapi \
   scan openapi /data/openapi.json \
-  --report-format json --report-file /data/report.json
+  --output-format json --output /data/report.json
 ```
 
 ## Analyser une API exécutée dans un autre conteneur

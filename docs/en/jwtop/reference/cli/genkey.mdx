@@ -21,7 +21,7 @@ jwtop genkey --alg <alg> [options]
 | `--alg` | Target algorithm **(required)**. One of `HS256`, `HS384`, `HS512`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`, `ES512`, `EdDSA` |
 | `--rsa-bits` | RSA modulus size in bits. RSA algorithms only. Default `2048`, minimum `2048` |
 | `--secret-bytes` | HMAC secret length in bytes. HMAC algorithms only. Default matches the MAC output size (32 / 48 / 64 for HS256 / HS384 / HS512); shorter values are rejected |
-| `--secret-format` | HMAC secret encoding: `base64url` (default), `base64`, `hex`, `raw` |
+| `--secret-format` | HMAC secret encoding: `base64url`, `base64`, `hex`, `raw` (default `base64url`) |
 | `--out` | Write key material to this path instead of stdout. For asymmetric algorithms the public key is written to `<out>.pub` |
 | `--force` | Overwrite existing files at the `--out` path |
 | `--public-only` | Emit only the public key. Asymmetric algorithms only |
