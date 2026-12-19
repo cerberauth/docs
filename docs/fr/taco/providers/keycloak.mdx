@@ -1,0 +1,73 @@
+---
+title: "Keycloak"
+description: "Connecter Taco à Keycloak."
+sidebar:
+  order: 4
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+Vous cherchez AUMS ? Consultez [Keycloak pour AUMS](/fr/docs/aums/providers/keycloak/).
+
+## Disponibilité des fonctionnalités
+
+| Fonctionnalité      | Support               |
+| ------------------- | --------------------- |
+| Clients OAuth2/OIDC | ✅ Complet            |
+| Clients SAML        | ✅ Complet            |
+| Resource servers    | ❌ Non pris en charge |
+| Clonage de client   | ✅ Complet            |
+
+## Configuration
+
+<Steps>
+
+1. **Créer un client admin confidentiel**
+
+   Dans la console d'administration Keycloak, dans le realm que Taco doit gérer, allez dans **Clients → Create client**. Activez **Client authentication** et **Service accounts roles**, puis enregistrez.
+
+2. **Attribuer les rôles realm-management**
+
+   Sur l'onglet **Service account roles** du nouveau client, attribuez les rôles `manage-clients`, `view-clients` et `query-clients` du client `realm-management`.
+
+   <Aside type="caution">
+     Taco s'authentifie sur le même realm qu'il gère, en utilisant le service
+     account de ce client — aucun identifiant du realm master ou `admin-cli`
+     n'est nécessaire.
+   </Aside>
+
+3. **Copier le secret du client**
+
+   Sur l'onglet **Credentials**, copiez le **Client secret**.
+
+4. **Définir les variables d'environnement**
+
+   ```bash
+   PROVIDER=keycloak
+   KEYCLOAK_BASE_URL=https://keycloak.example.com
+   KEYCLOAK_REALM=your-realm
+   KEYCLOAK_CLIENT_ID=taco-admin
+   KEYCLOAK_CLIENT_SECRET=your-client-secret
+   ```
+
+</Steps>
+
+## Notes sur la gestion des clients
+
+- Les clients OAuth2/OIDC correspondent directement aux clients Keycloak `openid-connect`. Les grant types correspondent aux bascules de flux de Keycloak (`standardFlowEnabled`, `implicitFlowEnabled`, `directAccessGrantsEnabled`, `serviceAccountsEnabled`) ; le grant device code correspond à l'attribut de client `oauth2.device.authorization.grant.enabled`. Le grant JWT bearer n'est pas proposé — Keycloak n'a pas d'équivalent dans la représentation du client.
+- Keycloak ne distingue pas `client_secret_post` de `client_secret_basic` au niveau du token endpoint — les deux sont acceptés pour tout client à secret, donc Taco indique `client_secret_basic` pour tous les clients confidentiels.
+- Les clients SAML correspondent aux clients Keycloak `saml`, le `clientId` du client étant défini sur l'entity ID SAML. La signature utilise par défaut `RSA_SHA256` avec binding POST et une assertion signée ; ajustez le chiffrement, les paramètres de signature supplémentaires et les mappers d'attributs/rôles directement dans la console d'administration Keycloak pour un contrôle plus fin.
+- Les secrets de client sont récupérés via l'endpoint dédié `/client-secret` de Keycloak plutôt que depuis la représentation du client elle-même.
+- Les resource servers ne sont pas modélisés par Taco pour ce fournisseur — gérez les client scopes et les authorization services Keycloak directement dans la console d'administration Keycloak.
+
+## Connexion OIDC (optionnel)
+
+Pour protéger le tableau de bord Taco avec le SSO Keycloak, enregistrez un client OIDC confidentiel séparé (flux standard) dans le même realm ou un autre :
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://keycloak.example.com/realms/your-realm
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Ajoutez `<BASE_URL>/api/auth/callback/oidc` aux **Valid redirect URIs** du client.

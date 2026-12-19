@@ -9,8 +9,12 @@ hero:
       link: /docs/security-testing/
       icon: right-arrow
       variant: primary
-    - text: IAM administration
-      link: /docs/iam-administration/
+    - text: AUMS
+      link: /docs/aums/
+      icon: right-arrow
+      variant: minimal
+    - text: Taco
+      link: /docs/taco/
       icon: right-arrow
       variant: minimal
 ---
@@ -46,9 +50,14 @@ import { Card, CardGrid, LinkCard } from '@/components/docs'
     href="/docs/security-testing/vulnerabilities/"
   />
   <LinkCard
-    title="Manage users and OAuth clients"
-    description="Administer your identity provider with AUMS and Taco."
-    href="/docs/iam-administration/"
+    title="Manage users and organizations"
+    description="Administer the users and organizations of your identity provider with AUMS."
+    href="/docs/aums/"
+  />
+  <LinkCard
+    title="Manage OAuth clients"
+    description="Administer the OAuth2, OIDC and SAML clients of your authorization server with Taco."
+    href="/docs/taco/"
   />
 </CardGrid>
 

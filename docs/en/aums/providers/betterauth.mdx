@@ -1,0 +1,224 @@
+---
+title: Better Auth
+description: Configure AUMS to manage the users and organizations of an application that uses Better Auth, through its admin and organization plugins.
+sidebar:
+  order: 8
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Feature availability
+
+| Feature         | Support                                                                            |
+| --------------- | ---------------------------------------------------------------------------------- |
+| User management | ✅ Through the `admin` plugin                                                      |
+| Organizations   | ⚠️ Through the `organization` plugin: only the ones the service account belongs to |
+| Audit logs      | ❌ Not supported                                                                   |
+
+<Aside type="caution">
+  Better Auth keeps no audit log, only sessions. Use your application's own
+  logging if you need audit trails: the **History** tab of a user then shows the
+  changes made through AUMS.
+</Aside>
+
+## How it works
+
+[Better Auth](https://www.better-auth.com) is a library inside your own
+application, not a service with a management API of its own. AUMS manages it
+through the HTTP endpoints its plugins add to your application
+(`/api/auth/admin/*` and `/api/auth/organization/*`), signed in as a
+**service account**: a user of your application with the `admin` role, that
+signs in with an email and a password. AUMS keeps the session and signs in again
+when it ends.
+
+## Setup
+
+<Steps>
+
+1. **Enable the plugins in your application**
+
+   The `admin` plugin is required. The `organization` plugin is only needed to
+   manage organizations.
+
+   ```ts
+   import { betterAuth } from 'better-auth'
+   import { admin, organization } from 'better-auth/plugins'
+
+   export const auth = betterAuth({
+     emailAndPassword: {
+       enabled: true,
+       // lets AUMS send a password reset (optional)
+       sendResetPassword: async ({ user, url }) => {
+         /* email the link */
+       },
+     },
+     // lets AUMS resend a verification email (optional)
+     emailVerification: {
+       sendVerificationEmail: async ({ user, url }) => {
+         /* email the link */
+       },
+     },
+     plugins: [
+       admin(),
+       organization({
+         // lets AUMS invite people to an organization (optional)
+         sendInvitationEmail: async (data) => {
+           /* email the invitation */
+         },
+       }),
+     ],
+   })
+   ```
+
+2. **Create the service account**
+
+   Create a user for AUMS with the `admin` role, with a long random password.
+   From your application's code:
+
+   ```ts
+   await auth.api.createUser({
+     body: {
+       email: 'aums@yourcompany.com',
+       password: '<a long random password>',
+       name: 'AUMS',
+       role: 'admin',
+     },
+   })
+   ```
+
+   Email and password sign-in must be enabled, and the account must not be
+   banned. If your application has [two-factor](https://www.better-auth.com/docs/plugins/2fa)
+   turned on for everyone, the service account cannot sign in: keep it out of it.
+
+3. **Set environment variables**
+
+   ```bash
+   PROVIDER=betterauth
+   BETTERAUTH_API_URL=https://app.example.com/api/auth
+   BETTERAUTH_ADMIN_EMAIL=aums@yourcompany.com
+   BETTERAUTH_ADMIN_PASSWORD=<the password>
+
+   # Manage the organization plugin's organizations (default: off)
+   # BETTERAUTH_ORGANIZATIONS=true
+
+   # The roles AUMS offers for a user (default: admin,user)
+   # BETTERAUTH_ROLES=admin,user,support
+   ```
+
+   `BETTERAUTH_API_URL` is the base URL of Better Auth's API, with its path. A URL
+   without a path (`https://app.example.com`) means the default, `/api/auth`.
+
+</Steps>
+
+<Aside type="note">
+  `BETTER_AUTH_SECRET` and the other `BETTER_AUTH_*` variables of AUMS are the
+  ones AUMS uses for its **own** sign-in. The `BETTERAUTH_*` variables above
+  describe the application you manage.
+</Aside>
+
+<Aside type="caution">
+  The service account can manage every user of your application: store its
+  password like any admin credential, and let only AUMS know it. AUMS reaches
+  your application from the server, so no browser origin needs to be allowed.
+</Aside>
+
+## User management
+
+| AUMS operation             | Better Auth endpoint                                           |
+| -------------------------- | -------------------------------------------------------------- |
+| List, search, sort         | `GET /admin/list-users`                                        |
+| Read a user                | `GET /admin/get-user`                                          |
+| Create a user              | `POST /admin/create-user`                                      |
+| Edit name, email, verified | `POST /admin/update-user`                                      |
+| Set a password             | `POST /admin/set-user-password`                                |
+| Block / unblock            | `POST /admin/ban-user`, `POST /admin/unban-user`               |
+| Delete a user              | `POST /admin/remove-user`                                      |
+| List sessions              | `POST /admin/list-user-sessions`                               |
+| Sign out everywhere        | `POST /admin/revoke-user-sessions`                             |
+| Roles                      | `POST /admin/set-role`                                         |
+| Send a password reset      | `POST /request-password-reset` (your `sendResetPassword`)      |
+| Resend a verification      | `POST /send-verification-email` (your `sendVerificationEmail`) |
+
+- **Search and filters** — The user list searches one field at a time: AUMS
+  searches the **email** (part of it), never the name. It takes one filter at a
+  time too, and AUMS gives it the **blocked** one; the other filters (email
+  verified, created after, email domain) are applied by AUMS to the users it
+  reads. It sorts by email, name or creation date, and counts every user.
+- **Blocked users** — Blocking bans the user (reason: _Blocked from AUMS_), which
+  also ends their sessions. A ban that has an end date stops counting once it has
+  passed.
+- **Roles** — The `admin` plugin has no endpoint to list roles: they are
+  defined in your code. AUMS offers the ones named in `BETTERAUTH_ROLES`
+  (default `admin,user`). A user always has at least one role. Take care with
+  `admin`: it lets the user manage every user.
+- **Creating users** — An email is the identifier. The name is required by
+  Better Auth: the part of the email before the `@` stands in when you leave it
+  blank. A password is optional: without one, the user cannot sign in until they
+  reset it, which is what **Send an invitation** does.
+- **No last login** — Better Auth keeps no sign-in history, so there is no last
+  login, no _Last login before_ filter and no _Never signed in_ filter.
+- **Sessions and devices** — The sessions are the user's active ones, with the
+  user agent and IP address the application recorded. The IP address is only as
+  good as your `advanced.ipAddress` setting (it reads `X-Forwarded-For` by
+  default). AUMS reads the browser, OS and kind of device from the user agent.
+- **No metadata, MFA reset or identities** — The admin plugin gives AUMS nothing
+  to edit metadata with, to reset a second factor or to unlink an account. If you
+  use the `twoFactor` plugin, AUMS shows whether a user has two-factor turned on.
+
+## Organizations
+
+Set `BETTERAUTH_ORGANIZATIONS=true` when your application uses the `organization`
+plugin.
+
+| AUMS operation       | Better Auth endpoint                                                          |
+| -------------------- | ----------------------------------------------------------------------------- |
+| List orgs            | `GET /organization/list`                                                      |
+| Read an org          | `GET /organization/get-organization`                                          |
+| Create org           | `POST /organization/create` (the name is the slug, the display name the name) |
+| Update org           | `POST /organization/update`                                                   |
+| Delete org           | `POST /organization/delete`                                                   |
+| List members         | `GET /organization/list-members`                                              |
+| Remove member        | `POST /organization/remove-member`                                            |
+| Invite               | `POST /organization/invite-member` (roles: `member`, `admin`, `owner`)        |
+| List invitations     | `GET /organization/list-invitations`                                          |
+| Cancel an invitation | `POST /organization/cancel-invitation`                                        |
+
+<Aside type="caution">
+  The organization plugin's API acts as the signed-in user, and has no
+  administrator view of every organization. AUMS therefore sees the
+  organizations its **service account is a member of**: the ones created from
+  AUMS (where it becomes the owner) and the ones where somebody added it. To
+  manage an existing organization from AUMS, add the service account to it as an
+  admin or an owner.
+</Aside>
+
+<Aside type="note">
+  **Adding an existing user to an organization is not possible over HTTP**: the
+  plugin's `addMember` is a server-side call with no route. Invite the user
+  instead: they join by accepting the invitation, and the invitation is emailed
+  by your `sendInvitationEmail`. A cancelled invitation disappears from the
+  list.
+</Aside>
+
+The service account is a member of every organization it creates, so it appears in
+their member lists.
+
+## Delegated administration
+
+Binding an AUMS organization to a tenant of the directory is not supported: the
+`admin` plugin cannot list the users of one organization. Organizations of AUMS
+see the whole directory, or nothing in strict isolation mode.
+
+## Run it locally
+
+AUMS ships a small Better Auth application with both plugins, an in-memory store
+and the service account, for the demo and the end-to-end tests
+(`docker/betterauth`):
+
+```bash
+make demo-betterauth      # the app, Postgres and stubidp, then AUMS on top
+make seed-activity-betterauth   # users with sessions from different devices
+make e2e-betterauth       # the end-to-end suite
+```
+
+Restarting the application resets its data.

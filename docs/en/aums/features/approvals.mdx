@@ -29,7 +29,7 @@ The rules, enforced on the server:
 
 API clients can request deletions too: with approvals on, `DELETE /api/v1/users/{id}` answers `202` with the request instead of deleting (see the [REST API](/docs/aums/api/)).
 
-Everything is in the [admin audit trail](/docs/aums/features/audit-logs/): the request, the decision, and each deletion, which names who asked. The `user.delete.request`, `approval.approve` and `approval.reject` events can also go to a [webhook](/docs/iam-administration/platform/webhooks/), for instance to tell your approvers in chat.
+Everything is in the [admin audit trail](/docs/aums/features/audit-logs/): the request, the decision, and each deletion, which names who asked. The `user.delete.request`, `approval.approve` and `approval.reject` events can also go to a [webhook](/docs/aums/features/webhooks/), for instance to tell your approvers in chat.
 
 <Aside type="note">
   Approvals cover user deletions and the deletion of the provider's

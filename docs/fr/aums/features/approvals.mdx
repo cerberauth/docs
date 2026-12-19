@@ -29,7 +29,7 @@ Les règles, appliquées côté serveur :
 
 Les clients de l'API peuvent aussi demander des suppressions : avec les approbations, `DELETE /api/v1/users/{id}` répond `202` avec la demande au lieu de supprimer (voir l'[API REST](/fr/docs/aums/api/)).
 
-Tout figure dans le [journal d'audit des actions admin](/fr/docs/aums/features/audit-logs/) : la demande, la décision et chaque suppression, qui nomme l'auteur de la demande. Les événements `user.delete.request`, `approval.approve` et `approval.reject` peuvent aussi aller vers un [webhook](/fr/docs/iam-administration/platform/webhooks/), par exemple pour prévenir vos approbateurs dans une messagerie.
+Tout figure dans le [journal d'audit des actions admin](/fr/docs/aums/features/audit-logs/) : la demande, la décision et chaque suppression, qui nomme l'auteur de la demande. Les événements `user.delete.request`, `approval.approve` et `approval.reject` peuvent aussi aller vers un [webhook](/fr/docs/aums/features/webhooks/), par exemple pour prévenir vos approbateurs dans une messagerie.
 
 ## Organisations
 

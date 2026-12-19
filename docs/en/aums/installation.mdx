@@ -1,0 +1,67 @@
+---
+title: Installation
+description: 'Install AUMS: choose a provider and plan, configure the environment and run the container.'
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Install AUMS in five steps: pick the identity provider you already run, pick a plan, set a handful of environment variables and run the container.
+
+## 1. Choose a provider
+
+AUMS supports nine CIAM providers. Choose the one you are already using:
+
+- Auth0
+- Firebase
+- AWS Cognito
+- Keycloak
+- Azure Entra ID
+- SuperTokens
+- Ory (Kratos / Ory Network)
+- Better Auth (an application using its admin and organization plugins)
+- SCIM (any RFC 7643/7644-compliant SCIM 2.0 service provider)
+
+See the [Providers](/docs/aums/providers/) section for setup instructions for each one.
+
+## 2. Choose a plan tier
+
+Set `PLAN_TIER` to `lite`, `team`, or `business`. See the [plan comparison](/docs/aums/#plan-tiers) for feature differences.
+
+## 3. Configure environment variables
+
+At minimum, set:
+
+```bash
+BASE_URL=https://admin.example.com
+PLAN_TIER=lite
+BETTER_AUTH_SECRET=$(npm run auth:secret --silent)
+DATABASE_URL=postgresql://user:pass@host:5432/aums
+
+EMAIL_FROM="AUMS <noreply@example.com>"
+EMAIL_SERVER=smtps://user:pass@smtp.example.com
+
+# ... provider-specific vars
+```
+
+Full reference: [Configuration](/docs/aums/reference/configuration/).
+
+## 4. Run the container
+
+```bash
+docker run -d \
+  --env-file .env \
+  -p 3000:3000 \
+  aums:auth0-lite-latest
+```
+
+## 5. Access the dashboard
+
+Open `BASE_URL` in your browser. If SSO is not configured, you will be prompted to sign in with email/password. Create the first admin account on first run.
+
+<Aside type="tip">
+  Running locally? Use `http://localhost:3000` as `BASE_URL` and skip the email
+  server by using [Mailpit](https://mailpit.axllent.org/) as a local SMTP
+  catcher.
+</Aside>

@@ -13,12 +13,12 @@ Taco est distribué en trois niveaux de plan — **Lite**, **Team** et **Busines
 | --------------------------------------------------------------------------------- | ---- | ---- | -------- |
 | [Gestion des clients](/fr/docs/taco/features/client-management/)                                       | ✅   | ✅   | ✅       |
 | Multi-fournisseur (Ory Hydra, Auth0, Entra ID, Okta, Keycloak, Cognito, RFC 7592) | ✅   | ✅   | ✅       |
-| [Organisations](/fr/docs/iam-administration/platform/organizations/#organisations)                                   | ❌   | ✅   | ✅       |
+| [Organisations](/fr/docs/taco/features/organizations/#organisations)                                   | ❌   | ✅   | ✅       |
 | Assistant d'onboarding                                                            | ❌   | ✅   | ✅       |
 | [Analytique](/fr/docs/taco/features/analytics/)                                                        | ❌   | ✅   | ✅       |
 | [API publique](/fr/docs/taco/api/)                                                 | ❌   | ✅   | ✅       |
-| [Équipes](/fr/docs/iam-administration/platform/organizations/#équipes-plan-business)                                 | ❌   | ❌   | ✅       |
-| [Image de marque personnalisée](/fr/docs/iam-administration/platform/organizations/#image-de-marque-plan-business)   | ❌   | ❌   | ✅       |
+| [Équipes](/fr/docs/taco/features/organizations/#équipes-plan-business)                                 | ❌   | ❌   | ✅       |
+| [Image de marque personnalisée](/fr/docs/taco/features/organizations/#image-de-marque-plan-business)   | ❌   | ❌   | ✅       |
 | [Workflow d'enregistrement des clients](/fr/docs/taco/features/workflow/)                              | ❌   | ❌   | ✅       |
 
 ## Détail des fonctionnalités
@@ -29,11 +29,11 @@ Créez, modifiez, clonez et supprimez des clients OAuth2/OIDC et SAML ; gérez l
 
 ### Multi-fournisseur — tous les plans
 
-Connectez-vous à Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito ou tout serveur d'autorisation compatible RFC 7592, sélectionnable via `PROVIDER`. Les capacités varient selon le fournisseur (support SAML, resource servers natifs, clonage) — voir la page de chaque fournisseur dans [Fournisseurs](/fr/docs/iam-administration/providers/hydra/).
+Connectez-vous à Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito ou tout serveur d'autorisation compatible RFC 7592, sélectionnable via `PROVIDER`. Les capacités varient selon le fournisseur (support SAML, resource servers natifs, clonage) — voir la page de chaque fournisseur dans [Fournisseurs](/fr/docs/taco/providers/hydra/).
 
 ### Organisations — Team, Business
 
-Frontière multi-tenant avec rôles des membres (membre, réviseur, admin/propriétaire d'org). Voir [Organisations](/fr/docs/iam-administration/platform/organizations/).
+Frontière multi-tenant avec rôles des membres (membre, réviseur, admin/propriétaire d'org). Voir [Organisations](/fr/docs/taco/features/organizations/).
 
 ### Assistant d'onboarding — Team, Business
 
@@ -49,11 +49,11 @@ Resource server à jeton porteur sur `/api/v1` pour un accès programmatique aux
 
 ### Équipes — Business
 
-Groupes de membres au sein d'une organisation ; l'unité à laquelle sont assignés les profils de politique. Voir [Équipes](/fr/docs/iam-administration/platform/organizations/#équipes-plan-business).
+Groupes de membres au sein d'une organisation ; l'unité à laquelle sont assignés les profils de politique. Voir [Équipes](/fr/docs/taco/features/organizations/#équipes-plan-business).
 
 ### Image de marque personnalisée — Business
 
-Logo, couleurs et domaine par organisation, ainsi que des valeurs par défaut à l'échelle de l'instance. Voir [Image de marque](/fr/docs/iam-administration/platform/organizations/#image-de-marque-plan-business).
+Logo, couleurs et domaine par organisation, ainsi que des valeurs par défaut à l'échelle de l'instance. Voir [Image de marque](/fr/docs/taco/features/organizations/#image-de-marque-plan-business).
 
 ### Workflow d'enregistrement des clients — Business
 

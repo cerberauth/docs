@@ -46,7 +46,7 @@ Un constat peut être **accepté** pour un client, avec une raison et éventuell
 
 - Les scans et leurs constats sont conservés (les 30 derniers), chaque constat avec l'organisation qui possédait le client à ce moment-là : un client déplacé vers une autre organisation est signalé sous la nouvelle au scan suivant.
 - Un scan s'exécute chaque jour à 03:00 UTC, derrière un verrou pour qu'un seul réplica le lance.
-- Les scans sont enregistrés dans le journal d'audit (`posture.scan`), et chaque nouveau constat de sévérité élevée ou plus déclenche `posture.finding.new`, que les [webhooks](/fr/docs/iam-administration/platform/webhooks/) existants livrent.
+- Les scans sont enregistrés dans le journal d'audit (`posture.scan`), et chaque nouveau constat de sévérité élevée ou plus déclenche `posture.finding.new`, que les [webhooks](/fr/docs/taco/features/webhooks/) existants livrent.
 
 ## Où le voir
 

@@ -13,14 +13,14 @@ A page without a French file falls back to English.
 
 Every tool lives at the root of `docs/en/`, so its URL is `/docs/<tool>/` and never changes when the menu grouping does. The grouping in the left menu is configured in cerberauth.com (`src/config/docs-topics.mjs`), not by the folder layout.
 
-| Path                                                                     | Contents                                                                                              |
-| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `vulnapi/`, `jwtop/`, `baasguard/`, `proxyaudit/`, `cache-detective/`    | Security testing tools, one folder each                                                               |
-| `aums/`, `taco/`                                                         | IAM administration products, one folder each                                                          |
-| `stubidp/`, `iamigrate/`, `scimply/`                                     | One product each. `scimply/` documents the service, `scimply/library/` the Go library                 |
-| `harnessx/`, `reportx/`, `baffao/`, `openapi-oathkeeper/`                | Go libraries and smaller open source projects, one folder each                                        |
-| `security-testing/`, `iam-administration/`, `libraries/`, `open-source/` | Section landing pages, plus the vulnerability catalog and the shared IAM pages                        |
-| `diagrams/<tool>/`                                                       | Sources of the diagrams (Mermaid, Excalidraw), rendered to SVG next to the pages. See CONTRIBUTING.md |
+| Path                                                                  | Contents                                                                                              |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `vulnapi/`, `jwtop/`, `baasguard/`, `proxyaudit/`, `cache-detective/` | Security testing tools, one folder each                                                               |
+| `aums/`, `taco/`                                                      | IAM administration products, one folder each                                                          |
+| `stubidp/`, `iamigrate/`, `scimply/`                                  | One product each. `scimply/` documents the service, `scimply/library/` the Go library                 |
+| `harnessx/`, `reportx/`, `baffao/`, `openapi-oathkeeper/`             | Go libraries and smaller open source projects, one folder each                                        |
+| `security-testing/`, `libraries/`, `open-source/`                     | Section landing pages, plus the vulnerability catalog                                                 |
+| `diagrams/<tool>/`                                                    | Sources of the diagrams (Mermaid, Excalidraw), rendered to SVG next to the pages. See CONTRIBUTING.md |
 
 Sidebar labels and order come from `_meta.yml` files and `sidebar.order` frontmatter. Images sit next to the page that uses them.
 
@@ -61,7 +61,7 @@ A vulnerability detected by several tools has one page, whatever the tool, with 
 
 ### AUMS and Taco
 
-Everything the two products share is documented once, under `iam-administration/platform`, `providers`, `reference` and `getting-started`. Where behaviour differs, the page uses product tabs (`<Tabs syncKey="product">`) or one section per product. Product-only pages live in `aums/` and `taco/` at the root.
+AUMS and Taco each have their own folder, `aums/` and `taco/`, and nothing is shared between them: every page covers one product only. Each folder has `installation`, `features/` (including `organizations` and `webhooks`), `providers/` (one page per provider) and `reference/` (the configuration), and the product-specific pages (`api`, and `read-only-credentials` for Taco).
 
 ## Writing
 

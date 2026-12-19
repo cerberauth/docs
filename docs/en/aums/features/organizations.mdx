@@ -1,0 +1,106 @@
+---
+title: "Organizations"
+description: "How AUMS models organizations, members and roles."
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+What members can do inside an organization depends on what AUMS manages: users and provider organizations.
+
+<Aside type="caution">
+  Organizations require the **Team or Business plan**. This feature is not
+  available on the Lite plan.
+</Aside>
+
+<Aside type="caution">
+  Organization management depends on the provider: see the [provider feature
+  matrix](/docs/aums/#provider-feature-matrix). AWS Cognito does not support
+  organizations in AUMS.
+</Aside>
+
+## Organizations list
+
+The organizations page (`/organizations`) shows all organizations in your tenant. From here you can create new organizations or open an existing one.
+
+## Organization detail
+
+The organization detail page (`/organizations/[orgId]`) shows:
+
+- Organization name and metadata
+- Member list with roles
+- Pending invitations
+- Provider-specific settings
+
+Invitations that carry a role (Auth0 roles, the Firebase member, admin and owner roles) offer the roles of the provider only, narrowed by the same allowlists as the roles of a user (`ASSIGNABLE_ROLES` and the organization's assignable roles). A role outside them is refused by the server, whatever the request says, and the audit entry records the role's name. Providers whose invitations carry no role show no role field.
+
+## Create organization
+
+From the organizations list, click **Create organization**. Provide a name and optional metadata. On the **Team plan**, only one organization is allowed — the create button is disabled once the limit is reached.
+
+## Provider support
+
+What an AUMS organization maps to, and what you can do with it, depends on the provider:
+
+| Provider    | Organizations are                                                                                                   | Create, rename, delete |     Members     | Invitations | Invitation roles     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- | :--------------------: | :-------------: | :---------: | -------------------- |
+| Auth0       | Native Auth0 organizations                                                                                          |           ✅           |       ✅        |     ✅      | The tenant's roles   |
+| Keycloak    | Native organizations (Keycloak 26+)                                                                                 |           ✅           |       ✅        |     ✅      | None                 |
+| Firebase    | Documents in Firestore (not a Firebase feature)                                                                     |           ✅           |       ✅        |     ✅      | member, admin, owner |
+| SuperTokens | Tenants (multi-tenancy)                                                                                             |           ✅           |       ✅        |      —      | —                    |
+| Entra ID    | Groups (default), or a custom user attribute (`ENTRA_ORGANIZATION_STRATEGY`)                                        |      groups only       |       ✅        |      —      | —                    |
+| SCIM        | Groups, unless `SCIM_GROUPS_ENABLED=false`                                                                          |           ✅           |       ✅        |      —      | —                    |
+| Ory         | Ory Network organizations: needs `ORY_API_KEY`, not available on self-hosted Kratos                                 |           ✅           |        —        |      —      | —                    |
+| Better Auth | Organization plugin organizations: needs `BETTERAUTH_ORGANIZATIONS=true`; only those the service account belongs to |           ✅           | list and remove |     ✅      | member, admin, owner |
+| Cognito     | Not supported                                                                                                       |           —            |        —        |      —      | —                    |
+
+- **Invitations** are not offered where the provider has no such concept (SuperTokens, Entra ID, SCIM, Ory): the Invitations card is hidden and the API answers that the operation is not supported.
+- **Better Auth** has no administrator view of every organization: its API acts as the signed-in user, so AUMS lists the organizations its service account is a member of (the ones created from AUMS, where it becomes the owner, and the ones that added it). Members are listed and removed, but an existing user can't be added over HTTP (the plugin's `addMember` is a server-side call): invite them, and they join by accepting the invitation. Invitations are emailed by the application's own `sendInvitationEmail`.
+- **Ory** organizations can be created, renamed and deleted, but their members are managed in Ory itself.
+- **Entra ID** with the custom attribute strategy can list and change members, but organizations themselves are not created, renamed or deleted from AUMS.
+
+## Roles and permissions
+
+Access is checked on the server for every action, based on your role in the
+active AUMS organization. Instance admins can do everything.
+
+| Action                                     | Member | Admin | Owner |
+| ------------------------------------------ | ------ | ----- | ----- |
+| View users, organizations, audit logs      | ✅     | ✅    | ✅    |
+| Create and edit users, block and unblock   | ❌     | ✅    | ✅    |
+| Create and edit organizations, invitations | ❌     | ✅    | ✅    |
+| Delete users and organizations             | ❌     | ❌    | ✅    |
+| Change provider settings                   | ❌     | ❌    | ✅    |
+
+On the Lite plan there are no organizations: every signed-in user has full
+access, so restrict who can sign in with your OIDC provider or the allowed
+email list.
+
+## Data isolation
+
+One AUMS deployment manages one identity provider tenant (one Auth0 tenant,
+Keycloak realm, Cognito user pool, Entra tenant, and so on). AUMS
+organizations are teams of admins sharing that deployment: they are **not**
+isolated from each other.
+
+- **Users**: every AUMS organization sees the whole user directory, except
+  with Auth0, where an organization's **connection** setting limits its
+  admins to users of that connection (listing, viewing, editing, deleting
+  and sessions).
+- **Provider organizations**: not scoped. Admins with organization
+  permissions can manage every organization in the provider tenant.
+- **Admin actions audit trail**: scoped. Organization members only see
+  actions made within their active organization.
+
+**Unscoped records.** While more than one AUMS organization exists, only
+instance admins can see, create, edit, block or delete users and provider
+organizations that aren't separated per organization: for organization roles,
+the Users page is empty (with a notice saying why), a user reads as not found,
+and the CSV export, the dashboard, the provider's audit logs and the REST API
+see nobody. For users, an organization counts as separated with Auth0 and its
+own **connection** setting, or with a [tenant binding](/docs/aums/features/delegated-administration/).
+With a single organization, roles apply as described above.
+
+To isolate customers or business units from each other, run one AUMS
+deployment per provider tenant (or, with Auth0, per connection).

@@ -72,7 +72,7 @@ Sur un serveur Node, une exécution manuelle continue après la fermeture de la 
 - **Utilisateurs modifiés seulement** : la recherche d'utilisateurs d'Auth0 accepte une date de mise à jour. Les autres fournisseurs n'ont pas de telle requête : leur annuaire est relu en entier toutes les heures (une lecture qui n'écrit rien quand rien n'a changé).
 - **Méthodes de connexion et MFA** : AUMS lit les méthodes d'authentification enregistrées de chaque utilisateur Auth0 (la liste ne donne que les connexions), les identifiants et connexions fédérées de Keycloak, les identifiants d'Ory (sa liste d'identités n'en contient aucun). Firebase et SuperTokens les donnent dans la liste des utilisateurs. Cognito, Entra ID, SCIM et Better Auth ne les donnent pas d'une façon qu'AUMS lit pour l'instant.
 - **Sessions actives** : les fournisseurs qui permettent à AUMS de lister les sessions d'un utilisateur.
-- Les **organisations Better Auth** sont celles dont son compte de service est membre, et nécessitent `BETTERAUTH_ORGANIZATIONS=true` (voir la [configuration de Better Auth](/fr/docs/iam-administration/providers/betterauth/)).
+- Les **organisations Better Auth** sont celles dont son compte de service est membre, et nécessitent `BETTERAUTH_ORGANIZATIONS=true` (voir la [configuration de Better Auth](/fr/docs/aums/providers/betterauth/)).
 - Les **organisations Ory** nécessitent une clé d'API Ory Network (`ORY_API_KEY`) ; Kratos auto-hébergé n'en a pas.
 
 ## Paramètres

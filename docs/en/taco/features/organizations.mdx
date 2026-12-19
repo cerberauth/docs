@@ -1,0 +1,52 @@
+---
+title: "Organizations"
+description: "How Taco models organizations, members and roles."
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+Organizations are the tenant boundary of Taco. What members can do inside an organization depends on what Taco manages: OAuth clients and APIs.
+
+<Aside type="caution">
+  Organizations require the **Team or Business plan**. Teams require the
+  **Business plan**. Neither is available on the Lite plan.
+</Aside>
+
+## Organizations
+
+Organizations are Taco's top-level tenant boundary. Members belong to an organization with one of the following roles:
+
+| Role              | Can submit registrations | Can review | Can manage policy profiles |
+| ----------------- | ------------------------ | ---------- | -------------------------- |
+| Member            | ✓                        | —          | —                          |
+| Reviewer          | ✓                        | ✓          | —                          |
+| Org Admin / Owner | ✓                        | ✓          | ✓ (org-scoped)             |
+
+Instance admins (`users.role = 'admin'`) can act across every organization regardless of membership.
+
+## Members
+
+Manage members at **Settings → Organization → Members**: invite by email, change role, or remove.
+
+## Teams (Business plan)
+
+Teams group members within an organization and are the unit that [policy profiles](/docs/taco/features/workflow/#tier-2--team-policy-profile-per-team-bounds) are assigned to. Manage teams at **Settings → Organization → Teams**.
+
+A team without an assigned policy profile always routes its client submissions to human review — see [Client Registration Workflow](/docs/taco/features/workflow/).
+
+## Branding (Business plan)
+
+Customize logo, colors, and domain per organization at **Settings → Organization → Branding**. Instance-wide defaults are set at **Settings → Instance → Branding**.
+
+## APIs
+
+APIs (resource servers) belong to an organization, like clients. The API is owned by the organization of whoever creates it, and:
+
+- members see their organization's APIs only, and only their own clients on them;
+- organization owners and admins create APIs, and edit or delete the ones their organization owns;
+- an API nobody owns (created before ownership existed, or by an instance admin without an active organization) is visible to instance admins only, who can hand it to an organization from the API's page;
+- on providers without native APIs, the list is derived from the audiences of the organization's own clients (read-only).
+
+The dashboard statistics cover the whole instance, so with organizations on only instance admins see them.
