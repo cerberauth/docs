@@ -1,0 +1,48 @@
+---
+title: "Réponse d'erreur cacheable"
+description: "Une réponse 4xx ou 5xx porte des directives de cache qui permettent à un cache partagé de la stocker et de rejouer une erreur transitoire à d'autres utilisateurs."
+vulnerability:
+  finding: "error-response-caching"
+  severity: "Medium"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.error_caching"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["caching","denial-of-service"]
+---
+import { Aside } from '@/components/docs'
+
+Une réponse d'erreur qu'un cache partagé stocke est servie à chaque visiteur tant que l'entrée existe, même après le rétablissement de l'origine.
+
+## Exemple
+
+Une erreur transitoire est stockée puis rejouée à chaque visiteur jusqu'à son expiration :
+
+```http
+HTTP/1.1 503 Service Unavailable
+Cache-Control: public, max-age=3600
+Age: 1800                    # the outage is over, the error is still served
+```
+
+## Quel est l'impact ?
+
+Une défaillance transitoire se transforme en indisponibilité durable de la ressource, et les pages d'erreur peuvent divulguer des détails internes à tout le monde.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce contrôle ne s'exécute qu'avec `--aggressive`.
+</Aside>
+
+Provoque une réponse 4xx ou 5xx, au moyen d'une requête `Range` hors limites, et vérifie si la réponse d'erreur elle-même porte des directives de cache qui la rendent cacheable.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## Comment corriger ?
+
+Envoyez `Cache-Control: no-store` sur les réponses d'erreur, ou configurez le CDN pour qu'il ne mette pas en cache les statuts d'erreur, ou seulement pendant quelques secondes.

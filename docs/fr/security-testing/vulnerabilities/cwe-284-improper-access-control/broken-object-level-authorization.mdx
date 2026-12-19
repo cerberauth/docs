@@ -1,0 +1,39 @@
+---
+title: "Autorisation défaillante au niveau des objets (BOLA)"
+description: "Une API expose des identifiants d'objets et ne vérifie pas que l'appelant a le droit d'accéder à l'objet derrière chacun d'eux."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"},{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {}
+  tags: ["access-control"]
+---
+L'autorisation défaillante au niveau des objets (Broken Object Level Authorization), aussi appelée IDOR, se produit lorsqu'un point de terminaison prend un identifiant d'objet dans la requête (segment de chemin, paramètre de requête, en-tête ou champ du corps) et renvoie ou modifie l'objet sans vérifier que l'utilisateur authentifié en est propriétaire ou est autorisé à agir dessus.
+
+## Exemple
+
+Alice lit la commande de Bob en changeant l'identifiant :
+
+```bash
+curl https://api.example.com/orders/1001 -H "Authorization: Bearer <alice-token>"   # her order
+curl https://api.example.com/orders/1002 -H "Authorization: Bearer <alice-token>"   # Bob's order, 200
+```
+
+## Quel est l'impact ?
+
+Un attaquant authentifié, ou parfois même pas, énumère ou devine des identifiants puis lit, modifie ou supprime les données d'autres utilisateurs. C'est la faille d'API grave la plus courante, et elle mène souvent à une fuite de données complète.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI liste l'autorisation défaillante au niveau des objets dans ses [vulnérabilités d'API](/fr/docs/vulnapi/vulnerabilities/) mais ne dispose pas encore de scan automatisé pour celle-ci. Testez-la manuellement.
+
+### Manuellement
+
+Authentifiez-vous avec deux utilisateurs différents, prenez un identifiant qui appartient au premier et demandez-le avec les identifiants du second. Répétez pour chaque opération qui prend un identifiant, y compris les opérations d'écriture. Toute réussite est un constat.
+
+## Comment corriger ?
+
+Appliquez un contrôle d'autorisation à chaque requête qui accède à un objet, dans le code qui charge l'objet et non dans le client. Comparez le propriétaire de l'objet avec le principal authentifié, préférez des identifiants imprévisibles (UUID) en défense en profondeur, et ne comptez jamais sur le fait que l'identifiant reste secret.

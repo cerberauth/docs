@@ -1,0 +1,43 @@
+---
+title: "WAF contourné via l'encodage de la charge"
+description: "Une charge que le WAF bloque sous sa forme simple passe lorsqu'elle est écrite avec une casse variée, un double encodage URL ou des caractères Unicode pleine chasse."
+vulnerability:
+  finding: "waf-encoding-bypass"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  checks: {"proxyaudit":["proxy.waf.encoding_bypass"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["waf","access-control"]
+---
+Une charge que le WAF bloque sous sa forme simple passe lorsqu'elle est écrite avec une casse variée, un double encodage URL ou des caractères Unicode pleine chasse.
+
+## Exemple
+
+Une charge bloquée sous sa forme simple passe une fois ré-encodée :
+
+```bash
+curl "https://app.example.com/?q=<script>alert(1)</script>"            # 403
+curl "https://app.example.com/?q=%253Cscript%253Ealert(1)%253C/script%253E"   # 200  double URL-encoding
+curl "https://app.example.com/?q=<ScRiPt>alert(1)</sCrIpT>"                   # 200  mixed case
+curl "https://app.example.com/?q=＜script＞alert(1)＜/script＞"                 # 200  fullwidth characters
+```
+
+## Quel est l'impact ?
+
+Des charges d'attaque que le filtre devait arrêter atteignent le backend, qui peut les décoder pour retrouver la chaîne d'attaque d'origine.
+
+## Comment le détecter ?
+
+Pour chaque charge de base bloquée sous sa forme simple, la réessaie avec une casse variée (`sElEcT`), un double encodage URL (`%253Cscript%253E`) et des formes Unicode pleine chasse (`＜script＞`) qu'un backend décode ou normalise couramment en NFKC pour retrouver l'original. Une variante qui passe est un candidat de contournement ; savoir si elle est exploitable dépend de la capacité réelle du backend à la décoder, ce qu'un scan en boîte noire ne peut pas déterminer.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Activez les transformations de normalisation du jeu de règles (décodage URL répété, minuscules, normalisation Unicode) pour que l'inspection porte sur la même forme canonique que celle que le backend interprétera, et rejetez les requêtes qui restent encodées après décodage.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/waf-encoding-bypass/) pour l'impact et la façon dont chaque outil la détecte.

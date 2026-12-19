@@ -1,0 +1,42 @@
+---
+title: "En-tête Referrer-Policy absent"
+description: "La réponse ne définit pas d'en-tête Referrer-Policy : les navigateurs décident donc quelle part de l'URL envoyer aux autres sites."
+vulnerability:
+  finding: "missing-referrer-policy"
+  severity: "Info"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"proxyaudit":["proxy.headers.referrer_policy"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+L'en-tête `Referrer-Policy` contrôle quelle part de l'URL de la page un navigateur envoie dans l'en-tête `Referer` lorsqu'un utilisateur suit un lien ou charge une ressource depuis un autre site.
+
+## Exemple
+
+Sans politique, le navigateur envoie l'URL complète, y compris les jetons de la chaîne de requête, aux autres sites :
+
+```http
+# page: https://app.example.com/reset?token=abc123
+# clicking a link to https://other.example sends
+Referer: https://app.example.com/reset?token=abc123
+```
+
+## Quel est l'impact ?
+
+Les URL qui contiennent des identifiants, des jetons ou des termes de recherche peuvent fuiter vers des tiers. Le constat est informatif.
+
+## Comment le détecter ?
+
+### Avec ProxyAudit
+
+Vérifie la présence d'un en-tête `Referrer-Policy`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Ajoutez `Referrer-Policy: strict-origin-when-cross-origin`, ou une valeur plus stricte comme `no-referrer`, selon ce que l'application doit partager.

@@ -1,0 +1,40 @@
+---
+title: "Réponse authentifiée servie à une requête non authentifiée"
+description: "Un cache qui ignore Authorization ou Cookie dans sa clé rejoue une réponse personnalisée à une requête qui ne porte aucun identifiant."
+vulnerability:
+  finding: "authenticated-response-served-to-unauthenticated-request"
+  severity: "Info"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"proxyaudit":["proxy.caching.vary_consistency"],"cache-detective":["cache.vary_key"]}
+  tags: ["caching","access-control","information-disclosure"]
+---
+Un cache qui ignore `Authorization` ou `Cookie` renvoie la même réponse pour un autre jeton valide, et même en l'absence de jeton. C'est le cas du `Vary: Cookie` manquant : une page personnalisée mise en cache sous une clé partagée.
+
+## Exemple
+
+La clé de cache ignore les identifiants : la réponse générée pour Alice est donc rejouée à une requête qui n'en porte aucun :
+
+```bash
+curl -s https://app.example.com/api/me -H "Authorization: Bearer <alice-token>"   # MISS, stored
+curl -s https://app.example.com/api/me                                                      # HIT, returns Alice's data
+```
+
+## Quel est l'impact ?
+
+N'importe qui peut lire un contenu que l'origine ne sert qu'aux utilisateurs authentifiés. Le constat est Critical lorsque l'origine refuse le contenu à une requête sans identifiants et que le cache l'a malgré tout rejoué, et High lorsque le cache ignore aussi la chaîne de requête, de sorte que l'origine n'a pas pu être observée isolément.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+Lorsque le scan porte des identifiants (`--bearer`, `--cookie` ou un profil d'authentification), le contrôle répète la requête sans `Authorization` ni `Cookie`. Si cette requête renvoie une réponse identique, une seconde requête sans identifiants vers une URL isolée par un cache-buster permet de distinguer une page publique d'un rejeu du cache. Elle consomme deux requêtes du budget `--max-aggressive-requests` et ne nécessite pas `--aggressive`.
+
+```bash
+cache-detective scan --url https://example.com/account --bearer "$TOKEN"
+```
+
+## Comment corriger ?
+
+Ajoutez à `Vary` les en-têtes d'identification qui modifient la réponse (par exemple `Vary: Cookie` ou `Vary: Authorization`), ou marquez les réponses personnalisées `private, no-store` pour qu'aucun cache partagé ne les stocke.

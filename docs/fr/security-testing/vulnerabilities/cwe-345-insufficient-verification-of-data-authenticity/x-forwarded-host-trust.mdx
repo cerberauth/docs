@@ -1,0 +1,43 @@
+---
+title: "Valeur de X-Forwarded-Host prise pour argent comptant"
+description: "L'application construit des URL absolues à partir d'un en-tête X-Forwarded-Host fourni par le client."
+vulnerability:
+  finding: "x-forwarded-host-trust"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.x_forwarded_host"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+L'application construit des URL absolues à partir d'un en-tête X-Forwarded-Host fourni par le client.
+
+## Exemple
+
+L'application fait confiance à `X-Forwarded-Host` pour construire des URL absolues, qu'un attaquant peut définir lorsque le proxy ne l'écrase pas :
+
+```bash
+curl https://app.example.com/ -H "X-Forwarded-Host: evil.example"
+# <link rel="canonical" href="https://evil.example/">, redirects and emailed links point to evil.example
+```
+
+## Quel est l'impact ?
+
+Les liens de réinitialisation de mot de passe, les redirections et les liens canoniques peuvent pointer vers un hôte contrôlé par l'attaquant, et la réponse empoisonnée peut être stockée par un cache.
+
+## Comment le détecter ?
+
+Le contrôle envoie dans l'en-tête une valeur marqueur distinctive et non routable, et la recherche dans le corps ou les en-têtes de la réponse. Une réponse sans réflexion ne prouve pas que l'en-tête est traité de façon sûre : considérez donc le résultat comme un signal à investiguer.
+
+Envoie un `X-Forwarded-Host` usurpé et recherche une réflexion — par exemple dans un en-tête `Location` de redirection ou un lien canonique, ce qui indiquerait un problème de confiance de type empoisonnement de l'en-tête Host (liens de réinitialisation de mot de passe, empoisonnement de cache).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+N'utilisez pas un `X-Forwarded-Host` fourni par le client pour construire des URL absolues, sauf s'il est défini (et ne peut pas être écrasé) par le proxy lui-même.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/x-forwarded-host-trust/) pour l'impact et la façon dont chaque outil la détecte.

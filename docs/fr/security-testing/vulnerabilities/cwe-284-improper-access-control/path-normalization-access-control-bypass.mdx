@@ -1,0 +1,44 @@
+---
+title: "Contournement du contrôle d'accès via la normalisation de chemin"
+description: "Un contrôle d'accès qui compare le chemin brut de la requête peut être contourné avec une variante du chemin (casse, doubles slashs, traversée encodée, octet nul, paramètre matriciel) que le backend résout vers le même gestionnaire."
+vulnerability:
+  finding: "path-normalization-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.path_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+Un contrôle d'accès qui compare le chemin brut de la requête peut être contourné avec une variante du chemin (casse, doubles slashs, traversée encodée, octet nul, paramètre matriciel) que le backend résout vers le même gestionnaire.
+
+## Exemple
+
+La règle d'accès compare le chemin brut, alors que le backend résout ses variantes vers le même gestionnaire :
+
+```bash
+curl -i https://app.example.com/admin            # 403
+curl -i https://app.example.com/ADMIN               # 200
+curl -i https://app.example.com//admin              # 200
+curl -i https://app.example.com/public/..%2fadmin   # 200
+curl -i https://app.example.com/admin;x=1           # 200
+```
+
+## Quel est l'impact ?
+
+Un attaquant atteint des routes d'administration ou internes que le proxy devait protéger, sans aucun identifiant, simplement en demandant un chemin écrit différemment.
+
+## Comment le détecter ?
+
+Sonde une liste fixe de chemins protégés courants (`/admin`, `/internal`, `/private`). Pour ceux qui refusent un `GET` simple, il réessaie des variantes de casse, d'encodage et de traversée du même chemin — majuscules, double slash initial, slash final ou segment de point, traversée partiellement encodée en pourcentage qui revient sur elle-même, premier octet encodé deux fois, octet nul final et paramètre matriciel (`;`) — qu'un backend normalise couramment avant le routage. Une variante qui réussit là où le chemin simple était refusé signifie que le contrôle d'accès compare le chemin brut, non normalisé, au lieu du chemin que le backend va réellement résoudre.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Décodez et canonisez le chemin (casse, résolution des segments `.`/`..`, fusion des doubles slashs, suppression des paramètres matriciels) avec la même logique que le routeur du backend, avant de prendre la décision de contrôle d'accès — idéalement en appliquant le contrôle à la même couche que celle qui fait le routage, plutôt qu'en amont.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/path-normalization-access-control-bypass/) pour l'impact et la façon dont chaque outil la détecte.

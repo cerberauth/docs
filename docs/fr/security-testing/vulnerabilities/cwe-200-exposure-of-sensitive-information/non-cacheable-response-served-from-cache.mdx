@@ -1,0 +1,45 @@
+---
+title: "Réponse non cacheable servie depuis le cache"
+description: "Une réponse qui ne devrait pas être cacheable est servie depuis un cache, en général parce que la configuration du CDN a dérivé par rapport aux en-têtes de l'origine."
+vulnerability:
+  finding: "non-cacheable-response-served-from-cache"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.live_state"]}
+  tags: ["caching"]
+---
+La réponse se déclare non cacheable, ou a un statut comme `500` ou `503` sans sémantique de cache par défaut selon la [RFC 9110 section 15.1](https://www.rfc-editor.org/rfc/rfc9110#section-15.1) et sans `Cache-Control` ni `Expires`, et pourtant au moins un échantillon est un `HIT` du cache.
+
+## Exemple
+
+L'origine marque la réponse comme non cacheable, mais le CDN la sert depuis son cache :
+
+```http
+# origin
+Cache-Control: no-store
+
+# through the CDN
+HTTP/2 200
+x-cache: HIT
+age: 842
+```
+
+## Quel est l'impact ?
+
+Le CDN passe outre l'intention de l'origine. Un contenu privé peut être partagé, et une défaillance transitoire de l'origine peut être rejouée après son rétablissement, car le cache invente une durée de vie heuristique.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+Le contrôle de l'état réel du cache envoie `--requests` échantillons (`3` par défaut) par ressource et classe chaque réponse à l'aide des en-têtes d'état de cache des CDN connus, avec `Age` et des heuristiques de temps en repli. Le cas inverse, une réponse qui se déclare cacheable mais n'est jamais mise en cache, est signalé comme Low.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## Comment corriger ?
+
+Alignez la configuration du CDN sur les en-têtes `Cache-Control` de l'origine, et configurez le CDN pour qu'il ne mette pas en cache les statuts non cacheables ou qu'il respecte les directives de l'origine.

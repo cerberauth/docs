@@ -1,0 +1,44 @@
+---
+title: "Affectation de masse (Mass Assignment)"
+description: "Une API lie directement des champs fournis par le client à des objets internes, permettant à un appelant de définir des propriétés qu'il ne devrait pas contrôler."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes","href":"https://cwe.mitre.org/data/definitions/915.html"}]
+  checks: {}
+  tags: ["mass-assignment"]
+---
+L'affectation de masse se produit lorsqu'un framework lie automatiquement les champs du corps d'une requête à un modèle interne, et que le point de terminaison ne restreint pas les champs qu'un client peut définir. Un appelant ajoute des champs comme `role`, `isAdmin`, `balance` ou `ownerId` à une requête ordinaire et le serveur les enregistre.
+
+## Exemple
+
+Le client ajoute un champ que le formulaire n'envoie jamais, et le serveur l'enregistre :
+
+```bash
+curl -X PATCH https://api.example.com/users/me -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"displayName":"Alice","role":"admin","emailVerified":true}'
+```
+
+## Quel est l'impact ?
+
+Élévation de privilèges, falsification de prix ou de soldes, et prise de contrôle d'objets appartenant à d'autres utilisateurs.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI liste l'affectation de masse dans ses [vulnérabilités d'API](/fr/docs/vulnapi/vulnerabilities/) mais ne dispose pas encore de scan automatisé pour celle-ci. Testez-la manuellement.
+
+### Manuellement
+
+Lisez la réponse d'un `GET` sur un objet pour connaître les noms de ses propriétés, puis envoyez ces propriétés, en particulier celles qui sont privilégiées, dans une requête `POST`, `PUT` ou `PATCH` qui ne les documente pas. Si la valeur est enregistrée, le point de terminaison est vulnérable.
+
+## Comment corriger ?
+
+Liez les requêtes à des types d'entrée dédiés qui ne déclarent que les champs qu'un client peut définir (une liste d'autorisation), jamais au modèle de persistance. Rejetez les champs inconnus et appliquez l'autorisation sur chaque propriété modifiée.
+
+## Références
+
+- [OWASP Mass Assignment Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html)

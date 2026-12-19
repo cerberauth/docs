@@ -1,0 +1,48 @@
+---
+title: "Découpage de réponse via une entrée hors clé"
+description: "Une séquence CRLF dans une entrée hors clé est reflétée comme un en-tête de réponse distinct, et le cache la rejoue à d'autres utilisateurs."
+vulnerability:
+  finding: "response-splitting-via-cache"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-113: Improper Neutralization of CRLF Sequences in HTTP Headers ('HTTP Request/Response Splitting')","href":"https://cwe.mitre.org/data/definitions/113.html"}]
+  capec: [{"text":"CAPEC-34: HTTP Response Splitting","href":"https://capec.mitre.org/data/definitions/34.html"}]
+  checks: {"cache-detective":["cache.response_splitting"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+Le découpage de réponse HTTP se produit lorsqu'une valeur encodée en CRLF que l'application reflète est écrite comme un en-tête de réponse littéral et distinct. Via une entrée hors clé, l'en-tête injecté est ensuite stocké par le cache.
+
+## Exemple
+
+Un CRLF dans une entrée hors clé termine le bloc d'en-têtes, et le reste est mis en cache comme réponse pour les autres utilisateurs :
+
+```bash
+curl "https://app.example.com/" -H $'X-Forwarded-Host: a.example\r\nSet-Cookie: session=attacker'
+# the cache stores a response with an injected Set-Cookie header
+```
+
+## Quel est l'impact ?
+
+L'attaquant contrôle les en-têtes de réponse, et potentiellement le corps, de ce que les autres utilisateurs reçoivent pour cette URL.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce contrôle ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Injecte un en-tête ou un fragment de chemin encodé en CRLF dans une entrée hors clé et vérifie s'il est reflété comme un en-tête de réponse littéral et distinct. Il s'exécute après le contrôle d'injection d'en-tête hors clé, car les deux manipulent les mêmes entrées sur la même ressource active.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## Comment corriger ?
+
+Rejetez ou supprimez CR et LF de toute valeur écrite dans un en-tête de réponse, utilisez les API de framework qui le font par défaut, et incluez ou retirez les entrées hors clé concernées.

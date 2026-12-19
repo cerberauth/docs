@@ -1,0 +1,47 @@
+---
+title: "Incohérences de cache des requêtes conditionnelles et des redirections"
+description: "Les requêtes conditionnelles ne reçoivent pas de 304, les ETags sont instables, ou les redirections sont mises en cache avec une durée uniquement heuristique."
+vulnerability:
+  finding: "cache-validation-inconsistency"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.consistency"]}
+  tags: ["caching","input-validation"]
+---
+Le comportement d'une ressource lié au cache doit être cohérent en interne : les validateurs doivent correspondre, les requêtes conditionnelles doivent déclencher une revalidation et les redirections ont besoin d'une durée de vie explicite.
+
+## Exemple
+
+Le client revalide avec le validateur qu'on lui a fourni, et le serveur répond 200 avec le corps complet au lieu de 304 :
+
+```http
+GET /app.js HTTP/1.1
+If-None-Match: "a1b2c3"
+
+HTTP/1.1 200 OK            # expected: 304 Not Modified
+ETag: "d4e5f6"             # a different ETag on every request
+```
+
+## Quel est l'impact ?
+
+Des retransferts complets au lieu de réponses `304`, et des redirections qui survivent à leur durée de vie prévue dans les caches qui appliquent leur propre heuristique.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+| Constat | Sévérité |
+|---|---|
+| Requête conditionnelle non honorée : une requête qui correspond à l'`ETag` ou au `Last-Modified` de la ressource reçoit autre chose que `304 Not Modified` | Low |
+| Validateur ETag instable : deux requêtes consécutives renvoient des corps identiques mais des ETags différents | Low |
+| Redirection mise en cache avec une fraîcheur uniquement heuristique : ni `max-age`, ni `s-maxage`, ni `Expires` explicite | Low |
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## Comment corriger ?
+
+Générez les ETags à partir du contenu et non de l'instance du serveur, honorez `If-None-Match` et `If-Modified-Since`, et donnez à chaque redirection cacheable une durée de vie explicite.

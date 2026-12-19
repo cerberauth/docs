@@ -1,0 +1,43 @@
+---
+title: "Interface d'administration ou de gestion du proxy exposée"
+description: "Une interface de statut, de métriques ou d'administration d'un reverse proxy ou d'une passerelle est accessible sans authentification sur l'écouteur public."
+vulnerability:
+  finding: "exposed-management-interface"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.exposed_management"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Une interface de statut, de métriques ou d'administration d'un reverse proxy ou d'une passerelle est accessible sans authentification sur l'écouteur public.
+
+## Exemple
+
+L'interface de statut ou d'administration répond sur l'écouteur public :
+
+```bash
+$ curl https://example.com/server-status
+$ curl https://example.com/metrics
+$ curl https://example.com:8001/admin        # Kong admin API
+$ curl https://example.com/actuator/env
+```
+
+## Quel est l'impact ?
+
+Les points de terminaison de gestion révèlent la configuration de routage, les backends et le trafic du proxy, et certains permettent de modifier son comportement.
+
+## Comment le détecter ?
+
+Sonde une liste fixe de chemins de gestion connus de reverse proxies et de passerelles — `/api/rawdata` et `/dashboard/` de Traefik, `/haproxy?stats` de HAProxy, `/clusters`, `/config_dump` et `/server_info` d'Envoy, `/nginx_status` de nginx, `/server-status` d'Apache — et vérifie si chacun répond avec succès sans authentification.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Liez les interfaces d'administration et de statut à un écouteur distinct réservé à l'interne, ou exigez une authentification devant elles ; ne les exposez jamais sur l'écouteur public.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/exposed-management-interface/) pour l'impact et la façon dont chaque outil la détecte.

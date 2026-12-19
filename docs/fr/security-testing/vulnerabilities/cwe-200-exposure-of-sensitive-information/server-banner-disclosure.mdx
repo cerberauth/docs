@@ -1,0 +1,50 @@
+---
+title: "La bannière du serveur divulgue le logiciel ou sa version"
+description: "Les en-têtes de réponse Server ou X-Powered-By révèlent le logiciel, et parfois la version, qui sert l'API."
+vulnerability:
+  finding: "server-banner-disclosure"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.server_signature"],"proxyaudit":["proxy.headers.server_banner"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N"}
+  tags: ["security-headers","information-disclosure"]
+---
+Des en-têtes comme `Server` et `X-Powered-By` annoncent le serveur web, le framework et parfois la version exacte qui s'exécute derrière l'API.
+
+## Exemple
+
+Les en-têtes de réponse annoncent le logiciel et sa version :
+
+```http
+HTTP/1.1 200 OK
+Server: Apache/2.4.49 (Ubuntu)
+X-Powered-By: PHP/7.4.3
+```
+
+## Quel est l'impact ?
+
+La bannière permet à un attaquant de choisir des exploits pour les vulnérabilités connues de cette version. VulnAPI le signale comme Info (Server Signature Leak) et ProxyAudit lui attribue un score de 6.9.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Le scan `misconfiguration.http_headers` signale `Server Signature Leak`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Avec ProxyAudit
+
+Vérifie que les en-têtes de réponse `Server` et `X-Powered-By` ne divulguent pas le logiciel, et surtout pas sa version.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Supprimez ou généralisez l'en-tête `Server` au niveau du proxy, et retirez complètement `X-Powered-By`.

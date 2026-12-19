@@ -1,0 +1,51 @@
+---
+title: "En-tête X-Content-Type-Options absent"
+description: "La réponse ne définit pas X-Content-Type-Options: nosniff : les navigateurs peuvent donc deviner un type de contenu différent de celui déclaré."
+vulnerability:
+  finding: "missing-x-content-type-options"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_content_options_missing"],"proxyaudit":["proxy.headers.content_type_options"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers","input-validation"]
+---
+Sans `X-Content-Type-Options: nosniff`, certains navigateurs analysent le contenu d'une réponse pour en deviner le type et peuvent traiter du texte ou du JSON téléversé comme du HTML ou un script.
+
+## Exemple
+
+Sans `nosniff`, un navigateur peut traiter un fichier texte téléversé comme un script ou une page :
+
+```http
+HTTP/2 200
+content-type: text/plain
+# missing: x-content-type-options: nosniff
+# a file served as text/plain that contains <script> may be sniffed and rendered as HTML
+```
+
+## Quel est l'impact ?
+
+Un contenu servi comme une donnée inoffensive peut être interprété comme un type exécutable, ce qui transforme un téléversement de fichier ou une valeur réfléchie en cross-site scripting. VulnAPI le signale comme Info et ProxyAudit lui attribue un score de 5.1.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Le scan `misconfiguration.http_headers` signale `X-Content-Type-Options Header Not Set`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Avec ProxyAudit
+
+Vérifie la présence de `X-Content-Type-Options: nosniff`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Ajoutez `X-Content-Type-Options: nosniff` à chaque réponse.

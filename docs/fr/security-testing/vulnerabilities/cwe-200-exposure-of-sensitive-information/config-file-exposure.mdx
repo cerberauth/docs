@@ -1,0 +1,43 @@
+---
+title: "Fichier de configuration ou de secrets exposé"
+description: "Des fichiers de configuration ou de secrets comme .env, nginx.conf, docker-compose.yml ou .git/config sont servis depuis la racine web."
+vulnerability:
+  finding: "config-file-exposure"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-538: Insertion of Sensitive Information into Externally-Accessible File or Directory","href":"https://cwe.mitre.org/data/definitions/538.html"}]
+  checks: {"vulnapi":["discover.exposed_files"],"proxyaudit":["proxy.disclosure.config_exposure"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Des fichiers de configuration ou de secrets comme .env, nginx.conf, docker-compose.yml ou .git/config sont servis depuis la racine web.
+
+## Exemple
+
+Des fichiers déployés avec l'application sont servis depuis la racine web :
+
+```bash
+$ curl https://app.example.com/.env
+DB_PASSWORD=S3cr3t
+STRIPE_SECRET_KEY=sk_live_...
+$ curl https://app.example.com/.git/config
+```
+
+## Quel est l'impact ?
+
+Ces fichiers contiennent couramment des identifiants, des clés d'API, des noms d'hôtes internes et l'historique du dépôt, ce qui offre à un attaquant un accès direct au backend.
+
+## Comment le détecter ?
+
+Sonde une liste fixe de chemins liés à la configuration (`.env`, `nginx.conf`, `docker-compose.yml`, `.git/config`, `web.config`) à la recherche d'un contenu qui ressemble à de la configuration ou à des secrets plutôt qu'à la réponse « introuvable » habituelle du backend.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Veillez à ce que les fichiers de configuration, `.env` et `.git` ne soient jamais servis depuis une racine web ; refusez l'accès aux fichiers cachés et aux noms de fichiers de configuration connus au niveau du proxy.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/config-file-exposure/) pour l'impact et la façon dont chaque outil la détecte.

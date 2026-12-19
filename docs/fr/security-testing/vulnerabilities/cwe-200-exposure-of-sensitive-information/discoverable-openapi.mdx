@@ -1,0 +1,42 @@
+---
+title: "Définition OpenAPI découvrable"
+description: "L'API publie sa définition OpenAPI (Swagger) à un chemin connu que n'importe qui peut récupérer."
+vulnerability:
+  finding: "discoverable-openapi"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.discoverable_openapi"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["openapi","information-disclosure"]
+---
+Une définition OpenAPI servie à un chemin comme `/openapi.json` ou `/swagger.json` documente chaque opération, paramètre et schéma de l'API. C'est utile pour les consommateurs, mais sur une API qui n'est pas destinée à être publique, cela donne à un attaquant une cartographie complète de la surface d'attaque.
+
+## Exemple
+
+La définition est publiée à un chemin que tous les scanners essaient :
+
+```bash
+$ curl -s https://api.example.com/openapi.json | head
+{ "openapi": "3.0.3", "paths": { "/admin/users": { "delete": { ... } } } }
+# also tried: /swagger.json, /v3/api-docs, /api-docs, /swagger-ui/
+```
+
+## Quel est l'impact ?
+
+La reconnaissance devient triviale : les opérations cachées ou internes, les noms de paramètres et les modèles de données sont listés dans un seul fichier.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Le scan de découverte `discover.well_known_paths` recherche les définitions OpenAPI et d'autres chemins courants. Il s'exécute avec `vulnapi discover` et peut être inclus dans les commandes de scan.
+
+```bash
+vulnapi discover api [url]
+```
+
+## Comment corriger ?
+
+Ne publiez la définition que si l'API est destinée à être documentée publiquement. Sinon, retirez-la de la production ou exigez une authentification, et assurez-vous que les opérations non documentées sont protégées comme les autres.

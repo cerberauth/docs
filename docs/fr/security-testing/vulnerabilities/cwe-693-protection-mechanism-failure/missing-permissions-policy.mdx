@@ -1,0 +1,41 @@
+---
+title: "En-tête Permissions-Policy absent"
+description: "La réponse ne définit pas d'en-tête Permissions-Policy restreignant les fonctionnalités puissantes du navigateur."
+vulnerability:
+  finding: "missing-permissions-policy"
+  severity: "Info"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
+  checks: {"proxyaudit":["proxy.headers.permissions_policy"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+L'en-tête `Permissions-Policy` permet à un site de désactiver des fonctionnalités du navigateur comme la caméra, le microphone et la géolocalisation, pour lui-même et pour les frames qu'il intègre.
+
+## Exemple
+
+Sans politique, une page, ou une frame tierce intégrée, peut demander toutes les fonctionnalités puissantes :
+
+```http
+HTTP/2 200
+# missing: permissions-policy: camera=(), microphone=(), geolocation=(), payment=()
+```
+
+## Quel est l'impact ?
+
+Sans lui, un contenu injecté ou intégré peut demander des fonctionnalités que l'application n'utilise jamais. Le constat est informatif.
+
+## Comment le détecter ?
+
+### Avec ProxyAudit
+
+Vérifie la présence d'un en-tête `Permissions-Policy`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Ajoutez une `Permissions-Policy` qui désactive les fonctionnalités puissantes du navigateur que l'application n'utilise pas (caméra, microphone, géolocalisation, etc.).

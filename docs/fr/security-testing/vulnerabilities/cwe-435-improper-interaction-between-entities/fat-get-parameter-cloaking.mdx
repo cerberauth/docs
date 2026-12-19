@@ -1,0 +1,53 @@
+---
+title: "Empoisonnement de cache via Fat GET et dissimulation de paramètre"
+description: "L'origine lit le corps d'une requête GET, ou un paramètre caché derrière un point-virgule, que le cache ignore lorsqu'il construit sa clé."
+vulnerability:
+  finding: "fat-get-parameter-cloaking"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-436: Interpretation Conflict","href":"https://cwe.mitre.org/data/definitions/436.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.cache_entanglement"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning"]
+---
+import { Aside } from '@/components/docs'
+
+Deux façons pour une origine de lire une entrée que la clé de cache ignore, décrites dans [Web Cache Entanglement: Novel Pathways to Poisoning](https://portswigger.net/research/web-cache-entanglement). Un **fat GET** est une requête `GET` qui porte un corps : les caches utilisent l'URL dans leur clé et n'attendent pas que le corps modifie la réponse, mais certaines origines le laissent remplacer un paramètre de requête. La **dissimulation de paramètre** ajoute `;name=value` à la chaîne de requête : un cache qui arrête de lire la requête au premier `;` indexe la requête comme l'URL simple, alors qu'une origine qui traite `;` comme séparateur de paramètres, comme Rails et certaines piles Java, lit quand même le paramètre dissimulé.
+
+## Exemple
+
+Le cache utilise la chaîne de requête dans sa clé. L'origine lit aussi un paramètre dans le corps d'un GET, ou après un point-virgule :
+
+```bash
+curl -X GET "https://app.example.com/search?q=cats" -d "q=<script>alert(1)</script>"
+curl "https://app.example.com/search?q=cats;q=<script>alert(1)</script>"
+# cache key: q=cats    response: built from the injected value
+```
+
+## Quel est l'impact ?
+
+Un attaquant empoisonne l'entrée que demandent les visiteurs ordinaires avec un contenu qu'il contrôle.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce contrôle ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Les deux techniques utilisent la méthode marqueur puis confirmation sur une URL isolée par un cache-buster. Le fat GET envoie le marqueur comme corps brut, puis comme corps encodé en formulaire et en JSON, indexés par les noms de paramètres de requête propres à la ressource (ou `q`), et il est ignoré lorsque la méthode du scan n'est pas `GET`. La dissimulation de paramètre essaie les paramètres propres à la ressource, puis `name`, `q`, `search`, `query`, `callback`, `redirect`, `url`, `lang` et toute entrée de `--unkeyed-wordlist`. Le contrôle dispose de son propre budget `--max-aggressive-requests`.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## Comment corriger ?
+
+Faites en sorte que le cache et l'origine analysent les requêtes de la même façon : ignorez ou rejetez les corps des requêtes `GET`, et normalisez ou rejetez `;` dans les chaînes de requête avant qu'elles n'atteignent l'origine. Incluez dans la clé de cache toute entrée que l'origine lit.
+
+## Références
+
+- [Web Cache Entanglement: Novel Pathways to Poisoning](https://portswigger.net/research/web-cache-entanglement)

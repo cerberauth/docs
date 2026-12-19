@@ -1,0 +1,41 @@
+---
+title: "Confusion d'hôtes virtuels via un en-tête Host forgé"
+description: "Un en-tête Host fourni par le client route la requête vers un hôte virtuel ou un backend différent, potentiellement interne."
+vulnerability:
+  finding: "virtual-host-confusion"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-441: Unintended Proxy or Intermediary ('Confused Deputy')","href":"https://cwe.mitre.org/data/definitions/441.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.vhost_confusion"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+Un en-tête Host fourni par le client route la requête vers un hôte virtuel ou un backend différent, potentiellement interne.
+
+## Exemple
+
+L'en-tête `Host` sélectionne un hôte virtuel qui n'est pas destiné à être public :
+
+```bash
+curl https://203.0.113.10/ -H "Host: admin.internal.example.com" -k
+curl https://app.example.com/ -H "Host: localhost"
+```
+
+## Quel est l'impact ?
+
+Des backends internes ou d'administration qui n'ont jamais été destinés à être exposés sur Internet deviennent accessibles via le proxy public.
+
+## Comment le détecter ?
+
+Contrairement aux contrôles précédents basés sur la réflexion, celui-ci envoie une liste fixe de noms d'hôtes internes ou d'administration courants (par exemple `internal-admin.local`) comme en-tête `Host` et compare le corps de la réponse avec une requête de référence faite avec l'hôte propre de la cible — un test direct pour savoir si l'en-tête `Host` fourni par le client peut router la requête vers un autre backend (potentiellement interne), plutôt qu'un simple signal que l'en-tête est utilisé quelque part.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Routez sur le SNI ou l'écouteur sur lequel la connexion a réellement été reçue (ou sur une liste d'autorisation explicite d'hôtes virtuels), et non sur l'en-tête `Host` fourni par le client.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/virtual-host-confusion/) pour l'impact et la façon dont chaque outil la détecte.

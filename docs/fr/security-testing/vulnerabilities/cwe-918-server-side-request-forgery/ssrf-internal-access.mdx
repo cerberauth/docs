@@ -1,0 +1,48 @@
+---
+title: "La SSRF atteint des hôtes internes via le proxy"
+description: "La redirection via le proxy atteint le bouclage, les points de métadonnées cloud en lien local et les plages du réseau privé."
+vulnerability:
+  finding: "ssrf-internal-access"
+  severity: "Critical"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-918: Server-Side Request Forgery (SSRF)","href":"https://cwe.mitre.org/data/definitions/918.html"}]
+  capec: [{"text":"CAPEC-664: Server Side Request Forgery","href":"https://capec.mitre.org/data/definitions/664.html"}]
+  checks: {"proxyaudit":["proxy.ssrf.internal_target_access"]}
+  cvss: {"score":"9.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:H/SI:L/SA:N"}
+  tags: ["ssrf"]
+---
+import { Aside } from '@/components/docs'
+
+La redirection via le proxy atteint le bouclage, les points de métadonnées cloud en lien local et les plages du réseau privé.
+
+## Exemple
+
+Le proxy transmet une requête à une adresse du réseau interne ou au service de métadonnées cloud :
+
+```bash
+curl -s --request-target "http://169.254.169.254/latest/meta-data/iam/security-credentials/" https://proxy.example.com/
+curl -s --request-target "http://127.0.0.1:8080/admin" https://proxy.example.com/
+```
+
+## Quel est l'impact ?
+
+Un attaquant peut lire les identifiants d'instance cloud depuis le service de métadonnées et atteindre des services qui ne sont pas exposés à Internet.
+
+## Comment le détecter ?
+
+<Aside type="caution">
+  Ce contrôle fait partie de la suite agressive et ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+En s'appuyant sur la primitive de proxy ouvert, vérifie si la transmission atteint le bouclage du proxy lui-même, les points de métadonnées cloud en lien local (`169.254.169.254`, `metadata.google.internal`) et les plages privées de la RFC 1918. La détection est différentielle : il apprend d'abord comment le proxy répond à une transmission vers une cible non résolvable, puis ne signale que les cibles internes dont la réponse est un succès distinct de cette référence. Si le proxy sert son backend pour n'importe quelle autorité (sans transmettre), le contrôle est ignoré.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## Comment corriger ?
+
+En plus de désactiver la transmission en URI absolue, appliquez un filtrage de sortie pour que le proxy ne puisse pas se connecter au bouclage, au lien local et aux plages privées, et imposez IMDSv2 (jeton de session) sur les instances cloud.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-918-server-side-request-forgery/ssrf-internal-access/) pour l'impact et la façon dont chaque outil la détecte.

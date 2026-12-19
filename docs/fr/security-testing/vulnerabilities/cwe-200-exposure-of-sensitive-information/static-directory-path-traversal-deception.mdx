@@ -1,0 +1,58 @@
+---
+title: "Tromperie de cache par traversée de chemin dans un répertoire statique"
+description: "Un chemin qui commence dans un répertoire statique puis en remonte est mis en cache parce que le cache applique sa règle statique au chemin brut."
+vulnerability:
+  finding: "static-directory-path-traversal-deception"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.normalization_deception"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","path-traversal"]
+---
+import { Aside } from '@/components/docs'
+
+Un cache qui applique sa règle « tout mettre en cache sous `/static/` » au chemin brut met en cache la réponse dynamique de l'origine lorsque la requête est `/static/x/../../account`, alors que l'origine résout la traversée et sert la page du compte. Les caches et les origines ne s'accordent pas sur le moment où ils décodent : trois écritures sont donc essayées, simple, encodée (`..%2f`) et encodée deux fois (`..%252f`).
+
+## Exemple
+
+Le cache applique sa règle « statique » au chemin brut, alors que l'origine résout les points et sert une page dynamique :
+
+```bash
+curl "https://app.example.com/static/..%2faccount/profile" -H "Cookie: session=<alice>"
+# cache: path starts with /static/ → cacheable
+# origin: normalizes to /account/profile → personal page
+```
+
+## Quel est l'impact ?
+
+La réponse dynamique est mise en cache sous une URL que n'importe qui peut demander, ce qui divulgue son contenu. Le constat est High lorsqu'un `HIT` du cache est observé sur l'URL de traversée alors que l'URL canonique n'est pas en cache, et Medium lorsqu'aucun en-tête d'état de cache n'est lisible.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce contrôle ne s'exécute qu'avec `--aggressive`. Avec la valeur par défaut `10` de `--max-aggressive-requests`, `/static` et `/assets` sont couverts pour les trois variantes ; augmentez le plafond pour atteindre les autres répertoires (`/public`, `/images`, `/css`, `/js`, `/media`).
+</Aside>
+
+| Variante | Chemin sondé | Détecte |
+|---|---|---|
+| simple | `/static/x/../../account` | le cache applique sa règle de répertoire avant de résoudre `../` |
+| encodée | `/static/x/..%2f..%2faccount` | le cache applique la règle avant de décoder `%2f` |
+| encodée deux fois | `/static/x/..%252f..%252faccount` | le cache décode une fois, l'origine continue de décoder |
+
+Pour éviter les faux positifs, le contrôle envoie une requête témoin sans traversée et abandonne si l'origine sert aussi la ressource pour celle-ci, ignore les ressources dont l'URL canonique est déjà un `HIT` du cache, et répète la requête correspondante pour rechercher un `HIT` du cache.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## Comment corriger ?
+
+Normalisez le chemin, y compris le décodage des pourcentages, avant d'appliquer les règles de cache, ou faites rejeter les séquences de traversée par l'origine. Ne mettez pas en cache sur le seul préfixe de répertoire, et envoyez `Cache-Control: private, no-store` sur les réponses dynamiques.
+
+## Références
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

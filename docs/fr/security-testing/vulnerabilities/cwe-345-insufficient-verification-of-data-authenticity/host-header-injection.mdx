@@ -1,0 +1,43 @@
+---
+title: "Valeur de l'en-tête Host prise pour argent comptant"
+description: "L'application construit des URL absolues directement à partir de l'en-tête Host entrant."
+vulnerability:
+  finding: "host-header-injection"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.host_header_injection"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust","injection"]
+---
+L'application construit des URL absolues directement à partir de l'en-tête Host entrant.
+
+## Exemple
+
+Le lien de réinitialisation de mot de passe est construit à partir de l'en-tête `Host` de la requête :
+
+```bash
+curl -X POST https://app.example.com/forgot-password -H "Host: evil.example" -d "email=alice@example.com"
+# the email contains https://evil.example/reset?token=...
+```
+
+## Quel est l'impact ?
+
+Un attaquant qui contrôle l'en-tête Host empoisonne les liens de réinitialisation de mot de passe, les redirections et les liens canoniques.
+
+## Comment le détecter ?
+
+Le contrôle envoie dans l'en-tête une valeur marqueur distinctive et non routable, et la recherche dans le corps ou les en-têtes de la réponse. Une réponse sans réflexion ne prouve pas que l'en-tête est traité de façon sûre : considérez donc le résultat comme un signal à investiguer.
+
+Envoie un en-tête `Host` usurpé — la ligne de requête elle-même, et non `X-Forwarded-Host` — et recherche une réflexion, par exemple dans un lien de réinitialisation de mot de passe généré, un en-tête `Location` de redirection ou un lien canonique. Cela détecte les origines qui construisent des URL absolues directement à partir de `Host`, sans passer du tout par un `X-Forwarded-Host` fourni par un proxy.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## Comment corriger ?
+
+Construisez les URL absolues à partir d'un nom d'hôte canonique configuré, jamais à partir de l'en-tête `Host` entrant.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/host-header-injection/) pour l'impact et la façon dont chaque outil la détecte.

@@ -1,0 +1,86 @@
+---
+title: "HTTP Request Smuggling"
+description: "Un frontal proxy ou cache qui accepte des requêtes au découpage ambigu (Content-Length contradictoires, Content-Length avec Transfer-Encoding, Transfer-Encoding obscurci) permet à un attaquant de le désynchroniser du backend."
+vulnerability:
+  finding: "request-smuggling"
+  severity: "Critical"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-33: HTTP Request Smuggling","href":"https://capec.mitre.org/data/definitions/33.html"}]
+  checks: {"proxyaudit":["proxy.smuggling.ambiguous_framing"],"cache-detective":["cache.smuggling_desync"]}
+  cvss: {"score":"9.2","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:H/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["request-smuggling"]
+---
+import { Aside } from '@/components/docs'
+
+Un frontal proxy ou cache qui accepte des requêtes au découpage ambigu (Content-Length contradictoires, Content-Length avec Transfer-Encoding, Transfer-Encoding obscurci) permet à un attaquant de le désynchroniser du backend.
+
+## Exemple
+
+Le frontal et le backend ne s'accordent pas sur l'endroit où une requête se termine :
+
+```http
+POST / HTTP/1.1
+Host: app.example.com
+Content-Length: 13
+Transfer-Encoding: chunked
+
+0
+
+SMUGGLED
+```
+
+## Quel est l'impact ?
+
+Le request smuggling permet à un attaquant d'ajouter des requêtes en tête des connexions d'autres utilisateurs, de contourner les contrôles d'accès du frontal, d'empoisonner les caches et de capturer les requêtes ou réponses d'autres clients.
+
+## Comment le détecter ?
+
+### Avec ProxyAudit
+
+<Aside type="caution">
+  Ce contrôle fait partie de la suite agressive et ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Envoie quatre découpages contraires à la RFC et signale ceux auxquels le proxy répond par un 2xx/3xx au lieu de les rejeter (4xx/5xx ou connexion coupée) :
+
+- **`Content-Length` dupliqués et contradictoires** — deux valeurs différentes (CL.CL),
+- **`Content-Length` + `Transfer-Encoding: chunked`** — l'ambiguïté CL.TE / TE.CL,
+- **`Transfer-Encoding` dupliqué avec un encodage final non chunked** — TE.TE,
+- **nom d'en-tête obscurci par une espace** (`Transfer-Encoding : chunked`).
+
+Chaque corps est borné et autonome : aucune sonde ne peut bloquer un analyseur qui respecte la longueur. Le contrôle confirme d'abord qu'un POST bien formé est accepté ; si le point de terminaison rejette même celui-ci, il est ignoré.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce module ne s'exécute qu'avec `--aggressive` et `--enable-smuggling` ensemble, un seuil plus élevé que les autres contrôles agressifs. Un résultat positif ne démontre qu'une connexion bloquée par le temps de réponse, ce qui a un rayon d'impact plus large. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Cache Detective envoie une requête de référence mesurée, puis une poignée de requêtes sur leur propre connexion TCP/TLS brute neuve, chacune avec des en-têtes `Content-Length` et `Transfer-Encoding` qui ne s'accordent pas sur la fin du corps ([Kettle, HTTP Desync Attacks](https://portswigger.net/research/http-desync-attacks)) :
+
+- **CL.TE** : `Content-Length: 6` avec `Transfer-Encoding: chunked`, et un corps qu'un lecteur chunked considère complet après 5 de ces octets seulement, laissant un octet final qu'il lit comme le début d'une seconde requête en pipeline.
+- **TE.CL** : l'inverse, avec un corps chunked qu'un lecteur Content-Length arrête de consommer après 3 octets.
+- **TE.TE** : la forme CL.TE répétée avec des écritures obscurcies de `Transfer-Encoding` (`xchunked`, une espace avant les deux-points, un en-tête dupliqué, un en-tête précédé d'une tabulation) que certaines implémentations traitent encore comme un véritable encodage chunked.
+
+Une partie qui attend une ligne de requête qui n'arrive jamais ne répond pas : la sonde voit donc une réponse qui prend bien plus de temps que la référence, ou qui n'arrive jamais. C'est signalé comme un signal de temporisation et non comme une confirmation destructive : un WAF ou un limiteur de débit qui ralentit volontairement les requêtes malformées peut produire le même symptôme ; considérez donc un constat comme une piste sérieuse à confirmer manuellement. Le contrôle s'arrête au premier délai confirmé pour une ressource.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive --enable-smuggling
+```
+
+## Comment corriger ?
+
+Exécutez un frontal strictement conforme à la RFC 9112 — rejetez les messages avec des `Content-Length` contradictoires, avec `Content-Length` et `Transfer-Encoding` à la fois, ou avec un `Transfer-Encoding` non reconnu ou obscurci — et assurez-vous que le frontal et le backend partagent les mêmes règles d'analyse.
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/) pour l'impact et la façon dont chaque outil la détecte.
+
+## Références
+
+- [RFC 9112, section 6.3 Message Body Length](https://www.rfc-editor.org/rfc/rfc9112#section-6.3)
+- [HTTP Desync Attacks](https://portswigger.net/research/http-desync-attacks)

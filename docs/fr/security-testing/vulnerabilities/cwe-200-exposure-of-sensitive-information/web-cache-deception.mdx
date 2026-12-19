@@ -1,0 +1,65 @@
+---
+title: "Tromperie de cache web (Web Cache Deception)"
+description: "Une page dynamique, éventuellement authentifiée, est servie et mise en cache sous une URL qui ressemble à une ressource statique : n'importe qui peut alors demander la copie en cache."
+vulnerability:
+  finding: "web-cache-deception"
+  severity: "High"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"proxyaudit":["proxy.caching.cache_deception"],"cache-detective":["cache.cache_deception","cache.delimiter_deception"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","caching"]
+---
+import { Aside } from '@/components/docs'
+
+Dans la tromperie de cache web, l'attaquant trompe un cache pour qu'il stocke la réponse privée d'une victime. Un chemin comme `/account.js` ou `/account/nonexistent.css` est toujours routé par l'origine vers la page dynamique `/account`, mais le cache considère le suffixe à l'allure statique comme cacheable. Lorsque la victime visite le lien piégé, sa réponse authentifiée est stockée, et l'attaquant demande la même URL.
+
+## Exemple
+
+L'attaquant attire une victime vers une URL que l'origine traite comme la page du compte et que le cache traite comme une ressource statique :
+
+```bash
+# 1. the victim opens https://app.example.com/account/nothing.css   (origin returns /account)
+# 2. the cache stores it because of the .css extension
+# 3. the attacker requests the same URL without credentials
+curl https://app.example.com/account/nothing.css      # HIT, victim's page
+```
+
+## Quel est l'impact ?
+
+Divulgation de pages de compte, de jetons et de données personnelles à toute personne qui demande l'URL mise en cache. La sévérité va de Medium à Critical : une correspondance n'est signalée qu'une fois confirmé que le contenu stocké est privé (la requête portait des identifiants, ou le corps ou `Set-Cookie` contient une donnée personnelle, un jeton ou un marqueur de session), et elle passe à Critical lorsque les deux conditions sont réunies.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+<Aside type="caution">
+  Ce contrôle ne s'exécute qu'avec `--aggressive` : un résultat positif signifie que la sonde a déposé du contenu dans un cache partagé sous un chemin choisi par l'attaquant.
+</Aside>
+
+Ajoute une extension de fichier statique ou un sous-chemin inexistant (`/nonexistent.js`, `.css`, `/nonexistent.jpg` et d'autres) au chemin de la ressource, en utilisant les extensions statiques que les CDN mettent en cache par défaut, et vérifie si la réponse de l'origine est servie, et semble cacheable, sous cette URL. Il essaie aussi les délimiteurs de chemin propres à l'origine (`;`, `%00`, `%0a`, `$`) avant les suffixes simples et, pour chaque délimiteur [confirmé comme propre à l'origine](/fr/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/cache-origin-delimiter-discrepancy/) pour la cible, sonde `<chemin-dynamique><délimiteur><suffixe-à-l'allure-statique>` sous ses formes encodée et décodée. Une correspondance sur un délimiteur confirmé est signalée comme tromperie de cache via un délimiteur d'origine confirmé, de Medium à Critical.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+### Avec ProxyAudit
+
+<Aside type="caution">
+  Nécessite `--aggressive` : un résultat positif a déposé du contenu dans un cache partagé sous un chemin choisi par l'attaquant.
+</Aside>
+
+Ajoute une extension de fichier statique ou un sous-chemin inexistant au propre chemin de la cible et vérifie si l'origine sert exactement la même réponse sous ce chemin, et si elle semble cacheable.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## Comment corriger ?
+
+Utilisez le chemin normalisé complet dans la clé du cache, ou désactivez le cache pour les routes authentifiées quelle que soit l'extension. Faites renvoyer `404` à l'origine pour les sous-chemins et suffixes des routes dynamiques au lieu de servir le contenu dynamique, et envoyez `Cache-Control: private, no-store` sur les réponses authentifiées.
+
+## Références
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

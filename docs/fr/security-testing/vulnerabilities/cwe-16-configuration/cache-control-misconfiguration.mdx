@@ -1,0 +1,50 @@
+---
+title: "Directives Cache-Control contradictoires ou ambiguës"
+description: "Cache-Control, Expires et Pragma sont combinés de façon contradictoire ou s'appuient sur un comportement hérité."
+vulnerability:
+  finding: "cache-control-misconfiguration"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.cacheability"]}
+  tags: ["caching"]
+---
+Des en-têtes de cache contradictoires font que les caches, les navigateurs et les CDN peuvent se comporter différemment pour une même réponse.
+
+## Exemple
+
+Ces directives se contredisent. Les navigateurs et les caches les résolvent différemment :
+
+```http
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=3600, no-store
+Expires: 0
+Pragma: no-cache
+```
+
+## Quel est l'impact ?
+
+Chaque problème est de sévérité Faible ou Info pris isolément, mais ils révèlent une politique de cache que personne n'a vérifiée, et c'est là que se cachent le plus souvent les mauvaises configurations de cache plus graves.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+L'analyse de cacheabilité interprète les en-têtes selon la [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111) et signale :
+
+| Constat | Sévérité |
+|---|---|
+| Directives contradictoires, comme `no-store` avec `max-age` ou `s-maxage`, ou `public` avec `private` | Low |
+| Directives ambiguës, comme `private` avec `s-maxage` (ce dernier n'a aucun effet) | Low |
+| Réponse cacheable sans validateur (ni `ETag` ni `Last-Modified`) | Low |
+| Directives redondantes, comme `no-cache` à côté de `no-store` | Info |
+| `Pragma: no-cache` hérité utilisé sans `Cache-Control` | Info |
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## Comment corriger ?
+
+Définissez une politique `Cache-Control` explicite par type de réponse, supprimez les en-têtes hérités redondants et ajoutez `ETag` ou `Last-Modified` aux réponses cacheables.

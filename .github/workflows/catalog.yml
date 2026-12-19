@@ -34,9 +34,15 @@ jobs:
       - run: npm ci
 
       - name: Fetch the security tools
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Findings must exist in the latest release of each tool. A tool
+          # with no release yet falls back to its default branch.
           jq -r '.tools[].repo' scripts/vulnerability-sources.json | while read -r repo; do
-            git clone --depth 1 "https://github.com/${repo}.git" "${RUNNER_TEMP}/sources/${repo#*/}"
+            tag="$(gh api "repos/${repo}/releases/latest" --jq .tag_name 2>/dev/null || true)"
+            echo "${repo}: ${tag:-default branch}"
+            git clone --depth 1 ${tag:+--branch "$tag"} "https://github.com/${repo}.git" "${RUNNER_TEMP}/sources/${repo#*/}"
           done
 
       - run: node scripts/vulnerability-sync.mjs --sources "${RUNNER_TEMP}/sources" --require-all

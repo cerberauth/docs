@@ -1,0 +1,40 @@
+---
+title: "Accès à des champs privés"
+description: "Une API renvoie ou accepte des propriétés d'objet qui ne devraient être visibles que du propriétaire de l'objet ou d'utilisateurs privilégiés."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-213: Exposure of Sensitive Information Due to Incompatible Policies","href":"https://cwe.mitre.org/data/definitions/213.html"},{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {}
+  tags: ["information-disclosure"]
+---
+L'accès à des champs privés se produit lorsqu'une API sérialise des objets entiers et compte sur le client pour ignorer les propriétés sensibles : hachages de mots de passe, identifiants internes, données personnelles, indicateurs posés par les modérateurs. L'appelant est autorisé à lire l'objet, mais pas chacune de ses propriétés.
+
+## Exemple
+
+L'API renvoie, ou accepte, des propriétés que seuls le propriétaire ou un administrateur devraient manipuler :
+
+```json
+GET /api/users/42            (called by another user)
+{ "id": 42, "name": "Alice", "email": "alice@example.com", "role": "user",
+  "passwordHash": "$2b$10$...", "internalNotes": "VIP, refund risk" }
+```
+
+## Quel est l'impact ?
+
+Fuite de données personnelles ou internes que l'interface n'affiche jamais, mais que n'importe quel client peut lire dans la réponse brute.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI liste l'accès à des champs privés dans ses [vulnérabilités d'API](/fr/docs/vulnapi/vulnerabilities/) mais ne dispose pas encore de scan automatisé pour celle-ci. Testez-la manuellement.
+
+### Manuellement
+
+Comparez les propriétés renvoyées par chaque opération avec ce que l'interface affiche et avec ce que le rôle de l'appelant peut voir. Répétez avec un utilisateur peu privilégié et avec un utilisateur qui n'est pas propriétaire de l'objet.
+
+## Comment corriger ?
+
+Renvoyez des types de réponse explicites qui listent les propriétés que chaque rôle peut lire, et filtrez les propriétés côté serveur. Ne sérialisez pas directement les modèles de persistance.

@@ -1,0 +1,47 @@
+---
+title: "En-têtes de requête surdimensionnés acceptés sans limite"
+description: "Le proxy accepte de très gros en-têtes de requête au lieu de les rejeter avec 431, 400 ou 413."
+vulnerability:
+  finding: "oversized-request-headers"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  checks: {"proxyaudit":["proxy.ratelimit.oversized_header"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["rate-limiting"]
+---
+import { Aside } from '@/components/docs'
+
+Le proxy accepte de très gros en-têtes de requête au lieu de les rejeter avec 431, 400 ou 413.
+
+## Exemple
+
+Un en-tête de plusieurs centaines de kilo-octets est accepté puis transmis au backend :
+
+```bash
+curl -i https://api.example.com/ -H "X-Padding: $(head -c 100000 /dev/zero | tr '\0' A)"
+# expected: 431 Request Header Fields Too Large, 400 or 413
+```
+
+## Quel est l'impact ?
+
+Un client peut forcer de grosses allocations par requête sur le proxy et ses backends, un vecteur de déni de service peu coûteux.
+
+## Comment le détecter ?
+
+<Aside type="caution">
+  Ce contrôle fait partie de la suite agressive et ne s'exécute qu'avec `--aggressive`. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+Envoie une requête avec un seul en-tête de 128 Kio et signale son acceptation plutôt qu'un rejet 431/400/413 — un proxy sans plafond de taille d'en-tête permet à un client de forcer de grosses allocations par requête.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## Comment corriger ?
+
+Définissez des limites prudentes de taille des en-têtes de requête (`large_client_header_buffers` de nginx, `LimitRequestFieldSize` d'Apache).
+
+Consultez la [page de la vulnérabilité](/fr/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/oversized-request-headers/) pour l'impact et la façon dont chaque outil la détecte.

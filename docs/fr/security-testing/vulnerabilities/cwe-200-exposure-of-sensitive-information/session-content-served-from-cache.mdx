@@ -1,0 +1,43 @@
+---
+title: "Cache partagé servant un contenu propre à une session"
+description: "Une réponse contenant un cookie de session, un jeton CSRF ou un autre marqueur propre à une session a été observée servie depuis un cache partagé."
+vulnerability:
+  finding: "session-content-served-from-cache"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.info_disclosure"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching","information-disclosure","session-management"]
+---
+C'est ce qui a été réellement observé, et non une mauvaise configuration déclarée : une ressource servie comme un `HIT` du cache alors que sa réponse porte `Set-Cookie`, un jeton CSRF ou un autre marqueur propre à une session.
+
+## Exemple
+
+Une réponse contenant un cookie de session ou un jeton CSRF est renvoyée par le cache partagé :
+
+```http
+HTTP/2 200
+set-cookie: session=9f8e7d6c
+x-csrf-token: 51a9...
+x-cache: HIT                  # the same values are given to every visitor
+```
+
+## Quel est l'impact ?
+
+Les visiteurs reçoivent les identifiants de session ou les jetons des autres, ce qui mène à la prise de contrôle de compte.
+
+## Comment le détecter ?
+
+### Avec Cache Detective
+
+Une passe large et non agressive sur chaque ressource explorée. Elle analyse les résultats des contrôles de cacheabilité et d'état réel du cache et n'émet aucune requête supplémentaire.
+
+```bash
+cache-detective scan --url https://example.com/ --crawl
+```
+
+## Comment corriger ?
+
+Envoyez `Cache-Control: private, no-store` sur les réponses qui contiennent des éléments de session, et configurez le CDN pour qu'il contourne son cache pour celles-ci.
