@@ -58,6 +58,40 @@ La liste affiche toujours un total. Quand le fournisseur ne sait pas compter ses
 
 Avec l'offre **Business**, l'[index des identités](/fr/docs/aums/features/identity-index/) répond à ces filtres à la place, sur tout l'annuaire, et ajoute ce qui manque au tableau ci-dessus : méthode de connexion et MFA pour Auth0, Keycloak et Ory (lues un utilisateur à la fois, en arrière-plan), et le filtre **Sessions** (session active ou non) pour Auth0, Keycloak et Ory.
 
+### Bases d'utilisateurs
+
+Quand le fournisseur garde les utilisateurs dans plusieurs bases (connexions
+Auth0), la page Utilisateurs affiche un onglet par base, plus **All
+databases**, pour lister les utilisateurs de l'une d'elles. Le filtre
+**Databases** en choisit plusieurs à la fois : un utilisateur correspond s'il a
+une identité dans l'une d'elles. Une colonne **Databases** montre les bases de
+chaque utilisateur, et le détail de l'utilisateur les liste aussi ; un
+utilisateur aux comptes liés dans plusieurs bases les affiche toutes.
+
+Les onglets, le filtre et la colonne sont proposés avec toutes les offres. Une
+organisation limitée à certaines [bases d'utilisateurs](/fr/docs/aums/features/organizations/#bases-dutilisateurs)
+(offre Business) ne voit que celles-ci, et un filtre ne va jamais au-delà. Ils
+sont conservés dans les vues enregistrées et dans l'export CSV. Les noms des
+bases sont des détails internes du fournisseur : les administrateurs d'un
+client (rôles de tenant) ne les voient pas. Les listes filtrées sur d'autres
+champs auxquels répond l'[index des identités](/fr/docs/aums/features/identity-index/)
+filtrent sur les bases qu'il a enregistrées.
+
+| Fournisseur | Onglets, filtre et colonne par base |
+| ----------- | :---------------------------------: |
+| Auth0       |                 ✅                  |
+| Keycloak    |                  —                  |
+| Ory         |                  —                  |
+| Cognito     |                  —                  |
+| Firebase    |                  —                  |
+| Entra ID    |                  —                  |
+| SCIM        |                  —                  |
+| SuperTokens |                  —                  |
+| Better Auth |                  —                  |
+
+Les autres fournisseurs ont une seule base d'utilisateurs : voir les
+[bases d'utilisateurs](/fr/docs/aums/features/organizations/#bases-dutilisateurs) pour savoir pourquoi.
+
 ### Vues
 
 Le menu **Vues** propose des vues prêtes à l'emploi (comme _Inactifs depuis plus de 90 jours_, _Jamais connectés_, _Inscrits ces 30 derniers jours_, _Utilisateurs bloqués_ : seulement celles auxquelles le fournisseur sait répondre) et vos **vues enregistrées**. Enregistrez la recherche, les filtres et le tri actuels sous un nom ; enregistrer sous un nom existant remplace la vue. Les vues enregistrées sont personnelles et gardent des dates fixes. Les propriétaires et administrateurs d'une organisation (et les administrateurs de l'instance) peuvent activer **Partager avec toute l'organisation** à l'enregistrement : la vue apparaît alors, marquée _Partagée_, pour tous les membres de l'organisation, et eux seuls peuvent la remplacer ou la supprimer.
@@ -219,4 +253,4 @@ Les chiffres sur les utilisateurs du tableau de bord viennent des statistiques d
 | Keycloak    | Nombre d'utilisateurs, de bloqués et d'e-mails vérifiés                                                     | Inscriptions par semaine, dernières connexions    |
 | Autres      |                                                                                                             | Tout                                              |
 
-Une organisation limitée à une partie de l'annuaire (une connexion Auth0, une liaison de tenant) lit toujours ses utilisateurs : les chiffres du fournisseur couvrent tout l'annuaire. Les connexions d'Auth0 sont de vraies connexions, hors appels d'AUMS ; sans elles, le graphique montre les utilisateurs par jour de leur dernière connexion.
+Une organisation limitée à une partie de l'annuaire (certaines bases d'utilisateurs Auth0, une liaison de tenant) lit toujours ses utilisateurs : les chiffres du fournisseur couvrent tout l'annuaire. Les connexions d'Auth0 sont de vraies connexions, hors appels d'AUMS ; sans elles, le graphique montre les utilisateurs par jour de leur dernière connexion.

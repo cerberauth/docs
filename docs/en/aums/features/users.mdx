@@ -58,6 +58,38 @@ The list always shows a total. Where the provider can't count its users (Ory, Co
 
 On the **Business** plan the [identity index](/docs/aums/features/identity-index/) answers these filters instead, over the whole directory, and adds what the table above lacks: sign-in method and MFA for Auth0, Keycloak and Ory (read one user at a time, in the background), and the **Sessions** filter (active session or not) for Auth0, Keycloak and Ory.
 
+### User databases
+
+When the provider keeps users in several databases (Auth0 connections), the
+Users page shows a tab per database, plus **All databases**, to list the users
+of one of them. The **Databases** filter picks several at once: a user matches
+when they have an identity in any of them. A **Databases** column shows each
+user's databases, and the user detail lists them too; a user with linked
+accounts in several databases shows each of them.
+
+The tabs, the filter and the column are offered on every plan. An organization
+limited to some [user databases](/docs/aums/features/organizations/#user-databases)
+(Business plan) sees only those, and a filter never reaches past them. They
+are kept in saved views and in the CSV export. Database names are provider
+internals: a customer's admins (tenant roles) don't see them. Lists filtered
+on other fields that the [identity index](/docs/aums/features/identity-index/)
+answers filter on the databases it recorded.
+
+| Provider    | Tabs, filter and column by database |
+| ----------- | :---------------------------------: |
+| Auth0       |                 ✅                  |
+| Keycloak    |                  —                  |
+| Ory         |                  —                  |
+| Cognito     |                  —                  |
+| Firebase    |                  —                  |
+| Entra ID    |                  —                  |
+| SCIM        |                  —                  |
+| SuperTokens |                  —                  |
+| Better Auth |                  —                  |
+
+The other providers keep a single user database: see
+[user databases](/docs/aums/features/organizations/#user-databases) for why.
+
 ### Views
 
 The **Views** menu offers ready-made views (such as _Inactive for 90+ days_, _Never signed in_, _Signed up in the last 30 days_, _Blocked users_: only those the provider can answer) and your **saved views**. Save the current search, filters and sort order under a name; saving under an existing name replaces it. Saved views are personal and keep fixed dates. An organization's owners and admins (and instance admins) can switch on **Share with everyone in the organization** when saving: the view then appears, marked _Shared_, for every member of the organization, and only they can replace or delete it.
@@ -218,4 +250,4 @@ The dashboard's user numbers come from the provider's own statistics where it ha
 | Keycloak | Users, blocked and email-verified counts                                            | Sign-ups per week, last sign-ins             |
 | Others   |                                                                                     | Everything                                   |
 
-An organization limited to a slice of the directory (an Auth0 connection, a tenant binding) always reads its users: the provider's figures cover the whole directory. Auth0's sign-in counts are real sign-ins, and leave out AUMS's own calls; without them the chart shows users by the day of their last sign-in.
+An organization limited to a slice of the directory (some Auth0 user databases, a tenant binding) always reads its users: the provider's figures cover the whole directory. Auth0's sign-in counts are real sign-ins, and leave out AUMS's own calls; without them the chart shows users by the day of their last sign-in.

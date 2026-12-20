@@ -85,10 +85,11 @@ Auth0, un realm Keycloak, un user pool Cognito, un tenant Entra, etc.). Les
 organisations AUMS sont des équipes d'administrateurs qui partagent ce
 déploiement : elles ne sont **pas** isolées les unes des autres.
 
-- **Utilisateurs** : chaque organisation AUMS voit tout l'annuaire, sauf avec
-  Auth0, où le paramètre **connexion** d'une organisation limite ses
-  administrateurs aux utilisateurs de cette connexion (liste, consultation,
-  modification, suppression et sessions).
+- **Utilisateurs** : chaque organisation AUMS voit tout l'annuaire, sauf
+  quand elle est limitée à certaines [bases d'utilisateurs](#bases-dutilisateurs)
+  (offre Business) ou liée à un [tenant](/fr/docs/aums/features/delegated-administration/) :
+  ses administrateurs n'atteignent alors que ces utilisateurs (liste,
+  consultation, modification, suppression et sessions).
 - **Organisations du fournisseur** : non cloisonnées. Les administrateurs
   ayant les droits sur les organisations peuvent gérer toutes celles du
   tenant.
@@ -102,9 +103,53 @@ pas cloisonnés par organisation : pour les rôles d'organisation, la page
 Utilisateurs est vide (avec un message qui explique pourquoi), un utilisateur
 est introuvable, et l'export CSV, le tableau de bord, les journaux d'audit du
 fournisseur et l'API REST ne voient personne. Pour les utilisateurs, une
-organisation est cloisonnée avec Auth0 et son propre paramètre **connexion**,
-ou avec une [liaison de tenant](/fr/docs/aums/features/delegated-administration/). Avec une seule
+organisation est cloisonnée quand elle est limitée à certaines
+[bases d'utilisateurs](#bases-dutilisateurs), ou avec une [liaison de tenant](/fr/docs/aums/features/delegated-administration/). Avec une seule
 organisation, les rôles s'appliquent comme décrit ci-dessus.
 
 Pour isoler des clients ou des entités les uns des autres, déployez une
-instance AUMS par tenant de fournisseur (ou, avec Auth0, par connexion).
+instance AUMS par tenant de fournisseur, liez chaque organisation à un tenant,
+ou (avec Auth0, offre Business) donnez-lui ses propres bases d'utilisateurs.
+
+## Bases d'utilisateurs
+
+Certains fournisseurs gardent les utilisateurs d'un même tenant dans plusieurs
+bases ou annuaires : Auth0 a des connexions (bases de données, sans mot de
+passe, sociales et d'entreprise). Avec l'offre **Business**, un administrateur
+de l'instance peut limiter chaque organisation AUMS à certaines d'entre elles,
+dans **Paramètres → Fournisseur → User databases** : ses administrateurs ne
+listent, consultent, modifient et suppriment alors que les utilisateurs ayant
+une identité dans l'une des bases choisies, et le tableau de bord ne compte
+qu'eux. Aucune base choisie signifie toutes les bases.
+
+Avec les offres **Lite** et **Team**, chaque organisation voit toutes les
+bases : il n'y a rien à choisir. Le paramètre **connexion** d'une organisation
+(Auth0) indique seulement où les nouveaux utilisateurs sont créés. Après un
+passage de Business à une offre inférieure, un choix déjà fait est conservé
+mais ignoré.
+
+- Seuls les administrateurs de l'instance choisissent les bases ; les
+  propriétaires de l'organisation les voient sans pouvoir les changer, comme
+  pour une liaison de tenant.
+- Les nouveaux utilisateurs sont créés dans une base choisie : le paramètre
+  **connexion** de l'organisation doit en faire partie ; vide, AUMS prend
+  `AUTH0_DEFAULT_CONNECTION` si elle est choisie, sinon la première choisie.
+  Choisissez une connexion de base de données, pas seulement des connexions
+  sociales ou d'entreprise, pour que **Créer un utilisateur** et les imports
+  fonctionnent.
+- La liste des connexions vient du fournisseur (`read:connections` pour
+  Auth0) ; sans cette permission, saisissez les noms, séparés par des virgules.
+- Un utilisateur aux comptes liés est dans le périmètre quand l'une de ses
+  identités est dans une base choisie.
+
+| Fournisseur | Plusieurs bases d'utilisateurs                                                                                                             | Choix par organisation |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ | :--------------------: |
+| Auth0       | Connexions                                                                                                                                 |           ✅           |
+| Keycloak    | Un seul realm. Les utilisateurs fédérés depuis LDAP ou Kerberos ne sont pas proposés : la recherche ne sait pas les filtrer                |           —            |
+| Ory         | Un seul magasin d'identités                                                                                                                |           —            |
+| Cognito     | Un seul user pool : limitez une organisation à un groupe avec une [liaison de tenant](/fr/docs/aums/features/delegated-administration/)    |           —            |
+| Firebase    | Un seul projet : les tenants Identity Platform passent par une [liaison de tenant](/fr/docs/aums/features/delegated-administration/)       |           —            |
+| Entra ID    | Un seul annuaire : unités administratives et groupes passent par une [liaison de tenant](/fr/docs/aums/features/delegated-administration/) |           —            |
+| SCIM        | Un seul magasin d'utilisateurs                                                                                                             |           —            |
+| SuperTokens | Les tenants passent par une [liaison de tenant](/fr/docs/aums/features/delegated-administration/)                                          |           —            |
+| Better Auth | Un seul magasin d'utilisateurs                                                                                                             |           —            |
