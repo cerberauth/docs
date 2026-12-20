@@ -1,0 +1,7 @@
+# Releases of cerberauth/openapi-oathkeeper and the documentation each one required.
+# Kept by `npm run releases:sync` (weekly workflow), see "Tracking the releases" in the README.
+repo: cerberauth/openapi-oathkeeper
+docs:
+  - openapi-oathkeeper
+since: 2026-12-16
+releases: {}

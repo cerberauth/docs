@@ -74,6 +74,29 @@ A vulnerability detected by several tools has one page, whatever the tool, with 
 
 AUMS and Taco each have their own folder, `aums/` and `taco/`, and nothing is shared between them: every page covers one product only. Each folder has `installation`, `features/` (including `organizations` and `webhooks`), `providers/` (one page per provider) and `reference/` (the configuration), and the product-specific pages (`api`, and `read-only-credentials` for Taco).
 
+## Tracking the releases
+
+`releases/<tool>.yml` is the ledger of one tool: its repository, the `docs` folders that document it, and an entry per release published since `since` (the date the documentation was imported). Each entry has a status:
+
+| Status       | Meaning                                                                                                                                              |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pending`    | The release is published and the documentation did not change since                                                                                  |
+| `documented` | The documentation changed. `docs` lists the pages (relative to `docs/<locale>/`), `pr` the pull request, `source: auto` is inferred from the history |
+| `not-needed` | Nothing to document (a fix, a dependency bump). `reason` is required                                                                                 |
+
+```bash
+npm run releases                                    # list the releases still to document (needs an authenticated `gh`)
+npm run releases:sync                               # record the new releases in the ledgers
+npm run releases:check                              # validate the ledgers, offline (runs in CI)
+npm run releases -- --no-pending                    # fail while a release is pending
+```
+
+The `Releases` workflow runs every Monday. It records each new release of each tool: `documented` when a commit changed the `docs/en/<tool>/` or `docs/fr/<tool>/` folders after the release (`source: auto`: review it, a typo fix counts too), `pending` otherwise. While a release is pending, it opens the pull request `docs: document the pending releases` from `docs/release-tracking`, or updates it, with a checklist. Document each release on that branch and update its entry (`status`, `docs`, `pr`, or `not-needed` with a `reason`). The pull request check fails until no release is pending.
+
+Pull requests opened with the default token do not start the other workflows. Add a `RELEASES_TOKEN` secret (a fine-grained token with contents and pull requests write access) so that CI runs on them. It must also read the private repositories of the tools, otherwise their releases are not seen. To track a new tool, add `releases/<tool>.yml`.
+
+A private tool is not disclosed in this public repository: its ledger has `private: true` (set from the visibility of the repository), its releases are recorded under a hash with no date, and the log and the pull request of the workflow only say how many releases are pending. `npm run releases` shows the tags on a local run.
+
 ## Writing
 
 - Import components from `@/components/docs`: `Aside`, `Card`, `CardGrid`, `LinkCard`, `Steps`, `Tabs`, `TabItem`, `VulnerabilityTable` and the other Starlight components re-exported there.

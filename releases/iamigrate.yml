@@ -1,0 +1,10 @@
+# Releases of cerberauth/iamigrate and the documentation each one required.
+# Kept by `npm run releases:sync` (weekly workflow), see "Tracking the releases" in the README.
+repo: cerberauth/iamigrate
+docs:
+  - iamigrate
+since: 2026-12-16
+releases:
+  v0.4.0:
+    published: 2026-12-20T16:12:15Z
+    status: pending

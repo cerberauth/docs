@@ -1,0 +1,10 @@
+# Releases of cerberauth/stubidp and the documentation each one required.
+# Kept by `npm run releases:sync` (weekly workflow), see "Tracking the releases" in the README.
+repo: cerberauth/stubidp
+docs:
+  - stubidp
+since: 2026-12-16
+releases:
+  v0.8.0:
+    published: 2026-12-19T22:44:10Z
+    status: pending
