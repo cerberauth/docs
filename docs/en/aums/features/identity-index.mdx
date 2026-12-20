@@ -34,7 +34,7 @@ Changes made through AUMS are written to the index at once.
 - The **dashboard** user numbers are computed on every user instead of a sample, and an **Active sessions** card: how many sessions are open across how many users, the newest ones, and when they were last read. Sessions are read at most once a day per user (and again after an action on the user), so the card is a recent picture, not a live one. It shows for the providers listed under _Active sessions_ below, and only to people who see the whole directory.
 - **Settings → Identity index** (instance admins): when it last ran, what it read, MFA adoption, sign-in methods, and what changed in the last 7 days. **Sync now** runs it at once.
 
-Filtered lists are served from the index for instance admins and for organizations that see the whole directory. An organization bound to a slice of the directory (a connection, a tenant) keeps the provider's own filters.
+Filtered lists are served from the index for instance admins and for organizations that see the whole directory. An organization bound to a slice of the directory (some user databases, a tenant) keeps the provider's own filters.
 
 ## Managing the job
 

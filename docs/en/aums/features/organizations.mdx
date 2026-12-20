@@ -85,8 +85,9 @@ organizations are teams of admins sharing that deployment: they are **not**
 isolated from each other.
 
 - **Users**: every AUMS organization sees the whole user directory, except
-  with Auth0, where an organization's **connection** setting limits its
-  admins to users of that connection (listing, viewing, editing, deleting
+  when it is limited to some [user databases](#user-databases) (Business
+  plan) or bound to a [tenant](/docs/aums/features/delegated-administration/):
+  its admins then reach those users only (listing, viewing, editing, deleting
   and sessions).
 - **Provider organizations**: not scoped. Admins with organization
   permissions can manage every organization in the provider tenant.
@@ -98,9 +99,49 @@ instance admins can see, create, edit, block or delete users and provider
 organizations that aren't separated per organization: for organization roles,
 the Users page is empty (with a notice saying why), a user reads as not found,
 and the CSV export, the dashboard, the provider's audit logs and the REST API
-see nobody. For users, an organization counts as separated with Auth0 and its
-own **connection** setting, or with a [tenant binding](/docs/aums/features/delegated-administration/).
+see nobody. For users, an organization counts as separated when it is limited to some
+[user databases](#user-databases), or with a [tenant binding](/docs/aums/features/delegated-administration/).
 With a single organization, roles apply as described above.
 
 To isolate customers or business units from each other, run one AUMS
-deployment per provider tenant (or, with Auth0, per connection).
+deployment per provider tenant, bind each organization to a tenant, or (with
+Auth0, Business plan) give each its own user databases.
+
+## User databases
+
+Some providers keep users in several databases or directories of one tenant:
+Auth0 has connections (databases, passwordless, social and enterprise
+logins). On the **Business** plan, an instance admin can limit each AUMS
+organization to some of them under **Settings → Provider → User databases**:
+its admins then list, view, change and delete only the users with an identity
+in one of the selected databases, and the dashboard counts those users. None
+selected means every database.
+
+On the **Lite** and **Team** plans every organization sees every database:
+there is nothing to choose. An organization's **connection** setting (Auth0)
+only says where new users are created. After a move down from Business, a
+selection that was made is kept but ignored.
+
+- Only instance admins choose the databases; organization owners see them but
+  can't change them, as with a tenant binding.
+- New users are created in a selected database: the organization's
+  **connection** setting must be one of them; left empty, AUMS takes
+  `AUTH0_DEFAULT_CONNECTION` when it is selected, else the first selected.
+  Select a database connection, not only social or enterprise ones, for
+  **Create user** and imports to work.
+- The list of connections comes from the provider (`read:connections` for
+  Auth0); without it, type the names, separated by commas.
+- A user with linked accounts is in scope when one of its identities is in a
+  selected database.
+
+| Provider    | Several user databases                                                                                                 | Choose per organization |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- | :---------------------: |
+| Auth0       | Connections                                                                                                            |           ✅            |
+| Keycloak    | One realm. Users federated from LDAP or Kerberos are not offered: the user search can't filter on them                 |            —            |
+| Ory         | One identity store                                                                                                     |            —            |
+| Cognito     | One user pool: limit an organization to a group with a [tenant binding](/docs/aums/features/delegated-administration/) |            —            |
+| Firebase    | One project: Identity Platform tenants are a [tenant binding](/docs/aums/features/delegated-administration/)           |            —            |
+| Entra ID    | One directory: administrative units and groups are a [tenant binding](/docs/aums/features/delegated-administration/)   |            —            |
+| SCIM        | One user store                                                                                                         |            —            |
+| SuperTokens | Tenants are a [tenant binding](/docs/aums/features/delegated-administration/)                                          |            —            |
+| Better Auth | One user store                                                                                                         |            —            |
