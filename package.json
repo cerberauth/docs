@@ -20,7 +20,10 @@
     "diagrams": "node scripts/render-diagrams.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "npm run check && npm run format:check"
+    "lint": "npm run check && npm run format:check",
+    "releases": "node scripts/release-sync.mjs",
+    "releases:check": "node scripts/release-sync.mjs --offline",
+    "releases:sync": "node scripts/release-sync.mjs --write"
   },
   "license": "MIT",
   "devDependencies": {

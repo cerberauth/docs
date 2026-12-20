@@ -31,3 +31,6 @@ jobs:
       - run: npm run check
 
       - run: npm run format:check
+
+      # The ledgers of the releases are valid. Pending releases only warn here.
+      - run: npm run releases:check

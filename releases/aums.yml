@@ -1,0 +1,8 @@
+# Releases of cerberauth/aums and the documentation each one required.
+# Kept by `npm run releases:sync` (weekly workflow), see "Tracking the releases" in the README.
+repo: cerberauth/aums
+docs:
+  - aums
+since: 2026-12-16
+releases: {}
+private: true

@@ -1,0 +1,106 @@
+name: Releases
+
+# Keeps track of the releases of the tools and of their documentation
+# (`releases/<tool>.yml`). Every week, a pull request lists the releases whose
+# documentation did not change since they were published.
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - releases/**
+      - scripts/release-sync.mjs
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  documented:
+    name: Every release is documented
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # A pending release fails the check, so the pull request of the weekly
+      # job cannot be merged before each release is documented or marked
+      # `not-needed`.
+      - run: npm run releases:check -- --no-pending
+
+  track:
+    name: Open the pull request of the pending releases
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: docs/release-tracking
+      # Pull requests opened with the default token do not start the other
+      # workflows. Set RELEASES_TOKEN (a fine-grained token or an app token with
+      # contents and pull requests write access, and read access to the private
+      # repositories of the tools) to run them on it.
+      GH_TOKEN: ${{ secrets.RELEASES_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The history tells when the documentation changed.
+          fetch-depth: 0
+          token: ${{ env.GH_TOKEN }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check out the branch of the pull request
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The branch is kept, not rebuilt, so the commits that document the
+          # releases stay on it.
+          if git ls-remote --exit-code --heads origin "${BRANCH}" > /dev/null; then
+            git checkout -B "${BRANCH}" "origin/${BRANCH}"
+            git merge --no-edit origin/main
+          else
+            git checkout -b "${BRANCH}"
+          fi
+
+      - name: Record the releases
+        id: sync
+        run: npm run releases:sync -- --body "${RUNNER_TEMP}/body.md"
+
+      - name: Open or update the pull request
+        if: steps.sync.outputs.pending != '0'
+        run: |
+          if [ -n "$(git status --porcelain releases)" ]; then
+            git add releases
+            git commit -m "docs: record the pending releases"
+          fi
+          if [ -z "$(git diff --name-only origin/main -- releases)" ]; then
+            echo "::warning::${{ steps.sync.outputs.pending }} release(s) are pending on main, there is nothing to open a pull request with."
+            exit 0
+          fi
+          git push origin "${BRANCH}"
+          title="docs: document the pending releases"
+          number="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number')"
+          if [ -n "${number}" ]; then
+            gh pr edit "${number}" --title "${title}" --body-file "${RUNNER_TEMP}/body.md"
+          else
+            gh pr create --base main --head "${BRANCH}" --title "${title}" --body-file "${RUNNER_TEMP}/body.md"
+          fi

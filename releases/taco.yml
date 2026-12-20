@@ -1,0 +1,8 @@
+# Releases of cerberauth/taco and the documentation each one required.
+# Kept by `npm run releases:sync` (weekly workflow), see "Tracking the releases" in the README.
+repo: cerberauth/taco
+docs:
+  - taco
+since: 2026-12-16
+releases: {}
+private: true
