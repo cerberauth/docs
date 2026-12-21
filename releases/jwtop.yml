@@ -4,4 +4,12 @@ repo: cerberauth/jwtop
 docs:
   - jwtop
 since: 2026-12-16
-releases: {}
+releases:
+  v0.11.0:
+    published: 2026-12-20T23:29:15Z
+    status: documented
+    docs:
+      - jwtop/reference/cli/catalog.mdx
+      - jwtop/reference/cli/crack.mdx
+      - jwtop/reference/cli/index.mdx
+    source: auto
