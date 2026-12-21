@@ -1,0 +1,75 @@
+---
+title: info
+description: Détecte l'algorithme, l'encodage et les paramètres d'un hachage.
+sidebar:
+  order: 5
+---
+
+Affiche ce que Pashly peut dire d'un hachage sans le mot de passe : son algorithme, son encodage et ses paramètres (coût, itérations, mémoire, parallélisme, longueurs du sel et de la clé, version).
+
+## Usage
+
+```sh
+pashly info [hachage] [options]
+```
+
+Le hachage est lu dans l'argument positionnel, dans `--hash-file`, ou sur l'entrée standard avec `--stdin` ou `-` comme argument.
+
+## Options
+
+| Option        | Description                                                           |
+| ------------- | --------------------------------------------------------------------- |
+| `--hash-file` | Lit le hachage dans un fichier                                        |
+| `--stdin`     | Lit le hachage sur l'entrée standard                                  |
+| `--algorithm` | Remplace la détection : un ID d'algorithme ou un nom de plateforme    |
+| `--format`    | `plain` \| `json` (par défaut `plain`)                                |
+
+Préférez `--hash-file` ou `--stdin` pour le JSON multiligne des formats `auth0`, `okta` et `keycloak`, et pour garder un hachage hors de l'historique du shell et de la liste des processus.
+
+## Exemples
+
+```sh
+pashly info '$argon2id$v=19$m=19456,t=2,p=1$VEL4z...$80p0w...'
+```
+
+```text
+algorithm: argon2id
+encoding:  PHC string format
+key_length: 32
+memory: 19456
+parallelism: 1
+salt_length: 16
+time: 2
+version: 19
+```
+
+```sh
+pashly info --format json --hash-file ./user.hash
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "encoding": "bcrypt native ($2a$/$2b$/$2y$)",
+  "params": {
+    "cost": 12
+  }
+}
+```
+
+```sh
+# Depuis l'entrée standard
+cat ./keycloak-credential.json | pashly info --stdin
+
+# Forcer un algorithme
+pashly info --algorithm phpass '$P$...'
+```
+
+L'algorithme du format propre à une plateforme est indiqué `target:<nom>` (par exemple `target:keycloak`), avec l'algorithme sous-jacent dans la ligne d'encodage.
+
+## Codes de sortie
+
+| Code | Signification                                                        |
+| ---- | -------------------------------------------------------------------- |
+| `0`  | Le hachage a été reconnu                                             |
+| `2`  | Erreur : options invalides, ou hachage impossible à détecter ou à décoder |

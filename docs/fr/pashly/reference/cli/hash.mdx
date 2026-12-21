@@ -1,0 +1,93 @@
+---
+title: hash
+description: Hache un mot de passe avec un algorithme et ses paramètres, ou au format qu'importe une plateforme.
+sidebar:
+  order: 3
+---
+
+Hache un mot de passe avec un sel aléatoire et écrit le hachage encodé. L'algorithme par défaut est Argon2id avec les paramètres recommandés par l'OWASP. Avec `--target`, l'algorithme, les paramètres et la sortie suivent le format d'import d'une plateforme.
+
+## Usage
+
+```sh
+pashly hash [options]
+```
+
+## Options
+
+| Option             | Description                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `-a, --algorithm`  | `argon2id` \| `argon2i` \| `bcrypt` \| `scrypt` \| `pbkdf2-sha256` \| `pbkdf2-sha512` \| `pbkdf2-sha1` (par défaut `argon2id`)          |
+| `--target`         | Préréglage d'une plateforme, remplace `--algorithm` : `auth0` \| `okta` \| `keycloak` \| `django` \| `wordpress` \| `aspnet-identity`  |
+| `--cost`           | Facteur de coût de bcrypt (4-31)                                                                                                        |
+| `--iterations`     | N de scrypt en log2(N), coût en temps d'Argon2, ou nombre d'itérations de PBKDF2                                                        |
+| `--memory`         | Mémoire d'Argon2 en Kio                                                                                                                 |
+| `--parallelism`    | Parallélisme d'Argon2, ou `p` de scrypt                                                                                                 |
+| `--salt-length`    | Longueur du sel en octets (1024 au plus)                                                                                                |
+| `--key-length`     | Longueur de la clé dérivée en octets (1024 au plus)                                                                                     |
+| `--stdin`          | Lit le mot de passe sur l'entrée standard                                                                                               |
+| `--password-file`  | Lit le mot de passe dans un fichier                                                                                                     |
+| `--password`       | Le mot de passe, en argument. Affiche un avertissement : préférez `--stdin` ou `--password-file`                                        |
+| `--format`         | `raw` \| `json` (par défaut `raw`)                                                                                                      |
+
+`--target` ne se combine pas avec `-a, --algorithm`. Les options de réglage remplacent les valeurs par défaut de l'algorithme ou de la plateforme, et ne s'appliquent qu'aux algorithmes qui les lisent :
+
+| Option          | `argon2id`, `argon2i` | `scrypt` | `bcrypt` | `pbkdf2-*` |
+| --------------- | :-------------------: | :------: | :------: | :--------: |
+| `--cost`        |                       |          |    oui   |            |
+| `--iterations`  |          oui          |    oui   |          |     oui    |
+| `--memory`      |          oui          |          |          |            |
+| `--parallelism` |          oui          |    oui   |          |            |
+| `--salt-length` |          oui          |    oui   |          |     oui    |
+| `--key-length`  |          oui          |    oui   |          |     oui    |
+
+Une option de réglage qui ne s'applique pas est une erreur (`--memory does not apply to bcrypt`), de même qu'une valeur inférieure à 1 ou hors plage. Les algorithmes historiques `md5-crypt`, `sha256-crypt`, `sha512-crypt` et `phpass` ne peuvent pas être produits.
+
+## Sortie
+
+Avec `--format raw`, le hachage encodé est écrit tel quel. Pour `--target auth0`, `okta` et `keycloak`, c'est un document JSON : voir la [référence des plateformes](/fr/docs/pashly/reference/platforms/).
+
+Avec `--format json`, un objet avec l'algorithme et le hachage :
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin -a bcrypt --cost 8 --format json
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "hash": "$2a$08$aqEPkNIRYQ3vYRw5e52lCODPkaXnrzat9X4gkTDf19/dffjRfhX8e"
+}
+```
+
+## Exemples
+
+```sh
+# Argon2id avec les valeurs OWASP par défaut, mot de passe saisi à l'invite
+pashly hash --stdin
+
+# bcrypt avec un coût explicite
+echo 'correct horse battery staple' | pashly hash --stdin -a bcrypt --cost 12
+
+# scrypt avec N = 2^17
+pashly hash --password-file ./pw.txt -a scrypt --iterations 17
+
+# PBKDF2 avec 600 000 itérations
+pashly hash --password-file ./pw.txt -a pbkdf2-sha256 --iterations 600000
+
+# Argon2id avec 64 Mio, 3 itérations, 4 voies
+pashly hash --stdin --memory 65536 --iterations 3 --parallelism 4
+
+# Le format qu'importe une plateforme
+pashly hash --stdin --target keycloak > keycloak-credential.json
+
+# Idem, avec un coût bcrypt plus élevé
+pashly hash --stdin --target wordpress --cost 13
+```
+
+## Codes de sortie
+
+| Code | Signification                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------- |
+| `0`  | Le mot de passe a été haché                                                                              |
+| `2`  | Options invalides, option de réglage qui ne s'applique pas ou hors plage, algorithme ou plateforme inconnu, algorithme historique, ou mot de passe que bcrypt ne peut pas prendre (plus de 72 octets) |

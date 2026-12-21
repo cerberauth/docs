@@ -1,0 +1,56 @@
+---
+title: Référence de la CLI
+description: Les commandes et les options globales de la CLI pashly.
+sidebar:
+  order: 1
+---
+
+import { CardGrid, LinkCard } from '@/components/docs'
+
+```text
+pashly [commande]
+```
+
+<CardGrid>
+  <LinkCard title="generate" description="Génère un ou plusieurs mots de passe aléatoires." href="/fr/docs/pashly/reference/cli/generate/" />
+  <LinkCard title="hash" description="Hache un mot de passe avec un algorithme ou pour une plateforme." href="/fr/docs/pashly/reference/cli/hash/" />
+  <LinkCard title="verify" description="Vérifie un mot de passe par rapport à un hachage." href="/fr/docs/pashly/reference/cli/verify/" />
+  <LinkCard title="info" description="Détecte l'algorithme, l'encodage et les paramètres d'un hachage." href="/fr/docs/pashly/reference/cli/info/" />
+</CardGrid>
+
+## Options globales
+
+| Option                  | Description                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `-h, --help`            | Aide de la commande                                                                                       |
+| `-v, --version`         | Affiche la version                                                                                        |
+| `--sqa-opt-out`         | N'envoie pas de statistiques d'usage anonymes ni de rapports de plantage. Voir [Sécurité et télémétrie](/fr/docs/pashly/reference/security/) |
+
+## Autres commandes
+
+| Commande     | Description                                                                 |
+| ------------ | --------------------------------------------------------------------------- |
+| `completion` | Génère le script de complétion pour bash, zsh, fish ou PowerShell           |
+| `help`       | Aide sur n'importe quelle commande                                          |
+
+## Lire un mot de passe
+
+`hash` et `verify` lisent le mot de passe de trois façons, et exactement une est requise :
+
+| Option            | Description                                                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------------------- |
+| `--stdin`         | Le lit sur l'entrée standard. Si l'entrée standard est un terminal, Pashly le demande sans l'afficher |
+| `--password-file` | Le lit dans un fichier                                                                               |
+| `--password`      | Le passe en argument. Un avertissement s'affiche : le mot de passe est visible dans l'historique du shell et dans `ps` |
+
+Un seul retour à la ligne final (`\n` ou `\r\n`) est retiré du mot de passe lu sur l'entrée standard ou dans un fichier. Sur l'entrée standard, Pashly ne lit que la première ligne.
+
+## Codes de sortie
+
+| Code | Signification                                                                                |
+| ---- | -------------------------------------------------------------------------------------------- |
+| `0`  | Succès. Pour `verify`, le mot de passe correspond                                            |
+| `1`  | `verify` uniquement : le mot de passe ne correspond pas                                      |
+| `2`  | Erreur : options ou entrée invalides, algorithme inconnu, hachage illisible                  |
+
+Les erreurs sont écrites sur la sortie d'erreur. Les résultats sont écrits sur la sortie standard, et peuvent donc être redirigés.

@@ -1,0 +1,108 @@
+---
+title: Verify before a cutover
+description: Use pashly verify and its exit codes to check, in a script or in CI, that exported hashes still match known passwords before and after a migration.
+sidebar:
+  order: 22
+---
+
+import { Aside } from '@/components/docs'
+
+The worst way to find out that a hash was read wrongly is for users to be unable to sign in. `pashly verify` lets you check, before and after the cutover, that a hash and a password still go together.
+
+You need a password to test with. You never have the passwords of real users, so use one of:
+
+- a **test account** you create in the source system, with a password you know, and export along with the others;
+- a **canary** user whose password you set on purpose;
+- a **fixture** you build with `pashly hash`.
+
+## Verify a hash
+
+```sh
+echo 'correct horse battery staple' | pashly verify --hash-file ./canary.hash --stdin
+```
+
+```text
+match
+```
+
+`verify` prints `match` or `no match` and exits with a code:
+
+| Code | Meaning                                              |
+| ---- | ---------------------------------------------------- |
+| `0`  | The password matches                                 |
+| `1`  | The password does not match                          |
+| `2`  | Error: the input is invalid or the hash cannot be read |
+
+Detection of the algorithm is automatic: Pashly's own formats, bcrypt, the legacy crypt and phpass formats, and the native encoding of each `--target` platform.
+
+## Gate a script
+
+```sh
+#!/bin/sh
+set -eu
+
+# Fail the cutover unless the canary's exported hash still matches its password.
+if ! pashly verify --sqa-opt-out --hash-file ./export/canary.hash --password-file ./canary.password; then
+  echo "canary does not match, stopping" >&2
+  exit 1
+fi
+```
+
+With `set -e`, a non-zero code stops the script. To tell a wrong password from a broken input, test the code:
+
+```sh
+pashly verify --hash-file ./export/canary.hash --password-file ./canary.password
+case $? in
+  0) echo "ok" ;;
+  1) echo "the hash is valid but the password does not match" ;;
+  *) echo "the hash cannot be read" ;;
+esac
+```
+
+## Verify an export from a platform
+
+`verify` reads the native format of each platform, so you can test a hash straight from an export or a dump:
+
+```sh
+# Auth0 bulk export
+pashly verify --hash-file ./exported-auth0-hash.json --password-file ./attempt.txt
+
+# A Django hash from a database dump
+pashly verify --hash 'pbkdf2_sha256$1500000$...$...' --password-file ./attempt.txt
+
+# A legacy format Pashly cannot recognize by itself: say which one
+pashly verify --hash '$P$...' --algorithm phpass --stdin
+```
+
+`--algorithm` takes an algorithm ID (`bcrypt`, `phpass`...) or a platform name (`auth0`, `keycloak`...). See the [algorithms](/docs/pashly/reference/algorithms/) and [platforms](/docs/pashly/reference/platforms/) references.
+
+## Run it in CI
+
+A check you can run on every change of your migration scripts: the exported hash of a canary user must still match its password, stored as a secret.
+
+```yaml
+name: password-hashes
+on: [pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go install github.com/cerberauth/pashly@latest
+      - name: The canary hash matches its password
+        run: |
+          printf '%s' "$CANARY_PASSWORD" | pashly verify --sqa-opt-out --hash-file fixtures/canary.hash --stdin
+        env:
+          CANARY_PASSWORD: ${{ secrets.CANARY_PASSWORD }}
+```
+
+<Aside type="caution">
+  Treat exported hashes as secrets: a hash can be attacked offline. Keep them out of logs, issues and artifacts, and delete the files you no longer need.
+</Aside>
+
+## A constant-time comparison
+
+`verify` derives a key from the password with the hash's parameters, and compares it with the stored key in constant time. A hostile hash in a dump cannot make it run for hours: iteration counts and scrypt memory are bounded (PBKDF2 at 100 million iterations, scrypt at 4 GiB).

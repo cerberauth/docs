@@ -1,0 +1,52 @@
+---
+title: generate
+description: Génère un ou plusieurs mots de passe aléatoires à partir d'un jeu de caractères intégré ou personnalisé.
+sidebar:
+  order: 2
+---
+
+Génère des mots de passe avec un générateur de nombres aléatoires cryptographiquement sûr, en tirant chaque caractère indépendamment dans le jeu de caractères.
+
+## Usage
+
+```sh
+pashly generate [options]
+```
+
+## Options
+
+| Option                  | Description                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `--charset`             | `alnum` \| `alnum-symbols` \| `custom:"..."` (par défaut `alnum-symbols`)                         |
+| `-n, --count`           | Nombre de mots de passe à générer (par défaut `1`)                                                |
+| `-l, --length`          | Longueur du mot de passe (par défaut `20`)                                                        |
+| `--no-ambiguous`        | Exclut les caractères visuellement ambigus : `i`, `l`, `1`, `L`, `o`, `0`, `O` et `\|`            |
+| `--format`              | Format de sortie : `plain` \| `json` \| `csv` (par défaut `plain`)                                |
+
+## Exemples
+
+```sh
+# Un mot de passe de 20 caractères
+pashly generate
+
+# Cinq mots de passe alphanumériques de 32 caractères
+pashly generate -n 5 -l 32 --charset alnum
+
+# Des mots de passe faciles à lire et à saisir, en JSON
+pashly generate -l 24 --no-ambiguous --format json
+
+# Un jeton hexadécimal
+pashly generate --charset 'custom:0123456789abcdef' -l 32
+
+# Un CSV avec un en-tête `password`
+pashly generate -n 100 --format csv > passwords.csv
+```
+
+Le format `plain` écrit un mot de passe par ligne, `json` un tableau de chaînes et `csv` une colonne `password`.
+
+## Codes de sortie
+
+| Code | Signification                                                                                             |
+| ---- | --------------------------------------------------------------------------------------------------------- |
+| `0`  | Les mots de passe ont été générés                                                                         |
+| `2`  | Un jeu de caractères ou un format inconnu, un jeu personnalisé vide, ou une longueur qui n'est pas positive |

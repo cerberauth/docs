@@ -1,0 +1,7 @@
+# Releases of cerberauth/pashly and the documentation each one required.
+# Kept by `npm run releases:sync` (weekly workflow), see "Tracking the releases" in the README.
+repo: cerberauth/pashly
+docs:
+  - pashly
+since: 2026-12-21
+releases: {}

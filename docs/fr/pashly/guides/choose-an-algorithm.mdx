@@ -1,0 +1,61 @@
+---
+title: Choisir un algorithme
+description: Quel algorithme de hachage de mots de passe utiliser, les paramètres OWASP que Pashly applique par défaut et comment les régler.
+sidebar:
+  order: 24
+---
+
+Si vous n'avez aucune contrainte, gardez la valeur par défaut : **Argon2id**. Quand une plateforme impose l'algorithme, utilisez `--target` et laissez Pashly appliquer le sien.
+
+## Recommandations
+
+Les valeurs par défaut de Pashly suivent l'[aide-mémoire OWASP sur le stockage des mots de passe](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) :
+
+| Algorithme      | Paramètres par défaut                       | Quand l'utiliser                                                |
+| --------------- | ------------------------------------------- | --------------------------------------------------------------- |
+| `argon2id`      | 19 Mio de mémoire, 2 itérations, 1 voie     | Premier choix. Résiste aux attaques par GPU et par canaux auxiliaires |
+| `scrypt`        | N = 2^17, r = 8, p = 1                      | Quand Argon2id n'est pas disponible                             |
+| `bcrypt`        | coût 12                                     | Le plus largement pris en charge. Pashly refuse un mot de passe de plus de 72 octets, la limite de bcrypt |
+| `pbkdf2-sha256` | 600 000 itérations                          | Quand une norme comme FIPS-140 exige PBKDF2                     |
+| `pbkdf2-sha512` | 210 000 itérations                          | Idem, avec SHA-512                                              |
+| `argon2i`       | 12 Mio de mémoire, 3 itérations, 1 voie     | Rarement. Préférez Argon2id                                     |
+| `pbkdf2-sha1`   | 1 300 000 itérations                        | Interopérabilité avec un ancien système uniquement             |
+
+## Régler les paramètres
+
+Les options s'appliquent aux algorithmes qui les lisent, et une option qui ne s'applique pas est une erreur :
+
+| Option           | `argon2id`, `argon2i` | `scrypt`   | `bcrypt` | `pbkdf2-*`  |
+| ---------------- | --------------------- | ---------- | -------- | ----------- |
+| `--cost`         |                       |            | oui      |             |
+| `--iterations`   | coût en temps         | log2(N)    |          | itérations  |
+| `--memory`       | Kio                   |            |          |             |
+| `--parallelism`  | voies                 | p          |          |             |
+| `--salt-length`  | oui                   | oui        |          | oui         |
+| `--key-length`   | oui                   | oui        |          | oui         |
+
+```sh
+# Argon2id avec 64 Mio, 3 itérations, 4 voies
+pashly hash --stdin --memory 65536 --iterations 3 --parallelism 4
+
+# scrypt avec N = 2^16
+pashly hash --stdin -a scrypt --iterations 16
+
+# bcrypt avec un coût plus élevé
+pashly hash --stdin -a bcrypt --cost 13
+```
+
+Pashly contrôle les plages : `--cost` va de 4 à 31, `--iterations` de scrypt est log2(N) jusqu'à 32, et chaque valeur doit être au moins 1. Les longueurs de sel et de clé sont d'au plus 1024 octets.
+
+## Mesurer sur votre matériel
+
+Un hachage doit être assez long à calculer pour ralentir un attaquant, et assez court pour que votre connexion reste rapide. Chronométrez quelques réglages sur la machine qui les calculera :
+
+```sh
+time (echo test | pashly hash --stdin --sqa-opt-out)
+time (echo test | pashly hash --stdin --sqa-opt-out --memory 65536 --iterations 3)
+```
+
+Visez environ 0,25 à 1 seconde sur un serveur pour une connexion interactive, puis ajustez les paramètres. Les valeurs par défaut de l'OWASP sont un plancher, pas une cible.
+
+Les algorithmes historiques (`md5-crypt`, `sha256-crypt`, `sha512-crypt`, `phpass`) ne sont jamais produits : `pashly hash -a md5-crypt` échoue avec une erreur. `verify` et `info` savent les lire, pour vous aider à les quitter.

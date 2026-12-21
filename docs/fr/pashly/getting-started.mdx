@@ -1,0 +1,94 @@
+---
+title: Démarrer
+description: Installez Pashly, hachez un mot de passe, vérifiez-le par rapport au hachage et inspectez le hachage en quatre étapes.
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside, CardGrid, LinkCard } from '@/components/docs'
+
+<Steps>
+
+1. **Installer Pashly**
+
+   ```sh
+   go install github.com/cerberauth/pashly@latest
+   pashly --version
+   ```
+
+   D'autres façons de l'installer, comme Homebrew ou Docker, sont sur la page [installation](/fr/docs/pashly/installation/).
+
+2. **Hacher un mot de passe**
+
+   ```sh
+   pashly hash --stdin
+   ```
+
+   Pashly demande le mot de passe sans l'afficher et écrit un hachage Argon2id avec les paramètres actuellement recommandés par l'OWASP :
+
+   ```text
+   $argon2id$v=19$m=19456,t=2,p=1$rMxJl/gnpSoSWmdbnAOnQQ$+ZnAkE0PAkoaDoKNpMcA/RdxfAbr8GCIXJ6Sa85J0Jc
+   ```
+
+   Chaque exécution utilise un nouveau sel aléatoire : le même mot de passe donne un hachage différent à chaque fois. Enregistrez-en un dans un fichier :
+
+   ```sh
+   echo 'correct horse battery staple' | pashly hash --stdin > user.hash
+   ```
+
+3. **Vérifier un mot de passe**
+
+   ```sh
+   echo 'correct horse battery staple' | pashly verify --hash-file user.hash --stdin
+   echo "exit=$?"
+   ```
+
+   ```text
+   match
+   exit=0
+   ```
+
+   Le code de sortie est `0` si le mot de passe correspond, `1` s'il ne correspond pas et `2` en cas d'erreur : un script peut s'en servir. Pashly déduit l'algorithme du hachage.
+
+4. **Inspecter le hachage**
+
+   ```sh
+   pashly info --hash-file user.hash
+   ```
+
+   ```text
+   algorithm: argon2id
+   encoding:  PHC string format
+   key_length: 32
+   memory: 19456
+   parallelism: 1
+   salt_length: 16
+   time: 2
+   version: 19
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  Évitez `--password` en usage réel : le mot de passe se retrouve dans l'historique de votre shell et dans la sortie de `ps`. Utilisez `--stdin` ou `--password-file`. Un seul retour à la ligne final est retiré : `echo` fonctionne aussi bien que `echo -n`.
+</Aside>
+
+## Étapes suivantes
+
+<CardGrid>
+  <LinkCard
+    title="Hacher pour l'import d'une plateforme"
+    description="Produisez le hachage et le JSON qu'attendent Auth0, Okta, Keycloak et d'autres."
+    href="/fr/docs/pashly/guides/hash-for-a-platform/"
+  />
+  <LinkCard
+    title="Auditer des hachages exportés"
+    description="Découvrez quels algorithmes contient vraiment une base d'utilisateurs avant de planifier la migration."
+    href="/fr/docs/pashly/guides/audit-exported-hashes/"
+  />
+  <LinkCard
+    title="Vérifier avant une bascule"
+    description="Conditionnez un script de migration à de vrais hachages et de vrais mots de passe."
+    href="/fr/docs/pashly/guides/verify-during-a-cutover/"
+  />
+</CardGrid>

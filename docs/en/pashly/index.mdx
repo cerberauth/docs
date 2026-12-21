@@ -1,0 +1,94 @@
+---
+title: Introduction
+description: Pashly generates passwords, hashes them with configurable parameters or a platform's own format, and verifies passwords against hashes. It supports IAM and CIAM migrations.
+hero:
+  tagline: Generate, hash, inspect and verify passwords. Produce the hash a platform expects, and prove an exported hash still works, before you cut over.
+  actions:
+    - text: Get started
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: CLI reference
+      link: ./reference/cli/
+      icon: open-book
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+[![GitHub release](https://img.shields.io/github/v/release/cerberauth/pashly?sort=semver&style=for-the-badge)](https://github.com/cerberauth/pashly/releases)
+[![License](https://img.shields.io/github/license/cerberauth/pashly?style=for-the-badge)](https://github.com/cerberauth/pashly/blob/main/LICENSE)
+
+Moving users from one identity system to another is mostly easy, except for passwords. A password is stored as a hash, each system has its own algorithm, encoding and parameters, and a hash that is read slightly wrong imports without error and then never lets the user in.
+
+Pashly is a small, open source command-line tool for that part of a migration. It is written in Go, MIT licensed, and works offline: passwords and hashes never leave your machine.
+
+<CardGrid stagger>
+  <Card title="Generate" icon="rocket">
+    Random passwords of any length from a built-in or custom character set, with ambiguous characters left out when people have to type them.
+  </Card>
+  <Card title="Hash" icon="setting">
+    Argon2id, Argon2i, bcrypt, scrypt and PBKDF2, with validated, tunable parameters. Defaults follow the OWASP Password Storage Cheat Sheet.
+  </Card>
+  <Card title="Hash for a platform" icon="approve-check">
+    `--target` writes the hash in the shape Auth0, Okta, Keycloak, Django, WordPress or ASP.NET Core Identity imports.
+  </Card>
+  <Card title="Verify and inspect" icon="magnifier">
+    Check a password against a hash, with an exit code a script can act on, and read an unknown hash to see its algorithm and parameters.
+  </Card>
+</CardGrid>
+
+## Quick start
+
+```sh
+go install github.com/cerberauth/pashly@latest
+
+# Hash a password with Argon2id (prompts for it)
+pashly hash --stdin
+
+# Hash it the way Keycloak imports it
+echo 'correct horse battery staple' | pashly hash --stdin --target keycloak
+
+# Does this password match this hash? Exit code 0 means yes.
+echo 'correct horse battery staple' | pashly verify --hash-file ./user.hash --stdin
+```
+
+## Explore the docs
+
+<CardGrid>
+  <LinkCard
+    title="Getting started"
+    description="Install Pashly, hash a password, verify it and inspect the hash in four steps."
+    href="/docs/pashly/getting-started/"
+  />
+  <LinkCard
+    title="Installation"
+    description="Homebrew, Scoop, winget, Chocolatey, Snap, Linux packages, Docker, Go or a binary."
+    href="/docs/pashly/installation/"
+  />
+  <LinkCard
+    title="Guides"
+    description="Hash for a platform's import, audit an export, verify before a cutover, generate passwords."
+    href="/docs/pashly/guides/hash-for-a-platform/"
+  />
+  <LinkCard
+    title="CLI reference"
+    description="Every command and flag, with examples and exit codes."
+    href="/docs/pashly/reference/cli/"
+  />
+  <LinkCard
+    title="Algorithms"
+    description="The supported algorithms, their defaults and their string formats."
+    href="/docs/pashly/reference/algorithms/"
+  />
+  <LinkCard
+    title="Platforms"
+    description="The output of each --target and the defaults it applies."
+    href="/docs/pashly/reference/platforms/"
+  />
+</CardGrid>
+
+## Use it with iamigrate
+
+Pashly is the companion of [iamigrate](/docs/iamigrate/), which exports identities from a provider and imports them into another. Use `pashly info` to learn which algorithms an exported user store holds, and `pashly hash --target` to produce hashes the target accepts. See [Prepare password hashes from a flat file](/docs/iamigrate/guides/prepare-password-hashes/).

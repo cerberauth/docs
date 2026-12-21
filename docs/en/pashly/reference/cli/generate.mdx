@@ -1,0 +1,52 @@
+---
+title: generate
+description: Generate one or more random passwords from a built-in or custom character set.
+sidebar:
+  order: 2
+---
+
+Generates passwords with a cryptographically secure random number generator, drawing each character independently from the character set.
+
+## Usage
+
+```sh
+pashly generate [flags]
+```
+
+## Flags
+
+| Flag                    | Description                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `--charset`             | `alnum` \| `alnum-symbols` \| `custom:"..."` (default `alnum-symbols`)                            |
+| `-n, --count`           | Number of passwords to generate (default `1`)                                                     |
+| `-l, --length`          | Password length (default `20`)                                                                    |
+| `--no-ambiguous`        | Exclude visually ambiguous characters: `i`, `l`, `1`, `L`, `o`, `0`, `O` and `\|`                 |
+| `--format`              | Output format: `plain` \| `json` \| `csv` (default `plain`)                                       |
+
+## Examples
+
+```sh
+# One password of 20 characters
+pashly generate
+
+# Five 32-character alphanumeric passwords
+pashly generate -n 5 -l 32 --charset alnum
+
+# Passwords that are easy to read and type, as JSON
+pashly generate -l 24 --no-ambiguous --format json
+
+# A hexadecimal token
+pashly generate --charset 'custom:0123456789abcdef' -l 32
+
+# A CSV with a `password` header
+pashly generate -n 100 --format csv > passwords.csv
+```
+
+The `plain` format prints one password per line, `json` an array of strings and `csv` a `password` column.
+
+## Exit codes
+
+| Code | Meaning                                                                                                   |
+| ---- | --------------------------------------------------------------------------------------------------------- |
+| `0`  | The passwords were generated                                                                              |
+| `2`  | An unknown charset or format, an empty custom charset, or a length that is not positive                   |

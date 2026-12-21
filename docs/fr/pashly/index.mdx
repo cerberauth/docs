@@ -1,0 +1,94 @@
+---
+title: Introduction
+description: Pashly génère des mots de passe, les hache avec des paramètres configurables ou au format d'une plateforme, et vérifie des mots de passe par rapport à des hachages. Il sert aux migrations IAM et CIAM.
+hero:
+  tagline: Générez, hachez, inspectez et vérifiez des mots de passe. Produisez le hachage qu'attend une plateforme et prouvez qu'un hachage exporté fonctionne toujours, avant la bascule.
+  actions:
+    - text: Démarrer
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: Référence de la CLI
+      link: ./reference/cli/
+      icon: open-book
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+[![GitHub release](https://img.shields.io/github/v/release/cerberauth/pashly?sort=semver&style=for-the-badge)](https://github.com/cerberauth/pashly/releases)
+[![License](https://img.shields.io/github/license/cerberauth/pashly?style=for-the-badge)](https://github.com/cerberauth/pashly/blob/main/LICENSE)
+
+Déplacer des utilisateurs d'un système d'identité à un autre est assez simple, sauf pour les mots de passe. Un mot de passe est stocké sous forme de hachage, chaque système a son algorithme, son encodage et ses paramètres, et un hachage lu un peu de travers s'importe sans erreur puis ne laisse jamais l'utilisateur se connecter.
+
+Pashly est un petit outil en ligne de commande, open source, pour cette partie d'une migration. Il est écrit en Go, sous licence MIT, et fonctionne hors ligne : les mots de passe et les hachages ne quittent jamais votre machine.
+
+<CardGrid stagger>
+  <Card title="Générer" icon="rocket">
+    Des mots de passe aléatoires de n'importe quelle longueur, à partir d'un jeu de caractères intégré ou personnalisé, sans les caractères ambigus quand des personnes doivent les saisir.
+  </Card>
+  <Card title="Hacher" icon="setting">
+    Argon2id, Argon2i, bcrypt, scrypt et PBKDF2, avec des paramètres validés et réglables. Les valeurs par défaut suivent l'aide-mémoire OWASP sur le stockage des mots de passe.
+  </Card>
+  <Card title="Hacher pour une plateforme" icon="approve-check">
+    `--target` écrit le hachage sous la forme qu'importent Auth0, Okta, Keycloak, Django, WordPress ou ASP.NET Core Identity.
+  </Card>
+  <Card title="Vérifier et inspecter" icon="magnifier">
+    Comparez un mot de passe à un hachage, avec un code de sortie exploitable par un script, et lisez un hachage inconnu pour voir son algorithme et ses paramètres.
+  </Card>
+</CardGrid>
+
+## Démarrage rapide
+
+```sh
+go install github.com/cerberauth/pashly@latest
+
+# Hacher un mot de passe avec Argon2id (il est demandé à l'écran)
+pashly hash --stdin
+
+# Le hacher comme Keycloak l'importe
+echo 'correct horse battery staple' | pashly hash --stdin --target keycloak
+
+# Ce mot de passe correspond-il à ce hachage ? Le code de sortie 0 signifie oui.
+echo 'correct horse battery staple' | pashly verify --hash-file ./user.hash --stdin
+```
+
+## Parcourir la documentation
+
+<CardGrid>
+  <LinkCard
+    title="Démarrer"
+    description="Installez Pashly, hachez un mot de passe, vérifiez-le et inspectez le hachage en quatre étapes."
+    href="/fr/docs/pashly/getting-started/"
+  />
+  <LinkCard
+    title="Installation"
+    description="Homebrew, Scoop, winget, Chocolatey, Snap, paquets Linux, Docker, Go ou un binaire."
+    href="/fr/docs/pashly/installation/"
+  />
+  <LinkCard
+    title="Guides"
+    description="Hacher pour l'import d'une plateforme, auditer un export, vérifier avant une bascule, générer des mots de passe."
+    href="/fr/docs/pashly/guides/hash-for-a-platform/"
+  />
+  <LinkCard
+    title="Référence de la CLI"
+    description="Chaque commande et chaque option, avec des exemples et les codes de sortie."
+    href="/fr/docs/pashly/reference/cli/"
+  />
+  <LinkCard
+    title="Algorithmes"
+    description="Les algorithmes pris en charge, leurs valeurs par défaut et leurs formats de chaîne."
+    href="/fr/docs/pashly/reference/algorithms/"
+  />
+  <LinkCard
+    title="Plateformes"
+    description="La sortie de chaque --target et les valeurs par défaut qu'elle applique."
+    href="/fr/docs/pashly/reference/platforms/"
+  />
+</CardGrid>
+
+## Utilisation avec iamigrate
+
+Pashly est le compagnon d'[iamigrate](/fr/docs/iamigrate/), qui exporte les identités d'un fournisseur et les importe dans un autre. Utilisez `pashly info` pour savoir quels algorithmes contient une base d'utilisateurs exportée, et `pashly hash --target` pour produire des hachages que la cible accepte. Voir [Préparer des hachages de mots de passe depuis un fichier plat](/fr/docs/iamigrate/guides/prepare-password-hashes/).

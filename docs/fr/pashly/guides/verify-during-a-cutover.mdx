@@ -1,0 +1,108 @@
+---
+title: Vérifier avant une bascule
+description: Utilisez pashly verify et ses codes de sortie pour contrôler, dans un script ou en CI, que des hachages exportés correspondent toujours à des mots de passe connus avant et après une migration.
+sidebar:
+  order: 22
+---
+
+import { Aside } from '@/components/docs'
+
+La pire façon de découvrir qu'un hachage a été mal lu, c'est que des utilisateurs ne puissent plus se connecter. `pashly verify` permet de contrôler, avant et après la bascule, qu'un hachage et un mot de passe vont toujours ensemble.
+
+Il vous faut un mot de passe de test. Vous n'avez jamais ceux des vrais utilisateurs : utilisez l'un de ceux-ci :
+
+- un **compte de test** créé dans le système source, avec un mot de passe que vous connaissez, et exporté avec les autres ;
+- un utilisateur **canari** dont vous fixez le mot de passe exprès ;
+- une **fixture** que vous construisez avec `pashly hash`.
+
+## Vérifier un hachage
+
+```sh
+echo 'correct horse battery staple' | pashly verify --hash-file ./canary.hash --stdin
+```
+
+```text
+match
+```
+
+`verify` affiche `match` ou `no match` et se termine avec un code :
+
+| Code | Signification                                           |
+| ---- | ------------------------------------------------------- |
+| `0`  | Le mot de passe correspond                              |
+| `1`  | Le mot de passe ne correspond pas                       |
+| `2`  | Erreur : l'entrée est invalide ou le hachage est illisible |
+
+La détection de l'algorithme est automatique : les formats de Pashly, bcrypt, les formats historiques crypt et phpass, et l'encodage natif de chaque plateforme de `--target`.
+
+## Conditionner un script
+
+```sh
+#!/bin/sh
+set -eu
+
+# Échoue la bascule sauf si le hachage exporté du canari correspond toujours à son mot de passe.
+if ! pashly verify --sqa-opt-out --hash-file ./export/canary.hash --password-file ./canary.password; then
+  echo "le canari ne correspond pas, arrêt" >&2
+  exit 1
+fi
+```
+
+Avec `set -e`, un code non nul arrête le script. Pour distinguer un mauvais mot de passe d'une entrée cassée, testez le code :
+
+```sh
+pashly verify --hash-file ./export/canary.hash --password-file ./canary.password
+case $? in
+  0) echo "ok" ;;
+  1) echo "le hachage est valide mais le mot de passe ne correspond pas" ;;
+  *) echo "le hachage est illisible" ;;
+esac
+```
+
+## Vérifier un export de plateforme
+
+`verify` lit le format natif de chaque plateforme : vous pouvez tester un hachage tel qu'il sort d'un export ou d'un dump :
+
+```sh
+# Export en masse d'Auth0
+pashly verify --hash-file ./exported-auth0-hash.json --password-file ./attempt.txt
+
+# Un hachage Django issu d'un dump de base de données
+pashly verify --hash 'pbkdf2_sha256$1500000$...$...' --password-file ./attempt.txt
+
+# Un format historique que Pashly ne reconnaît pas seul : dites lequel
+pashly verify --hash '$P$...' --algorithm phpass --stdin
+```
+
+`--algorithm` accepte un ID d'algorithme (`bcrypt`, `phpass`...) ou un nom de plateforme (`auth0`, `keycloak`...). Voir les références des [algorithmes](/fr/docs/pashly/reference/algorithms/) et des [plateformes](/fr/docs/pashly/reference/platforms/).
+
+## L'exécuter en CI
+
+Un contrôle à lancer à chaque modification de vos scripts de migration : le hachage exporté d'un utilisateur canari doit toujours correspondre à son mot de passe, conservé comme secret.
+
+```yaml
+name: password-hashes
+on: [pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go install github.com/cerberauth/pashly@latest
+      - name: The canary hash matches its password
+        run: |
+          printf '%s' "$CANARY_PASSWORD" | pashly verify --sqa-opt-out --hash-file fixtures/canary.hash --stdin
+        env:
+          CANARY_PASSWORD: ${{ secrets.CANARY_PASSWORD }}
+```
+
+<Aside type="caution">
+  Traitez les hachages exportés comme des secrets : un hachage peut être attaqué hors ligne. Gardez-les hors des journaux, des tickets et des artefacts, et supprimez les fichiers dont vous n'avez plus besoin.
+</Aside>
+
+## Une comparaison en temps constant
+
+`verify` dérive une clé du mot de passe avec les paramètres du hachage, et la compare à la clé stockée en temps constant. Un hachage hostile dans un dump ne peut pas le faire tourner pendant des heures : le nombre d'itérations et la mémoire de scrypt sont bornés (PBKDF2 à 100 millions d'itérations, scrypt à 4 Gio).

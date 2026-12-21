@@ -1,0 +1,60 @@
+---
+title: verify
+description: Vérifie un mot de passe par rapport à un hachage, avec un code de sortie exploitable par un script.
+sidebar:
+  order: 4
+---
+
+Dérive une clé du mot de passe avec les paramètres stockés dans le hachage et la compare à la clé stockée en temps constant. Il affiche `match` ou `no match`.
+
+## Usage
+
+```sh
+pashly verify [options]
+```
+
+## Options
+
+| Option             | Description                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `--hash`           | Le hachage à comparer                                                                                |
+| `--hash-file`      | Lit le hachage dans un fichier                                                                       |
+| `--algorithm`      | Remplace la détection : un ID d'algorithme ou un nom de plateforme                                   |
+| `--stdin`          | Lit le mot de passe sur l'entrée standard                                                            |
+| `--password-file`  | Lit le mot de passe dans un fichier                                                                  |
+| `--password`       | Le mot de passe, en argument. Affiche un avertissement : préférez `--stdin` ou `--password-file`     |
+
+Exactement une des options `--hash` et `--hash-file` est requise, et exactement une des options `--stdin`, `--password-file` et `--password`. Un hachage lu avec `--hash-file` peut tenir sur plusieurs lignes, comme le JSON des formats Auth0, Okta et Keycloak.
+
+## Détection
+
+Sans `--algorithm`, l'algorithme est détecté à partir du hachage : les formats de Pashly, bcrypt, `md5-crypt`, `sha256-crypt`, `sha512-crypt`, `phpass`, et l'encodage natif de chaque [plateforme de `--target`](/fr/docs/pashly/reference/platforms/). `--algorithm` accepte un [ID d'algorithme](/fr/docs/pashly/reference/algorithms/) comme `bcrypt` ou `phpass`, ou un nom de plateforme comme `auth0`, quand la détection échoue ou est ambiguë.
+
+## Exemples
+
+```sh
+# Un mot de passe sur l'entrée standard
+pashly verify --hash '$argon2id$v=19$m=19456,t=2,p=1$...' --stdin
+
+# Un hachage et un mot de passe dans des fichiers
+pashly verify --hash-file ./user.hash --password-file ./attempt.txt
+
+# Un hachage exporté par Auth0
+pashly verify --hash-file ./exported-auth0-hash.json --stdin
+
+# Un hachage Django
+pashly verify --hash 'pbkdf2_sha256$1500000$...$...' --password-file ./attempt.txt
+
+# Un hachage phpBB ou Drupal 7
+pashly verify --hash '$P$...' --algorithm phpass --stdin
+```
+
+## Codes de sortie
+
+| Code | Signification                                                                 |
+| ---- | ----------------------------------------------------------------------------- |
+| `0`  | Le mot de passe correspond (`match`)                                          |
+| `1`  | Le mot de passe ne correspond pas (`no match`)                                |
+| `2`  | Erreur : options invalides, hachage impossible à détecter ou à décoder        |
+
+Un hachage illisible est une erreur et non un `no match` : un script peut ainsi distinguer un mauvais mot de passe d'une entrée cassée. Le nombre d'itérations et la mémoire de scrypt sont bornés (PBKDF2 à 100 millions d'itérations, scrypt à 4 Gio) : un hachage hostile dans un dump ne peut pas épuiser la machine.

@@ -1,0 +1,75 @@
+---
+title: info
+description: Detect the algorithm, the encoding and the parameters of a hash.
+sidebar:
+  order: 5
+---
+
+Prints what Pashly can tell about a hash without the password: its algorithm, how it is encoded, and its parameters (cost, iterations, memory, parallelism, salt and key lengths, version).
+
+## Usage
+
+```sh
+pashly info [hash] [flags]
+```
+
+The hash is read from the positional argument, from `--hash-file`, or from standard input with `--stdin` or `-` as the argument.
+
+## Flags
+
+| Flag          | Description                                                           |
+| ------------- | --------------------------------------------------------------------- |
+| `--hash-file` | Read the hash from a file                                             |
+| `--stdin`     | Read the hash from standard input                                     |
+| `--algorithm` | Override the detection: an algorithm ID or a platform name            |
+| `--format`    | `plain` \| `json` (default `plain`)                                   |
+
+Prefer `--hash-file` or `--stdin` for the multi-line JSON of the `auth0`, `okta` and `keycloak` formats, and to keep a hash out of your shell history and the process list.
+
+## Examples
+
+```sh
+pashly info '$argon2id$v=19$m=19456,t=2,p=1$VEL4z...$80p0w...'
+```
+
+```text
+algorithm: argon2id
+encoding:  PHC string format
+key_length: 32
+memory: 19456
+parallelism: 1
+salt_length: 16
+time: 2
+version: 19
+```
+
+```sh
+pashly info --format json --hash-file ./user.hash
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "encoding": "bcrypt native ($2a$/$2b$/$2y$)",
+  "params": {
+    "cost": 12
+  }
+}
+```
+
+```sh
+# From standard input
+cat ./keycloak-credential.json | pashly info --stdin
+
+# Force an algorithm
+pashly info --algorithm phpass '$P$...'
+```
+
+The algorithm of a platform's own format is reported as `target:<name>` (for example `target:keycloak`), with the underlying algorithm in the encoding line.
+
+## Exit codes
+
+| Code | Meaning                                                              |
+| ---- | -------------------------------------------------------------------- |
+| `0`  | The hash was recognized                                              |
+| `2`  | Error: invalid flags, or a hash that cannot be detected or decoded   |
