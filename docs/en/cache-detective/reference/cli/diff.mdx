@@ -34,6 +34,16 @@ cache-detective diff <before.json> <after.json>
 
 Findings are matched by their `id` (falling back to `title` when absent), `url`, and `parameter` — the same fields reportx's JSON output carries for every finding. cache-detective's checks don't currently populate `url`/`parameter` (the trailing `()` above), so two same-titled findings from one check against the same resource are treated as identical — see [Known limitations](https://github.com/cerberauth/cache-detective#known-limitations) in the project README.
 
+## Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--fail-on` | `info` | Exit `1` when a finding appears or rises in severity at or above this level: `none`, `info`, `low`, `medium`, `high` or `critical` |
+
+```sh
+cache-detective diff before.json after.json --fail-on high
+```
+
 ## Exit codes
 
-`diff` exits `1` when findings were **added** or **changed severity** between the two scans, and `0` otherwise (including when findings were only removed). This makes it suitable as a CI gate for cache-config drift — see the [GitHub Actions guide](/docs/cache-detective/github-actions/#detect-cache-config-drift-between-deploys).
+`diff` exits `1` when a finding was **added** or **rose in severity** at or above the `--fail-on` level (`info` by default, so any finding), and `0` otherwise (including when findings were only removed). This makes it suitable as a CI gate for cache-config drift — see the [GitHub Actions guide](/docs/cache-detective/github-actions/#detect-cache-config-drift-between-deploys).

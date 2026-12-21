@@ -1,0 +1,60 @@
+---
+title: assert
+description: Check the response headers of the URLs of a rules file, for example that static assets are immutable.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs';
+
+Fetches the URLs of a rules file and checks their response headers, for example that static assets are `immutable` and that login pages are `no-store`. It does not follow redirects, so a rule checks the response of its own URL.
+
+<Aside type="caution">
+  Use only against systems you own or have explicit written permission to test.
+</Aside>
+
+## Usage
+
+```sh
+cache-detective assert --rules <rules.yaml> [flags]
+```
+
+## Rules file
+
+```yaml title="rules.yaml"
+base_url: https://example.com        # optional, prefix for relative urls
+rules:
+  - name: static assets are immutable
+    url: /static/app.js
+    status: 200                       # optional
+    expect:
+      Cache-Control:
+        contains: [immutable, max-age=31536000]
+  - name: login is never cached
+    url: /login
+    expect:
+      Cache-Control: {contains: [no-store]}
+      Set-Cookie: {absent: true}
+```
+
+A header expectation can set:
+
+- `equals`: the header value must be exactly this.
+- `contains`: the header value must contain every listed string (case-insensitive).
+- `matches`: the header value must match this regular expression.
+- `absent`: the header must not be present in the response.
+
+## Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--rules` | *(none)* | Path to the YAML rules file |
+| `--base-url` | *(none)* | Prefix for relative rule URLs, overriding `base_url` of the rules file |
+| `--header` | *(none)* | Custom request header `"Name=Value"` (repeatable) |
+| `--cookie` | *(none)* | Cookie `"name=value"` to send with every request (repeatable) |
+| `--bearer` | *(none)* | Bearer token to send with every request |
+| `--timeout` | `15s` | Per-request timeout |
+
+## Exit codes
+
+`assert` exits `1` when a rule fails or its URL cannot be fetched, and `0` otherwise.
