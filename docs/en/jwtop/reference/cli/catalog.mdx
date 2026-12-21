@@ -1,0 +1,64 @@
+---
+title: catalog
+description: Browse the checks jwtop runs and the findings they report, offline.
+sidebar:
+  order: 10
+---
+
+Browse the checks jwtop runs and the findings they report, with their severity, CVSS vector, CWE, CAPEC and OWASP classification. It needs no network access.
+
+On a terminal, `jwtop catalog` opens an interactive browser (also available as `jwtop catalog browse`). Use the subcommands below in scripts.
+
+## Usage
+
+```sh
+jwtop catalog
+jwtop catalog checks [flags]
+jwtop catalog findings [flags]
+jwtop catalog show <check-or-finding-id> [--json]
+```
+
+## checks
+
+List the checks. The finding filters (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) keep the checks that report a matching finding. `check` is accepted as an alias.
+
+| Flag | Description |
+|---|---|
+| `--all` | Include internal checks |
+| `--cwe` | Keep findings with this CWE (e.g. `CWE-345` or `345`) |
+| `--json` | Print JSON |
+| `--min-cvss` | Keep findings with at least this CVSS score |
+| `--owasp` | Keep findings with this OWASP category (e.g. `API2:2023`) |
+| `-s, --search` | Keep entries whose ID, name, description, tags or classification contain this text |
+| `--severity` | Keep findings with this severity (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Keep entries with this tag |
+
+## findings
+
+List the findings the checks can report. `finding` is accepted as an alias.
+
+| Flag | Description |
+|---|---|
+| `--cwe` | Keep findings with this CWE (e.g. `CWE-345` or `345`) |
+| `--json` | Print JSON |
+| `--min-cvss` | Keep findings with at least this CVSS score |
+| `--owasp` | Keep findings with this OWASP category (e.g. `API2:2023`) |
+| `-s, --search` | Keep entries whose ID, name, description, tags or classification contain this text |
+| `--severity` | Keep findings with this severity (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Keep entries with this tag |
+
+```sh
+jwtop catalog findings --severity high --json
+```
+
+## show
+
+Describe a check or a finding by its ID.
+
+| Flag | Description |
+|---|---|
+| `--json` | Print JSON |
+
+```sh
+jwtop catalog show <check-or-finding-id>
+```

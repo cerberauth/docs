@@ -1,0 +1,64 @@
+---
+title: catalog
+description: Parcourt hors ligne les vérifications exécutées par jwtop et les résultats qu'elles rapportent.
+sidebar:
+  order: 10
+---
+
+Parcourt les vérifications exécutées par jwtop et les résultats qu'elles rapportent, avec leur sévérité, leur vecteur CVSS et leur classification CWE, CAPEC et OWASP. Aucun accès réseau n'est nécessaire.
+
+Dans un terminal, `jwtop catalog` ouvre un navigateur interactif (aussi disponible via `jwtop catalog browse`). Utilisez les sous-commandes ci-dessous dans vos scripts.
+
+## Utilisation
+
+```sh
+jwtop catalog
+jwtop catalog checks [flags]
+jwtop catalog findings [flags]
+jwtop catalog show <identifiant-de-vérification-ou-résultat> [--json]
+```
+
+## checks
+
+Liste les vérifications. Les filtres de résultats (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) conservent les vérifications qui rapportent un résultat correspondant. `check` est accepté comme alias.
+
+| Option | Description |
+|---|---|
+| `--all` | Inclut les vérifications internes |
+| `--cwe` | Conserve les résultats avec ce CWE (ex. `CWE-345` ou `345`) |
+| `--json` | Affiche du JSON |
+| `--min-cvss` | Conserve les résultats avec au moins ce score CVSS |
+| `--owasp` | Conserve les résultats avec cette catégorie OWASP (ex. `API2:2023`) |
+| `-s, --search` | Conserve les entrées dont l'ID, le nom, la description, les tags ou la classification contiennent ce texte |
+| `--severity` | Conserve les résultats avec cette sévérité (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserve les entrées avec ce tag |
+
+## findings
+
+Liste les résultats que les vérifications peuvent rapporter. `finding` est accepté comme alias.
+
+| Option | Description |
+|---|---|
+| `--cwe` | Conserve les résultats avec ce CWE (ex. `CWE-345` ou `345`) |
+| `--json` | Affiche du JSON |
+| `--min-cvss` | Conserve les résultats avec au moins ce score CVSS |
+| `--owasp` | Conserve les résultats avec cette catégorie OWASP (ex. `API2:2023`) |
+| `-s, --search` | Conserve les entrées dont l'ID, le nom, la description, les tags ou la classification contiennent ce texte |
+| `--severity` | Conserve les résultats avec cette sévérité (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserve les entrées avec ce tag |
+
+```sh
+jwtop catalog findings --severity high --json
+```
+
+## show
+
+Décrit une vérification ou un résultat à partir de son ID.
+
+| Option | Description |
+|---|---|
+| `--json` | Affiche du JSON |
+
+```sh
+jwtop catalog show <identifiant-de-vérification-ou-résultat>
+```

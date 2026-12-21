@@ -59,6 +59,7 @@ cache-detective scan --url https://example.com/ --crawl --path-prefix /blog --ma
 | `--interval` | `500ms` | Delay between consecutive probe requests to the same resource |
 | `--timeout` | `15s` | Per-request timeout |
 | `--stale-window-max-wait` | `30s` | Maximum time to wait for a resource to enter its declared stale-while-revalidate window before giving up on actively confirming it |
+| `--budget` | `0` | Maximum number of requests the scan may send, cheapest and most useful checks first (`0` = unlimited) |
 | `--max-concurrency` | number of CPUs | Maximum concurrent checks |
 | `--max-resource-concurrency` | number of CPUs | Maximum concurrent resources per check |
 
@@ -155,6 +156,7 @@ cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-w
 | `--quiet` | `false` | Suppress terminal display of the report |
 | `--output` | *(none)* | File path to additionally write the report to |
 | `--output-format` | `json` | Format for `--output` |
+| `--short-circuit` | `off` | Skip checks whose findings are already found on the resource: `off`, `shadow` (run everything and record what would be skipped) or `on` |
 | `--show-all-findings` | `false` | Show every finding on stdout, not just active ones |
 | `--report-url` | *(none)* | HTTP endpoint to POST the report to |
 | `--report-header` | *(none)* | Additional HTTP headers for the report transport (`key=value`) |
