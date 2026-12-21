@@ -1,0 +1,56 @@
+---
+title: CLI reference
+description: The commands and global flags of the pashly CLI.
+sidebar:
+  order: 1
+---
+
+import { CardGrid, LinkCard } from '@/components/docs'
+
+```text
+pashly [command]
+```
+
+<CardGrid>
+  <LinkCard title="generate" description="Generate one or more random passwords." href="/docs/pashly/reference/cli/generate/" />
+  <LinkCard title="hash" description="Hash a password with an algorithm or for a platform." href="/docs/pashly/reference/cli/hash/" />
+  <LinkCard title="verify" description="Verify a password against a hash." href="/docs/pashly/reference/cli/verify/" />
+  <LinkCard title="info" description="Detect the algorithm, encoding and parameters of a hash." href="/docs/pashly/reference/cli/info/" />
+</CardGrid>
+
+## Global flags
+
+| Flag                    | Description                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `-h, --help`            | Help for the command                                                                                      |
+| `-v, --version`         | Print the version                                                                                         |
+| `--sqa-opt-out`         | Do not send anonymous usage statistics and crash reports. See [Security and telemetry](/docs/pashly/reference/security/) |
+
+## Other commands
+
+| Command      | Description                                                              |
+| ------------ | ------------------------------------------------------------------------ |
+| `completion` | Generate the autocompletion script for bash, zsh, fish or PowerShell      |
+| `help`       | Help about any command                                                   |
+
+## Reading a password
+
+`hash` and `verify` read the password in one of three ways, and exactly one is required:
+
+| Flag              | Description                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| `--stdin`         | Read it from standard input. If standard input is a terminal, Pashly prompts without echoing it     |
+| `--password-file` | Read it from a file                                                                                 |
+| `--password`      | Pass it as an argument. It prints a warning: the password is visible in shell history and `ps`      |
+
+A single trailing newline (`\n` or `\r\n`) is removed from the password read from standard input or a file. From standard input Pashly reads the first line only.
+
+## Exit codes
+
+| Code | Meaning                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------- |
+| `0`  | Success. For `verify`, the password matches                                                  |
+| `1`  | `verify` only: the password does not match                                                   |
+| `2`  | Error: invalid flags or input, an unknown algorithm, a hash that cannot be read              |
+
+Errors are written to standard error. Results are written to standard output, so they can be piped.

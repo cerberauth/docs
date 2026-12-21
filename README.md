@@ -18,7 +18,7 @@ Every tool lives at the root of `docs/en/`, so its URL is `/docs/<tool>/` and ne
 | `vulnapi/`, `jwtop/`, `baasguard/`, `proxyaudit/`, `cache-detective/` | Security testing tools, one folder each                                                               |
 | `aums/`, `taco/`                                                      | IAM administration products, one folder each                                                          |
 | `stubidp/`, `iamigrate/`, `scimply/`                                  | One product each. `scimply/` documents the service, `scimply/library/` the Go library                 |
-| `harnessx/`, `reportx/`, `baffao/`, `openapi-oathkeeper/`             | Go libraries and smaller open source projects, one folder each                                        |
+| `harnessx/`, `reportx/`, `baffao/`, `openapi-oathkeeper/`, `pashly/`  | Go libraries and smaller open source projects, one folder each                                        |
 | `security-testing/`, `libraries/`, `open-source/`                     | Section landing pages, plus the vulnerability catalog                                                 |
 | `diagrams/<tool>/`                                                    | Sources of the diagrams (Mermaid, Excalidraw), rendered to SVG next to the pages. See CONTRIBUTING.md |
 

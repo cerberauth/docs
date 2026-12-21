@@ -1,0 +1,47 @@
+---
+title: Security and telemetry
+description: How Pashly handles passwords and hashes, and what its anonymous telemetry collects and how to opt out.
+sidebar:
+  order: 4
+---
+
+## Handling passwords
+
+- Passwords are never logged, at any verbosity level.
+- Pashly makes no network request for its work: hashing, verifying and inspecting run on your machine. The only network traffic is the optional [telemetry](#telemetry).
+- `verify` compares the derived keys in constant time.
+- Reading a password with `--stdin` from a terminal does not echo it. `--password` is accepted, but it prints a warning on standard error, because the password then appears in your shell history and in the process list. Prefer `--stdin` or `--password-file`.
+- Salts come from the operating system's cryptographic random number generator.
+- Default parameters follow the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+- The legacy algorithms are only read, never written.
+
+## Handling hashes
+
+A hash can be attacked offline, so treat an export of hashes as a secret: do not paste it in a ticket or a chat, do not keep it in a build log or an artifact, and delete it after the migration. Pashly reads hashes that come from outside, so it bounds the work they can ask for: PBKDF2 iterations at 100 million and scrypt memory at 4 GiB. See the [algorithms reference](/docs/pashly/reference/algorithms/#limits).
+
+## Release integrity
+
+Releases are published on [GitHub](https://github.com/cerberauth/pashly/releases) with a `checksums.txt` signed with Sigstore (`checksums.txt.sigstore.json`) and an SBOM for each archive. Docker images are signed with cosign.
+
+## Telemetry
+
+The CLI collects anonymous usage data to help improve the tool:
+
+- which command ran, the names (never the values) of the flags used, how the command exited and how long it took;
+- the CLI version, the OS and the architecture, and basic resource usage;
+- how often a command was mistyped (never what you typed), and whether it crashed (never the crash message);
+- counts and timings that never contain your input: how long hashing took by algorithm and `--target` platform; which algorithm and platform `info` and `verify` worked out, and whether `--algorithm` forced it; whether `verify` matched; and how `generate` was used (the charset preset, with a custom charset reported as `custom` and never its characters, the output format, the requested length and count).
+
+Interactive runs also include a random install and session identifier, the shell and the terminal emulator (from a fixed list), and whether the output is piped. Runs in CI are fully anonymous.
+
+**Passwords, hashes, salts and parameters are never collected.**
+
+### Opt out
+
+Pass the `--sqa-opt-out` flag, or set an environment variable:
+
+```sh
+pashly hash --stdin --sqa-opt-out
+
+export DO_NOT_TRACK=1       # or ARGVIO_DISABLED=1
+```

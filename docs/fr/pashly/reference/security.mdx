@@ -1,0 +1,47 @@
+---
+title: Sécurité et télémétrie
+description: Comment Pashly traite les mots de passe et les hachages, ce que collecte sa télémétrie anonyme et comment la désactiver.
+sidebar:
+  order: 4
+---
+
+## Traitement des mots de passe
+
+- Les mots de passe ne sont jamais journalisés, quel que soit le niveau de verbosité.
+- Pashly ne fait aucune requête réseau pour son travail : hacher, vérifier et inspecter se font sur votre machine. Le seul trafic réseau est la [télémétrie](#télémétrie), optionnelle.
+- `verify` compare les clés dérivées en temps constant.
+- Lire un mot de passe avec `--stdin` depuis un terminal ne l'affiche pas. `--password` est accepté, mais il affiche un avertissement sur la sortie d'erreur, car le mot de passe apparaît alors dans l'historique du shell et dans la liste des processus. Préférez `--stdin` ou `--password-file`.
+- Les sels viennent du générateur de nombres aléatoires cryptographique du système d'exploitation.
+- Les paramètres par défaut suivent l'[aide-mémoire OWASP sur le stockage des mots de passe](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+- Les algorithmes historiques sont lus, jamais écrits.
+
+## Traitement des hachages
+
+Un hachage peut être attaqué hors ligne : traitez un export de hachages comme un secret. Ne le collez pas dans un ticket ou une discussion, ne le gardez pas dans un journal de build ou un artefact, et supprimez-le après la migration. Pashly lit des hachages venus de l'extérieur, donc il borne le travail qu'ils peuvent demander : les itérations PBKDF2 à 100 millions et la mémoire de scrypt à 4 Gio. Voir la [référence des algorithmes](/fr/docs/pashly/reference/algorithms/#limites).
+
+## Intégrité des releases
+
+Les releases sont publiées sur [GitHub](https://github.com/cerberauth/pashly/releases) avec un `checksums.txt` signé avec Sigstore (`checksums.txt.sigstore.json`) et un SBOM pour chaque archive. Les images Docker sont signées avec cosign.
+
+## Télémétrie
+
+La CLI collecte des données d'usage anonymes pour améliorer l'outil :
+
+- la commande lancée, les noms (jamais les valeurs) des options utilisées, la façon dont elle s'est terminée et sa durée ;
+- la version de la CLI, l'OS et l'architecture, et une utilisation basique des ressources ;
+- le nombre de commandes mal saisies (jamais ce que vous avez tapé), et si elle a planté (jamais le message du plantage) ;
+- des compteurs et des durées qui ne contiennent jamais vos données : la durée du hachage par algorithme et par plateforme de `--target` ; l'algorithme et la plateforme que `info` et `verify` ont déduits, et si `--algorithm` les a forcés ; si `verify` a trouvé une correspondance ; et l'usage de `generate` (le préréglage de jeu de caractères, un jeu personnalisé étant rapporté comme `custom` et jamais ses caractères, le format de sortie, la longueur et le nombre demandés).
+
+Les exécutions interactives incluent aussi un identifiant aléatoire d'installation et de session, le shell et l'émulateur de terminal (parmi une liste fixe), et si la sortie est redirigée. Les exécutions en CI sont totalement anonymes.
+
+**Les mots de passe, les hachages, les sels et les paramètres ne sont jamais collectés.**
+
+### Refuser la télémétrie
+
+Passez l'option `--sqa-opt-out`, ou définissez une variable d'environnement :
+
+```sh
+pashly hash --stdin --sqa-opt-out
+
+export DO_NOT_TRACK=1       # ou ARGVIO_DISABLED=1
+```

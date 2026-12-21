@@ -1,0 +1,93 @@
+---
+title: hash
+description: Hash a password with an algorithm and its parameters, or in the format a platform imports.
+sidebar:
+  order: 3
+---
+
+Hashes a password with a random salt and prints the encoded hash. The default algorithm is Argon2id with the parameters recommended by OWASP. With `--target`, the algorithm, the parameters and the output follow a platform's import format.
+
+## Usage
+
+```sh
+pashly hash [flags]
+```
+
+## Flags
+
+| Flag               | Description                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `-a, --algorithm`  | `argon2id` \| `argon2i` \| `bcrypt` \| `scrypt` \| `pbkdf2-sha256` \| `pbkdf2-sha512` \| `pbkdf2-sha1` (default `argon2id`)             |
+| `--target`         | Platform preset, overrides `--algorithm`: `auth0` \| `okta` \| `keycloak` \| `django` \| `wordpress` \| `aspnet-identity`               |
+| `--cost`           | bcrypt cost factor (4-31)                                                                                                               |
+| `--iterations`     | scrypt N as log2(N), Argon2 time cost, or PBKDF2 iteration count                                                                        |
+| `--memory`         | Argon2 memory in KiB                                                                                                                    |
+| `--parallelism`    | Argon2 parallelism, or scrypt `p`                                                                                                       |
+| `--salt-length`    | Salt length in bytes (at most 1024)                                                                                                     |
+| `--key-length`     | Derived key length in bytes (at most 1024)                                                                                              |
+| `--stdin`          | Read the password from standard input                                                                                                   |
+| `--password-file`  | Read the password from a file                                                                                                           |
+| `--password`       | The password, as an argument. Prints a warning: prefer `--stdin` or `--password-file`                                                   |
+| `--format`         | `raw` \| `json` (default `raw`)                                                                                                         |
+
+`--target` cannot be combined with `-a, --algorithm`. The tuning flags override the defaults of the algorithm or of the platform, and only apply to the algorithms that read them:
+
+| Flag            | `argon2id`, `argon2i` | `scrypt` | `bcrypt` | `pbkdf2-*` |
+| --------------- | :-------------------: | :------: | :------: | :--------: |
+| `--cost`        |                       |          |    yes   |            |
+| `--iterations`  |          yes          |    yes   |          |     yes    |
+| `--memory`      |          yes          |          |          |            |
+| `--parallelism` |          yes          |    yes   |          |            |
+| `--salt-length` |          yes          |    yes   |          |     yes    |
+| `--key-length`  |          yes          |    yes   |          |     yes    |
+
+A tuning flag that does not apply is an error (`--memory does not apply to bcrypt`), as is a value below 1 or out of range. The legacy algorithms `md5-crypt`, `sha256-crypt`, `sha512-crypt` and `phpass` cannot be produced.
+
+## Output
+
+With `--format raw`, the encoded hash is printed as is. For `--target auth0`, `okta` and `keycloak` that is a JSON document, see the [platforms reference](/docs/pashly/reference/platforms/).
+
+With `--format json`, an object with the algorithm and the hash:
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin -a bcrypt --cost 8 --format json
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "hash": "$2a$08$aqEPkNIRYQ3vYRw5e52lCODPkaXnrzat9X4gkTDf19/dffjRfhX8e"
+}
+```
+
+## Examples
+
+```sh
+# Argon2id with the OWASP defaults, the password typed at a prompt
+pashly hash --stdin
+
+# bcrypt with an explicit cost
+echo 'correct horse battery staple' | pashly hash --stdin -a bcrypt --cost 12
+
+# scrypt with N = 2^17
+pashly hash --password-file ./pw.txt -a scrypt --iterations 17
+
+# PBKDF2 with 600,000 iterations
+pashly hash --password-file ./pw.txt -a pbkdf2-sha256 --iterations 600000
+
+# Argon2id with 64 MiB, 3 iterations, 4 lanes
+pashly hash --stdin --memory 65536 --iterations 3 --parallelism 4
+
+# The format a platform imports
+pashly hash --stdin --target keycloak > keycloak-credential.json
+
+# The same, with a higher bcrypt cost
+pashly hash --stdin --target wordpress --cost 13
+```
+
+## Exit codes
+
+| Code | Meaning                                                                                                  |
+| ---- | -------------------------------------------------------------------------------------------------------- |
+| `0`  | The password was hashed                                                                                  |
+| `2`  | Invalid flags, a tuning flag that does not apply or is out of range, an unknown algorithm or target, a legacy algorithm, or a password bcrypt cannot take (over 72 bytes) |

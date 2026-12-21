@@ -1,0 +1,60 @@
+---
+title: verify
+description: Verify a password against a hash, with an exit code a script can act on.
+sidebar:
+  order: 4
+---
+
+Derives a key from the password with the parameters stored in the hash and compares it with the stored key in constant time. It prints `match` or `no match`.
+
+## Usage
+
+```sh
+pashly verify [flags]
+```
+
+## Flags
+
+| Flag               | Description                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `--hash`           | The hash to verify against                                                                           |
+| `--hash-file`      | Read the hash from a file                                                                            |
+| `--algorithm`      | Override the detection: an algorithm ID or a platform name                                           |
+| `--stdin`          | Read the password from standard input                                                                |
+| `--password-file`  | Read the password from a file                                                                        |
+| `--password`       | The password, as an argument. Prints a warning: prefer `--stdin` or `--password-file`                |
+
+Exactly one of `--hash` and `--hash-file` is needed, and exactly one of `--stdin`, `--password-file` and `--password`. A hash from `--hash-file` can span several lines, such as the JSON of the Auth0, Okta and Keycloak formats.
+
+## Detection
+
+Without `--algorithm`, the algorithm is detected from the hash: Pashly's own formats, bcrypt, `md5-crypt`, `sha256-crypt`, `sha512-crypt`, `phpass`, and the native encoding of every [`--target` platform](/docs/pashly/reference/platforms/). `--algorithm` takes an [algorithm ID](/docs/pashly/reference/algorithms/) such as `bcrypt` or `phpass`, or a platform name such as `auth0`, when detection fails or is ambiguous.
+
+## Examples
+
+```sh
+# A password from standard input
+pashly verify --hash '$argon2id$v=19$m=19456,t=2,p=1$...' --stdin
+
+# A hash and a password from files
+pashly verify --hash-file ./user.hash --password-file ./attempt.txt
+
+# A hash exported by Auth0
+pashly verify --hash-file ./exported-auth0-hash.json --stdin
+
+# A Django hash
+pashly verify --hash 'pbkdf2_sha256$1500000$...$...' --password-file ./attempt.txt
+
+# A phpBB or Drupal 7 hash
+pashly verify --hash '$P$...' --algorithm phpass --stdin
+```
+
+## Exit codes
+
+| Code | Meaning                                                                       |
+| ---- | ----------------------------------------------------------------------------- |
+| `0`  | The password matches (`match`)                                                |
+| `1`  | The password does not match (`no match`)                                      |
+| `2`  | Error: invalid flags, a hash that cannot be detected or decoded               |
+
+An unparsable hash is an error and not a `no match`, so a script can tell a wrong password from a broken input. Iteration counts and scrypt memory are bounded (PBKDF2 at 100 million iterations, scrypt at 4 GiB), so a hostile hash in a dump cannot exhaust the machine.

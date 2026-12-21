@@ -1,0 +1,92 @@
+---
+title: Algorithmes
+description: Les algorithmes de hachage de mots de passe que Pashly peut produire, vérifier et inspecter, avec leurs valeurs par défaut et leurs formats de chaîne.
+sidebar:
+  order: 2
+---
+
+| ID               | `hash`            | `verify` et `info`  | Format                                    |
+| ---------------- | ----------------- | ------------------- | ----------------------------------------- |
+| `argon2id`       | oui (défaut)      | oui                 | Chaîne PHC                                |
+| `argon2i`        | oui               | oui                 | Chaîne PHC                                |
+| `bcrypt`         | oui               | oui                 | `$2a$`, `$2b$`, `$2y$`                    |
+| `scrypt`         | oui               | oui                 | Chaîne de type PHC de Pashly (`ln=`)      |
+| `pbkdf2-sha256`  | oui               | oui                 | Chaîne de type PHC de Pashly (`i=`)       |
+| `pbkdf2-sha512`  | oui               | oui                 | Chaîne de type PHC de Pashly (`i=`)       |
+| `pbkdf2-sha1`    | oui               | oui                 | Chaîne de type PHC de Pashly (`i=`)       |
+| `md5-crypt`      | non               | oui                 | `$1$`                                     |
+| `sha256-crypt`   | non               | oui                 | `$5$`                                     |
+| `sha512-crypt`   | non               | oui                 | `$6$`                                     |
+| `phpass`         | non               | oui                 | `$P$`, `$H$`                              |
+
+Les ID sont les valeurs de `-a, --algorithm`. Les formats historiques existent pour lire les hachages d'anciens systèmes quand vous les quittez : Pashly ne les produit jamais.
+
+## Valeurs par défaut
+
+Les valeurs par défaut suivent l'[aide-mémoire OWASP sur le stockage des mots de passe](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Le sel est aléatoire, de 16 octets sauf indication contraire du format, et la clé dérivée fait 32 octets.
+
+| ID               | Paramètres                                                |
+| ---------------- | --------------------------------------------------------- |
+| `argon2id`       | `m=19456` (19 Mio), `t=2`, `p=1`                          |
+| `argon2i`        | `m=12288` (12 Mio), `t=3`, `p=1`                          |
+| `bcrypt`         | coût `12`                                                 |
+| `scrypt`         | `ln=17` (N = 131072), `r=8`, `p=1`                        |
+| `pbkdf2-sha256`  | `i=600000`                                                |
+| `pbkdf2-sha512`  | `i=210000`                                                |
+| `pbkdf2-sha1`    | `i=1300000`. Interopérabilité historique uniquement, jamais le défaut |
+
+## Formats
+
+### Argon2id et Argon2i
+
+Le [format de chaîne PHC](https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md) :
+
+```text
+$argon2id$v=19$m=19456,t=2,p=1$rMxJl/gnpSoSWmdbnAOnQQ$+ZnAkE0PAkoaDoKNpMcA/RdxfAbr8GCIXJ6Sa85J0Jc
+```
+
+`m` est la mémoire en Kio, `t` le coût en temps (le nombre de passes) et `p` le parallélisme. Le sel et la clé sont en base64 sans remplissage.
+
+### bcrypt
+
+Le format natif, avec la version `$2a$`, `$2b$` ou `$2y$`, un coût sur deux chiffres, puis 22 caractères de sel et 31 de hachage :
+
+```text
+$2a$12$YYRbw9ZSqtvHzJ4dsIs2K.Kbpa.E3RG5PEiSIAXi6OGA4HkaxMAcO
+```
+
+bcrypt lit au plus 72 octets du mot de passe. Pashly refuse un mot de passe plus long au moment du hachage.
+
+### scrypt
+
+```text
+$scrypt$ln=17,r=8,p=1$G976v7q+onA0pG1LDuAPgw$Nr3TFJRrdgx771pVjupMdvyVvKnqOhHhFUGFucuBRBY
+```
+
+`ln` est log2(N), le coût en CPU et en mémoire : `--iterations 17` signifie N = 2^17. `r` est la taille de bloc et `p` le parallélisme. La mémoire est de `128 × r × N` octets, bornée à 4 Gio quand Pashly lit un hachage.
+
+### PBKDF2
+
+```text
+$pbkdf2-sha256$i=600000$45cg8quGjd/a7QUBApAo6w$Epwl0NfzM/KpP1J3aztcefRnJXli25HzD9Y+mIykfpk
+```
+
+`i` est le nombre d'itérations. PBKDF2 n'a pas de format de chaîne standard : celui-ci suit la convention PHC et est propre à Pashly. Ce n'est **pas** le format de passlib (`$pbkdf2-sha256$29000$...`), qui utilise un autre alphabet base64. Utilisez `--target` pour les formats de Django, Keycloak et ASP.NET Core Identity.
+
+### Formats historiques
+
+`md5-crypt` (`$1$`), `sha256-crypt` (`$5$`), `sha512-crypt` (`$6$`) et `phpass` (`$P$`, `$H$`, utilisé par WordPress avant la 6.8, phpBB et Drupal 7) peuvent être vérifiés et inspectés. `pashly hash -a md5-crypt` échoue :
+
+```text
+md5-crypt: algorithm is supported for verify/info only, never as a hash target
+```
+
+## Limites
+
+Un hachage issu d'un dump vient de l'extérieur : Pashly borne ce qu'il accepte pour qu'un hachage hostile n'épuise pas la machine :
+
+| Paramètre             | Limite                                                        |
+| --------------------- | ------------------------------------------------------------- |
+| Itérations PBKDF2     | 1 à 100 000 000                                               |
+| `ln` de scrypt        | 1 à 32, et 4 Gio de mémoire au plus                           |
+| Longueur du sel, de la clé | 1024 octets au plus au moment du hachage                 |

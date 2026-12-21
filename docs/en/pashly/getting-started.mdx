@@ -1,0 +1,94 @@
+---
+title: Getting started
+description: Install Pashly, hash a password, verify it against the hash and inspect the hash in four steps.
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside, CardGrid, LinkCard } from '@/components/docs'
+
+<Steps>
+
+1. **Install Pashly**
+
+   ```sh
+   go install github.com/cerberauth/pashly@latest
+   pashly --version
+   ```
+
+   Other ways to install it, such as Homebrew or Docker, are on the [installation](/docs/pashly/installation/) page.
+
+2. **Hash a password**
+
+   ```sh
+   pashly hash --stdin
+   ```
+
+   Pashly asks for the password without showing it and prints an Argon2id hash with the current OWASP-recommended parameters:
+
+   ```text
+   $argon2id$v=19$m=19456,t=2,p=1$rMxJl/gnpSoSWmdbnAOnQQ$+ZnAkE0PAkoaDoKNpMcA/RdxfAbr8GCIXJ6Sa85J0Jc
+   ```
+
+   Each run uses a new random salt, so the same password gives a different hash every time. Save one to a file:
+
+   ```sh
+   echo 'correct horse battery staple' | pashly hash --stdin > user.hash
+   ```
+
+3. **Verify a password**
+
+   ```sh
+   echo 'correct horse battery staple' | pashly verify --hash-file user.hash --stdin
+   echo "exit=$?"
+   ```
+
+   ```text
+   match
+   exit=0
+   ```
+
+   The exit code is `0` for a match, `1` for no match and `2` for an error, so a script can act on it. Pashly works out the algorithm from the hash.
+
+4. **Inspect the hash**
+
+   ```sh
+   pashly info --hash-file user.hash
+   ```
+
+   ```text
+   algorithm: argon2id
+   encoding:  PHC string format
+   key_length: 32
+   memory: 19456
+   parallelism: 1
+   salt_length: 16
+   time: 2
+   version: 19
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  Avoid `--password` in real use: the password ends up in your shell history and in `ps` output. Use `--stdin` or `--password-file`. A single trailing newline is removed, so `echo` works as well as `echo -n`.
+</Aside>
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Hash for a platform's import"
+    description="Produce the hash and the JSON that Auth0, Okta, Keycloak and others expect."
+    href="/docs/pashly/guides/hash-for-a-platform/"
+  />
+  <LinkCard
+    title="Audit exported hashes"
+    description="Find out which algorithms a user store really holds before you plan the migration."
+    href="/docs/pashly/guides/audit-exported-hashes/"
+  />
+  <LinkCard
+    title="Verify before a cutover"
+    description="Gate a migration script on real hashes and real passwords."
+    href="/docs/pashly/guides/verify-during-a-cutover/"
+  />
+</CardGrid>

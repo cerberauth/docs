@@ -1,0 +1,107 @@
+---
+title: Audit exported hashes
+description: Use pashly info to find the algorithm, encoding and parameters of every hash in a user export before you plan a migration.
+sidebar:
+  order: 21
+---
+
+import { Aside } from '@/components/docs'
+
+Before you choose how to migrate passwords, find out what you have. An export of users rarely says how its passwords were hashed, and a store that has lived for years often holds several algorithms, because old hashes are only upgraded when a user signs in.
+
+`pashly info` reads a hash and reports its algorithm, its encoding and its parameters.
+
+## Inspect one hash
+
+```sh
+pashly info '$2a$12$YYRbw9ZSqtvHzJ4dsIs2K.Kbpa.E3RG5PEiSIAXi6OGA4HkaxMAcO'
+```
+
+```text
+algorithm: bcrypt
+encoding:  bcrypt native ($2a$/$2b$/$2y$)
+cost: 12
+```
+
+Use `--format json` for a script:
+
+```sh
+pashly info --format json '$2a$12$YYRbw9ZSqtvHzJ4dsIs2K.Kbpa.E3RG5PEiSIAXi6OGA4HkaxMAcO'
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "encoding": "bcrypt native ($2a$/$2b$/$2y$)",
+  "params": {
+    "cost": 12
+  }
+}
+```
+
+A hash that is a platform's own format is reported with the platform, here a Keycloak credential:
+
+```sh
+cat credential.json | pashly info --stdin
+```
+
+```text
+algorithm: target:keycloak
+encoding:  PHC-style (pashly convention) (underlying algorithm: pbkdf2-sha256)
+iterations: 600000
+key_length: 32
+salt_length: 16
+```
+
+<Aside type="tip">
+  Put a hash in a file, or send it on standard input, rather than on the command line. It keeps it out of your shell history and works for the multi-line JSON of the Auth0, Okta and Keycloak formats.
+</Aside>
+
+## Count the algorithms in a file
+
+With one hash per line, a few lines of shell give the algorithms of the whole store:
+
+```sh
+while IFS= read -r hash; do
+  if out=$(printf '%s\n' "$hash" | pashly info --stdin --format json --sqa-opt-out 2>/dev/null); then
+    printf '%s' "$out" | jq -r '.algorithm'
+  else
+    echo unknown
+  fi
+done < hashes.txt | sort | uniq -c | sort -rn
+```
+
+```text
+  8423 bcrypt
+  1204 argon2id
+   317 phpass
+    41 unknown
+```
+
+A hash that Pashly cannot recognize exits with code `2`; the loop above shows it as `unknown`. Look at those by hand: they are often a raw digest, a custom scheme, or a hash with an unusual prefix.
+
+## Read the result
+
+| What `info` shows                               | What it tells you                                                                                          |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `bcrypt`, `argon2id`, `argon2i`, `scrypt`       | Strong algorithms. Most platforms can import bcrypt; fewer can import the others.                          |
+| `pbkdf2-sha256`, `pbkdf2-sha512` and the iterations | Check the iteration count against the [OWASP minimum](/docs/pashly/guides/choose-an-algorithm/).        |
+| `pbkdf2-sha1`, `md5-crypt`, `sha256-crypt`, `sha512-crypt`, `phpass` | Legacy. Check that the target platform can import them, or plan to reset these passwords. |
+| `unknown`                                       | Not recognized. Pass `--algorithm` if you know what it is, or ask the owner of the source system.         |
+
+Then:
+
+1. Compare the list with what the target platform imports. [iamigrate](/docs/iamigrate/) validates a file against a target's capabilities, and the guide for each [migration](/docs/iamigrate/guides/migrate/) lists the hash algorithms the pair supports.
+2. For the users whose hash the target cannot import, plan another path: reset their password, or keep the old system as a fallback and re-hash at the first successful sign-in.
+3. Rehearse with [`pashly verify`](/docs/pashly/guides/verify-during-a-cutover/) on a few real hashes with a test password.
+
+## Force an algorithm
+
+Detection reads the prefix and the shape of the hash. When it guesses wrong or cannot guess, name the algorithm, either an ID or a platform:
+
+```sh
+pashly info --algorithm phpass '$P$B...'
+pashly info --algorithm auth0 --hash-file ./exported-hash.json
+```
+
+See the [algorithms reference](/docs/pashly/reference/algorithms/) for the IDs.

@@ -1,0 +1,92 @@
+---
+title: Algorithms
+description: The password hashing algorithms Pashly can produce, verify and inspect, with their defaults and string formats.
+sidebar:
+  order: 2
+---
+
+| ID               | `hash`            | `verify` and `info` | Format                                    |
+| ---------------- | ----------------- | ------------------- | ----------------------------------------- |
+| `argon2id`       | yes (default)     | yes                 | PHC string                                |
+| `argon2i`        | yes               | yes                 | PHC string                                |
+| `bcrypt`         | yes               | yes                 | `$2a$`, `$2b$`, `$2y$`                    |
+| `scrypt`         | yes               | yes                 | Pashly's PHC-style string (`ln=`)         |
+| `pbkdf2-sha256`  | yes               | yes                 | Pashly's PHC-style string (`i=`)          |
+| `pbkdf2-sha512`  | yes               | yes                 | Pashly's PHC-style string (`i=`)          |
+| `pbkdf2-sha1`    | yes               | yes                 | Pashly's PHC-style string (`i=`)          |
+| `md5-crypt`      | no                | yes                 | `$1$`                                     |
+| `sha256-crypt`   | no                | yes                 | `$5$`                                     |
+| `sha512-crypt`   | no                | yes                 | `$6$`                                     |
+| `phpass`         | no                | yes                 | `$P$`, `$H$`                              |
+
+The IDs are the values of `-a, --algorithm`. The legacy formats exist so you can read the hashes of older systems when you migrate away from them: Pashly never produces them.
+
+## Defaults
+
+The defaults follow the [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). The salt is random, 16 bytes unless the format says otherwise, and the derived key is 32 bytes.
+
+| ID               | Parameters                                                |
+| ---------------- | --------------------------------------------------------- |
+| `argon2id`       | `m=19456` (19 MiB), `t=2`, `p=1`                          |
+| `argon2i`        | `m=12288` (12 MiB), `t=3`, `p=1`                          |
+| `bcrypt`         | cost `12`                                                 |
+| `scrypt`         | `ln=17` (N = 131072), `r=8`, `p=1`                        |
+| `pbkdf2-sha256`  | `i=600000`                                                |
+| `pbkdf2-sha512`  | `i=210000`                                                |
+| `pbkdf2-sha1`    | `i=1300000`. Legacy interoperability only, never the default |
+
+## Formats
+
+### Argon2id and Argon2i
+
+The [PHC string format](https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md):
+
+```text
+$argon2id$v=19$m=19456,t=2,p=1$rMxJl/gnpSoSWmdbnAOnQQ$+ZnAkE0PAkoaDoKNpMcA/RdxfAbr8GCIXJ6Sa85J0Jc
+```
+
+`m` is the memory in KiB, `t` the time cost (the number of passes) and `p` the parallelism. The salt and the key are base64 without padding.
+
+### bcrypt
+
+The native format, with the `$2a$`, `$2b$` or `$2y$` version, a two-digit cost, then 22 characters of salt and 31 of hash:
+
+```text
+$2a$12$YYRbw9ZSqtvHzJ4dsIs2K.Kbpa.E3RG5PEiSIAXi6OGA4HkaxMAcO
+```
+
+bcrypt reads at most 72 bytes of the password. Pashly rejects a longer one when it hashes.
+
+### scrypt
+
+```text
+$scrypt$ln=17,r=8,p=1$G976v7q+onA0pG1LDuAPgw$Nr3TFJRrdgx771pVjupMdvyVvKnqOhHhFUGFucuBRBY
+```
+
+`ln` is log2(N), the CPU and memory cost: `--iterations 17` means N = 2^17. `r` is the block size and `p` the parallelism. Memory is `128 × r × N` bytes, bounded at 4 GiB when Pashly reads a hash.
+
+### PBKDF2
+
+```text
+$pbkdf2-sha256$i=600000$45cg8quGjd/a7QUBApAo6w$Epwl0NfzM/KpP1J3aztcefRnJXli25HzD9Y+mIykfpk
+```
+
+`i` is the number of iterations. PBKDF2 has no standard string format: this one follows the PHC convention and is Pashly's own. It is **not** the format of passlib (`$pbkdf2-sha256$29000$...`), which uses a different base64 alphabet. Use `--target` for the formats of Django, Keycloak and ASP.NET Core Identity.
+
+### Legacy formats
+
+`md5-crypt` (`$1$`), `sha256-crypt` (`$5$`), `sha512-crypt` (`$6$`) and `phpass` (`$P$`, `$H$`, used by WordPress before 6.8, phpBB and Drupal 7) can be verified and inspected. `pashly hash -a md5-crypt` fails:
+
+```text
+md5-crypt: algorithm is supported for verify/info only, never as a hash target
+```
+
+## Limits
+
+A hash in a dump comes from outside, so Pashly bounds what it accepts to keep a hostile hash from exhausting the machine:
+
+| Parameter          | Limit                                                         |
+| ------------------ | ------------------------------------------------------------- |
+| PBKDF2 iterations  | 1 to 100,000,000                                              |
+| scrypt `ln`        | 1 to 32, and at most 4 GiB of memory                          |
+| Salt, key length   | At most 1024 bytes when you hash                              |

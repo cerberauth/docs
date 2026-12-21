@@ -1,0 +1,140 @@
+---
+title: Hacher pour l'import d'une plateforme
+description: Utilisez --target pour produire le hachage, et le JSON qui l'entoure, qu'acceptent Auth0, Okta, Keycloak, Django, WordPress et ASP.NET Core Identity lors d'un import d'utilisateurs.
+sidebar:
+  order: 20
+---
+
+import { Aside } from '@/components/docs'
+
+Chaque plateforme d'identité stocke les mots de passe à sa façon, et la plupart n'acceptent un hachage extérieur que s'il a exactement l'algorithme, les paramètres et l'encodage attendus. `pashly hash --target <plateforme>` produit cela. C'est utile pour :
+
+- créer un utilisateur de test dont vous connaissez le mot de passe, dans une plateforme vers laquelle vous migrez ;
+- construire une fixture pour une répétition de migration ;
+- vérifier ce que l'import d'une plateforme doit recevoir, quand vous écrivez cet import vous-même.
+
+Pour convertir les hachages de vrais utilisateurs, vous ne pouvez pas les re-hacher : Pashly a besoin du mot de passe, que vous n'avez pas. Importez plutôt leurs hachages existants (voir [Auditer des hachages exportés](/fr/docs/pashly/guides/audit-exported-hashes/)), ou utilisez [iamigrate](/fr/docs/iamigrate/), qui transporte les hachages.
+
+## Comment fonctionne `--target`
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin --target auth0
+```
+
+- Il sélectionne l'algorithme et les paramètres que la plateforme recommande aujourd'hui : vous ne passez pas `-a`. Combiner `--target` et `-a, --algorithm` est une erreur.
+- Il écrit ce que la plateforme importe : une simple chaîne pour Django, WordPress et ASP.NET Core Identity, et un document JSON pour Auth0, Okta et Keycloak.
+- Les options de réglage (`--cost`, `--iterations`, `--salt-length` et les autres qui s'appliquent à l'algorithme de la plateforme) remplacent ses valeurs par défaut.
+
+La [référence des plateformes](/fr/docs/pashly/reference/platforms/) liste chaque sortie et chaque valeur par défaut.
+
+## Auth0
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin --target auth0 > custom-password-hash.json
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "hash": {
+    "value": "$2a$10$V2vQVr4hvCupRjJemY2GqO3f129wW.xtKfsIqaUEA1ENF0ckP540G",
+    "encoding": "utf8"
+  }
+}
+```
+
+C'est le `custom_password_hash` d'un utilisateur dans le fichier d'[import en masse](https://auth0.com/docs/manage-users/user-migration/bulk-user-imports) d'Auth0. Placez-le dans l'objet utilisateur, à côté de `email` :
+
+```json
+[
+  {
+    "email": "jane@example.com",
+    "email_verified": true,
+    "custom_password_hash": { "algorithm": "bcrypt", "hash": { "value": "$2a$10$...", "encoding": "utf8" } }
+  }
+]
+```
+
+## Okta
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin --target okta
+```
+
+```json
+{
+  "algorithm": "BCRYPT",
+  "workFactor": 10,
+  "salt": "xz68S8DGnzeX9eTJ2Bm2au",
+  "value": "8pgbz3eXClDYPTYMxyh4ZtF8JKs1d6e"
+}
+```
+
+Okta veut le hachage bcrypt en deux parties : le `salt` de 22 caractères et la `value` de 31 caractères. Cet objet est le `credentials.password.hash` du corps de la requête de l'[API de création d'utilisateur](https://developer.okta.com/docs/reference/api/users/).
+
+## Keycloak
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin --target keycloak > credential.json
+```
+
+```json
+{
+  "type": "password",
+  "credentialData": "{\"hashIterations\":600000,\"algorithm\":\"pbkdf2-sha256\"}",
+  "secretData": "{\"value\":\"ezMqhrLg...UVc=\",\"salt\":\"qs7G2A25N1quv6K/WMFaZA==\"}"
+}
+```
+
+C'est une `CredentialRepresentation`. Ajoutez-la au tableau `credentials` d'un utilisateur dans un fichier d'import de realm. `credentialData` et `secretData` sont des documents JSON encodés en chaînes : c'est ainsi que Keycloak les écrit.
+
+<Aside type="note">
+  Si la politique de mots de passe du realm demande d'autres paramètres, Keycloak re-hache le mot de passe avec cette politique à la prochaine connexion de l'utilisateur.
+</Aside>
+
+## Django
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin --target django
+```
+
+```text
+pbkdf2_sha256$1500000$Ak0DaS4HSJME$cMHZgK1rr52jFZ7o/Ob9VxqacNYrz96OjC9EqoynEd8=
+```
+
+C'est la valeur du champ `password` de `auth.User` dans Django, pour une fixture ou un `UPDATE`. Elle suit le format du `PBKDF2PasswordHasher`, avec un sel de 12 caractères.
+
+## WordPress
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin --target wordpress
+```
+
+```text
+$wp$2y$12$BmmXZVJT0iklGJ4pzd9PNuD0zJiwLamZkL1Mm9La6cm.MVtKdv/V.
+```
+
+WordPress 6.8 et suivants hachent un mot de passe avec bcrypt après un pré-hachage : le mot de passe passe par HMAC-SHA384 avec la clé `wp-sha384`, le résultat est encodé en base64, et bcrypt hache cette valeur. Le préfixe `$wp` indique à WordPress le pré-hachage. C'est la valeur de `user_pass` dans `wp_users`.
+
+## ASP.NET Core Identity
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin --target aspnet-identity
+```
+
+```text
+AQAAAAIAAYagAAAAED4amgZg7vFXka+s2QLhrASpOSYkANbiMbyOpijNE8Nlt6ZIPKKV0hjzP9zsUU49Lg==
+```
+
+C'est le format Identity v3 : PBKDF2 avec HMAC-SHA512, 100 000 itérations, un sel de 16 octets et une clé de 32 octets, assemblés puis encodés en base64. C'est la valeur de `PasswordHash` dans la table `AspNetUsers`.
+
+## Vérifier le résultat
+
+Vérifiez ce que vous avez produit comme la plateforme le lira :
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin --target keycloak > credential.json
+echo 'correct horse battery staple' | pashly verify --hash-file credential.json --stdin
+```
+
+`verify` et `info` lisent la sortie de chaque `--target` : un aller-retour détecte une erreur avant la plateforme. Pashly ne peut pas savoir ce qu'une plateforme acceptera : confirmez avec un utilisateur de test qui peut se connecter.

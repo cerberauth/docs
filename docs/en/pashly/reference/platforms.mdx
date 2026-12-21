@@ -1,0 +1,84 @@
+---
+title: Platforms
+description: The platforms that pashly hash --target supports, the format each one imports and the defaults Pashly applies.
+sidebar:
+  order: 3
+---
+
+`--target` selects a platform's algorithm, applies its defaults and prints the hash in the shape its import takes. It cannot be combined with `-a, --algorithm`, and the tuning flags override the defaults. `verify` and `info` read every one of these formats.
+
+| `--target`        | Algorithm                              | Defaults                                       | Output                      |
+| ----------------- | -------------------------------------- | ---------------------------------------------- | --------------------------- |
+| `auth0`           | bcrypt                                 | cost 10                                        | JSON (`custom_password_hash`) |
+| `okta`            | bcrypt                                 | cost 10                                        | JSON (`credentials.password.hash`) |
+| `keycloak`        | PBKDF2-HMAC-SHA256                     | 600,000 iterations, 16-byte salt, 32-byte key  | JSON (`CredentialRepresentation`) |
+| `django`          | PBKDF2-HMAC-SHA256                     | 1,500,000 iterations, 12-character salt        | `pbkdf2_sha256$...`         |
+| `wordpress`       | bcrypt after an HMAC-SHA384 pre-hash   | cost 12                                        | `$wp$2y$...`                |
+| `aspnet-identity` | PBKDF2-HMAC-SHA512                     | 100,000 iterations, 16-byte salt, 32-byte key  | ASP.NET Core Identity v3 (base64) |
+
+## `auth0`
+
+```json
+{
+  "algorithm": "bcrypt",
+  "hash": {
+    "value": "$2a$10$V2vQVr4hvCupRjJemY2GqO3f129wW.xtKfsIqaUEA1ENF0ckP540G",
+    "encoding": "utf8"
+  }
+}
+```
+
+The `custom_password_hash` of a user in Auth0's bulk user import. Tunable with `--cost`.
+
+## `okta`
+
+```json
+{
+  "algorithm": "BCRYPT",
+  "workFactor": 10,
+  "salt": "xz68S8DGnzeX9eTJ2Bm2au",
+  "value": "8pgbz3eXClDYPTYMxyh4ZtF8JKs1d6e"
+}
+```
+
+The `credentials.password.hash` object of Okta's create user request. The bcrypt hash is split into its 22-character `salt` and 31-character `value`. Tunable with `--cost`, which becomes `workFactor`.
+
+## `keycloak`
+
+```json
+{
+  "type": "password",
+  "credentialData": "{\"hashIterations\":600000,\"algorithm\":\"pbkdf2-sha256\"}",
+  "secretData": "{\"value\":\"ezMqhrLgTq+2exaxNtq/T6whwilqlmcwVJadUCo4UVc=\",\"salt\":\"qs7G2A25N1quv6K/WMFaZA==\"}"
+}
+```
+
+A `CredentialRepresentation`, as in a realm export. `credentialData` and `secretData` are JSON documents written as strings, and the salt and the value are standard base64. Tunable with `--iterations`, `--salt-length` and `--key-length`.
+
+## `django`
+
+```text
+pbkdf2_sha256$1500000$Ak0DaS4HSJME$cMHZgK1rr52jFZ7o/Ob9VxqacNYrz96OjC9EqoynEd8=
+```
+
+Django's `PBKDF2PasswordHasher`: the algorithm, the iterations, an ASCII salt, and the base64 hash, separated by `$`. Tunable with `--iterations`, `--salt-length` and `--key-length`.
+
+## `wordpress`
+
+```text
+$wp$2y$12$BmmXZVJT0iklGJ4pzd9PNuD0zJiwLamZkL1Mm9La6cm.MVtKdv/V.
+```
+
+The format of WordPress 6.8 and later. The password goes through `base64(HMAC-SHA384(password, "wp-sha384"))`, then bcrypt with the `$2y$` version, and the `$wp` prefix tells WordPress the pre-hash applies. Because the pre-hash is 64 characters, passwords of any length fit bcrypt's 72-byte limit. Tunable with `--cost`.
+
+Hashes WordPress wrote before 6.8 are phpass (`$P$`): verify them with `--algorithm phpass`.
+
+## `aspnet-identity`
+
+```text
+AQAAAAIAAYagAAAAED4amgZg7vFXka+s2QLhrASpOSYkANbiMbyOpijNE8Nlt6ZIPKKV0hjzP9zsUU49Lg==
+```
+
+The format 3 of `PasswordHasher` in ASP.NET Core Identity, base64-encoded: a marker byte `0x01`, the PRF (`2` for HMAC-SHA512), the iteration count, the salt length, the salt and the derived key. Tunable with `--iterations`, `--salt-length` and `--key-length`.
+
+The `0x00` format (version 2, PBKDF2-HMAC-SHA1 with 1,000 iterations) that older ASP.NET Identity versions wrote is not produced.
