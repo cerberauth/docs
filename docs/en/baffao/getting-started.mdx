@@ -136,9 +136,11 @@ All paths are under `base_path` (`/baffao` by default).
 | `ANY /api/{route}/…` | Proxy to the upstream APIs you allow-listed (BFF mode). | Yes |
 | `POST /auth/token` | Returns an access token for an allowed scope (Token-Mediating Backend mode only). | Yes |
 
-## Try it locally with Ory Hydra
+## Try it locally with StubIdP
 
-The repository ships a Docker Compose setup that runs Ory Hydra as the authorization server, with client registration commands and a Baffao configuration. It needs `"dev_mode": true`, which allows `http` and must never be used in production. See [examples/hydra-example](https://github.com/cerberauth/baffao/tree/main/examples/hydra-example).
+The repository ships a Docker Compose setup that runs [StubIdP](/docs/stubidp/), a mock OpenID Connect provider, as the authorization server, with a matching Baffao configuration. It needs `"dev_mode": true`, which allows `http` and must never be used in production. See [examples/stubidp](https://github.com/cerberauth/baffao/tree/main/examples/stubidp).
+
+To run it in front of your own setup, see [Deploy behind a reverse proxy](/docs/baffao/deployment/).
 
 ## Next steps
 

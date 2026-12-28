@@ -88,7 +88,7 @@ Vous hésitez ? Consultez [Choisir un pattern](/fr/docs/baffao/choose-a-pattern/
 Connaître les limites dès le départ fait gagner du temps :
 
 - **Il n'empêche pas un JavaScript malveillant d'utiliser la session.** Le code exécuté dans l'origine de votre application peut toujours envoyer des requêtes tant que la page est ouverte (la RFC 10017 parle de client hijacking). Baffao limite les dégâts avec des routes de proxy étroites et la limitation de débit, mais seule la prévention des XSS l'arrête. Voir le [modèle de menaces](/fr/docs/baffao/threat-model/).
-- **Ce n'est pas un serveur d'autorisation.** Vous fournissez un serveur compatible OpenID Connect ou OAuth 2.0 avec découverte des métadonnées (Baffao est testé avec Ory Hydra) et vous enregistrez Baffao comme client confidentiel. Voir la [checklist du serveur d'autorisation](/fr/docs/baffao/authorization-server-checklist/).
+- **Ce n'est pas un serveur d'autorisation.** Vous fournissez un serveur compatible OpenID Connect ou OAuth 2.0 avec découverte des métadonnées (son test d'interopérabilité s'exécute avec [StubIdP](/docs/stubidp/)) et vous enregistrez Baffao comme client confidentiel. Voir la [checklist du serveur d'autorisation](/fr/docs/baffao/authorization-server-checklist/).
 - **Une instance correspond à un seul serveur d'autorisation**, avec une seule redirect URI. Lancez une instance par serveur d'autorisation.
 - **Il n'héberge pas votre frontend**, même s'il peut servir des fichiers statiques depuis la même origine pour les cas simples.
 - **Les tokens liés à l'émetteur (DPoP), CIBA, `private_key_jwt`, mTLS, PAR et JAR** ne sont pas dans la distribution open source. Ils sont dans Baffao Enterprise.

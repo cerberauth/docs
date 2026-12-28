@@ -88,7 +88,7 @@ Not sure which one fits? See [Choose a pattern](/docs/baffao/choose-a-pattern/).
 Knowing the boundaries up front saves time:
 
 - **It does not stop malicious JavaScript from using the session.** Code running in your application's origin can still send requests while the page is open (RFC 10017 calls this client hijacking). Baffao limits the damage with narrow proxy routes and rate limits, but only preventing XSS stops it. See the [threat model](/docs/baffao/threat-model/).
-- **It is not an authorization server.** You bring a server that speaks OpenID Connect or OAuth 2.0 with metadata discovery (Baffao is tested against Ory Hydra) and register Baffao as a confidential client. See the [authorization server checklist](/docs/baffao/authorization-server-checklist/).
+- **It is not an authorization server.** You bring a server that speaks OpenID Connect or OAuth 2.0 with metadata discovery (its interoperability test runs against [StubIdP](/docs/stubidp/)) and register Baffao as a confidential client. See the [authorization server checklist](/docs/baffao/authorization-server-checklist/).
 - **It is one authorization server per instance**, with one redirect URI. Run one instance per authorization server.
 - **It does not host your frontend**, though it can serve static files from the same origin for simple setups.
 - **Sender-constrained tokens (DPoP), CIBA, `private_key_jwt`, mTLS, PAR and JAR** are not in the open-source distribution. They are in Baffao Enterprise.

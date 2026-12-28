@@ -22,7 +22,7 @@ secret, définissez la variable ou `<VARIABLE>_FILE` (chemin d'un fichier qui le
 | `BAFFAO_ENCRYPTION_KEYS` | Clés de 256 bits `id:base64`, séparées par des virgules. La première chiffre, les autres ne font que déchiffrer (rotation). Obligatoire avec le stockage Redis ou PostgreSQL, ou les sessions cookie, hors `dev_mode`. Sans elle, une clé éphémère est générée. |
 | `BAFFAO_REDIS_URL` | URL Redis (`rediss://` recommandé), lorsqu'elle contient un mot de passe. |
 | `BAFFAO_POSTGRES_URL` | URL PostgreSQL (`postgres://user:password@host/db?sslmode=require`), lorsqu'elle contient un mot de passe. |
-| `BAFFAO_IDENTITY_SIGNING_KEYS` | Mode session : clés privées Ed25519 (PEM PKCS#8, `openssl genpkey -algorithm ed25519`) qui signent le JWT d'identité. La première signe, toutes sont publiées (rotation). Obligatoire avec un stockage partagé hors `dev_mode` quand `upstream.identity_jwt` est défini ; sinon une clé éphémère est générée. |
+| `BAFFAO_IDENTITY_SIGNING_KEYS` | Mode session : clés privées Ed25519 (PEM PKCS#8, `openssl genpkey -algorithm ed25519`) qui signent le JWT d'identité. La première signe, toutes sont publiées (rotation). Obligatoire avec un stockage partagé hors `dev_mode` quand `upstream.identity_jwt` / `forward_auth.identity_jwt` est défini ; sinon une clé éphémère est générée. |
 
 ## Niveau racine
 
@@ -37,6 +37,7 @@ secret, définissez la variable ou `<VARIABLE>_FILE` (chemin d'un fichier qui le
 | Clé | Défaut | Description |
 |---|---|---|
 | `listen` | `"0.0.0.0:3000"` | Adresse d'écoute. |
+| `forward_auth_listen` | `"127.0.0.1:4180"` | Écoute de l'[authentification déléguée](#forward_auth), utilisée quand `forward_auth` est défini. Seul le reverse proxy doit l'atteindre. |
 
 ## `oauth`
 
@@ -204,6 +205,23 @@ Le JWT est signé en `EdDSA` (Ed25519). Les amonts le vérifient avec les clés 
 Avec `SameSite=Strict` (valeur par défaut), les utilisateurs qui suivent un lien depuis un autre site arrivent sur
 l'application sans leur cookie de session et repassent par la connexion ; `lax` l'évite, et les requêtes cross-site
 qui modifient l'état restent refusées comme décrit plus haut.
+
+## `forward_auth`
+
+Permet à un reverse proxy d'interroger Baffao pour chaque requête qu'il transmet lui-même. Voir
+[Déployer derrière un reverse proxy](/fr/docs/baffao/deployment/#authentification-déléguée-forward-auth). Désactivé en
+l'absence de la section ; nécessite une version postérieure à la 0.1.0. Exige `openid` et `session.mode: "server"`, et
+ne s'utilise pas en mode session. En mode BFF, `proxy.routes` devient facultatif.
+
+| Clé | Défaut | Description |
+|---|---|---|
+| `identity_headers` | activés, `x-baffao-` | Mêmes clés que [`upstream.identity_headers`](#upstream-mode-session), renvoyés en en-têtes de réponse. |
+| `identity_jwt` | `null` | Mêmes clés que [`upstream.identity_jwt`](#upstream-mode-session), mais `audience` est obligatoire. Les clés publiques sont servies sur `GET <base_path>/jwks.json`. |
+| `access_token_routes` | `[]` | `[{ "prefix", "scopes", "resource" }]` : chemins de la requête d'origine qui reçoivent aussi `Authorization: Bearer <token d'accès>`. |
+| `forward_cookies` | `false` | Renvoie les cookies du navigateur, sauf ceux de Baffao, dans un en-tête de réponse `Cookie`. |
+
+Ces requêtes comptent dans la [limite de débit](#rate_limit) `proxy`, et `Sec-Fetch-Site` / `Origin` sont vérifiés sur
+les requêtes qui modifient des données, comme en mode session.
 
 ## `tmb` (Token-Mediating Backend)
 

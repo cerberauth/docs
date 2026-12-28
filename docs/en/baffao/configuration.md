@@ -22,7 +22,7 @@ the variable or `<VARIABLE>_FILE` (path to a file containing it), not both.
 | `BAFFAO_ENCRYPTION_KEYS` | Comma-separated `id:base64` 256-bit keys. The first one encrypts and the others only decrypt (rotation). Required with Redis or PostgreSQL storage, or cookie sessions, outside `dev_mode`. Without it, an ephemeral key is generated. |
 | `BAFFAO_REDIS_URL` | Redis URL (`rediss://` recommended), when it contains a password. |
 | `BAFFAO_POSTGRES_URL` | PostgreSQL URL (`postgres://user:password@host/db?sslmode=require`), when it contains a password. |
-| `BAFFAO_IDENTITY_SIGNING_KEYS` | Session mode: Ed25519 private keys (PKCS#8 PEM, `openssl genpkey -algorithm ed25519`) signing the identity JWT. The first key signs, all are published (rotation). Required with shared storage outside `dev_mode` when `upstream.identity_jwt` is set; otherwise an ephemeral key is generated. |
+| `BAFFAO_IDENTITY_SIGNING_KEYS` | Session mode: Ed25519 private keys (PKCS#8 PEM, `openssl genpkey -algorithm ed25519`) signing the identity JWT. The first key signs, all are published (rotation). Required with shared storage outside `dev_mode` when `upstream.identity_jwt` / `forward_auth.identity_jwt` is set; otherwise an ephemeral key is generated. |
 
 ## Top level
 
@@ -37,6 +37,7 @@ the variable or `<VARIABLE>_FILE` (path to a file containing it), not both.
 | Key | Default | Description |
 |---|---|---|
 | `listen` | `"0.0.0.0:3000"` | Listen address. |
+| `forward_auth_listen` | `"127.0.0.1:4180"` | Listener of [forward authentication](#forward_auth), used when `forward_auth` is set. Only the reverse proxy may reach it. |
 
 ## `oauth`
 
@@ -202,6 +203,23 @@ The JWT is signed with `EdDSA` (Ed25519). Upstreams verify it with the keys publ
 With `SameSite=Strict` (the default), users following a link from another site reach the application without their
 session cookie and go through the login again; `lax` avoids that, and state-changing cross-site requests are still
 refused as described above.
+
+## `forward_auth`
+
+Lets a reverse proxy ask Baffao about each request it forwards itself. See
+[Deploy behind a reverse proxy](/docs/baffao/deployment/#forward-authentication). Disabled when absent; needs a release
+newer than 0.1.0. Requires `openid` and `session.mode: "server"`, and cannot be used in session mode. In BFF mode,
+`proxy.routes` becomes optional.
+
+| Key | Default | Description |
+|---|---|---|
+| `identity_headers` | enabled, `x-baffao-` | Same keys as [`upstream.identity_headers`](#upstream-session-mode), returned as response headers. |
+| `identity_jwt` | `null` | Same keys as [`upstream.identity_jwt`](#upstream-session-mode), except that `audience` is required. Public keys are served at `GET <base_path>/jwks.json`. |
+| `access_token_routes` | `[]` | `[{ "prefix", "scopes", "resource" }]`: paths of the original request that also get `Authorization: Bearer <access token>`. |
+| `forward_cookies` | `false` | Return the browser's cookies, except Baffao's, in a `Cookie` response header. |
+
+The requests count against the `proxy` [rate limit](#rate_limit), and `Sec-Fetch-Site` / `Origin` are checked on
+state-changing requests as in session mode.
 
 ## `tmb` (Token-Mediating Backend)
 

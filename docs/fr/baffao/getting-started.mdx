@@ -136,9 +136,11 @@ Tous les chemins sont sous `base_path` (`/baffao` par défaut).
 | `ANY /api/{route}/…` | Proxy vers les API amont que vous avez autorisées (mode BFF). | Oui |
 | `POST /auth/token` | Renvoie un token d'accès pour une portée autorisée (mode Token-Mediating Backend uniquement). | Oui |
 
-## L'essayer en local avec Ory Hydra
+## L'essayer en local avec StubIdP
 
-Le dépôt fournit une configuration Docker Compose qui exécute Ory Hydra comme serveur d'autorisation, avec les commandes d'enregistrement du client et une configuration Baffao. Elle nécessite `"dev_mode": true`, qui autorise `http` et ne doit jamais être utilisé en production. Voir [examples/hydra-example](https://github.com/cerberauth/baffao/tree/main/examples/hydra-example).
+Le dépôt fournit une configuration Docker Compose qui exécute [StubIdP](/docs/stubidp/), un fournisseur OpenID Connect de test, comme serveur d'autorisation, avec la configuration Baffao correspondante. Elle nécessite `"dev_mode": true`, qui autorise `http` et ne doit jamais être utilisé en production. Voir [examples/stubidp](https://github.com/cerberauth/baffao/tree/main/examples/stubidp).
+
+Pour l'intégrer à votre propre infrastructure, voir [Déployer derrière un reverse proxy](/fr/docs/baffao/deployment/).
 
 ## Étapes suivantes
 
