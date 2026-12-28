@@ -4,4 +4,7 @@ repo: cerberauth/cache-detective
 docs:
   - cache-detective
 since: 2026-12-16
-releases: {}
+releases:
+  v0.3.1:
+    published: 2026-12-21T17:14:59Z
+    status: pending
