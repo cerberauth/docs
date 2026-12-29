@@ -1,0 +1,49 @@
+---
+title: Installation
+description: Ajoutez harnessx à votre projet Go
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Prérequis
+
+- **Go 1.26** ou version ultérieure
+
+## Installer avec go get
+
+<Steps>
+
+1. **Ajouter harnessx à votre projet**
+
+   ```bash
+   go get github.com/cerberauth/harnessx
+   ```
+
+2. **L’importer dans votre code**
+
+   ```go
+   import "github.com/cerberauth/harnessx"
+   ```
+
+3. **Vérifier**
+
+   ```bash
+   go mod tidy
+   go build ./...
+   ```
+
+</Steps>
+
+## Dépendances
+
+Le package racine `harnessx` et `probe` ne dépendent que de la bibliothèque standard de Go et de `golang.org/x/time` (le limiteur de débit). Les analyseurs et SDK tiers ne sont compilés que si vous importez le package qui en a besoin :
+
+- `checkdef` — analyseurs YAML et TOML
+- `reporters` — API OpenTelemetry
+
+## Prochaines étapes
+
+- [Prise en main](/fr/docs/harnessx/getting-started/) — écrivez votre premier contrôle
+- [Concepts](/fr/docs/harnessx/concepts/) — comprenez les idées essentielles

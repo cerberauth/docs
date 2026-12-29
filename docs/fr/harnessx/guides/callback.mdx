@@ -1,0 +1,96 @@
+---
+title: Callbacks hors bande
+description: Confirmer qu’une cible a émis une requête sortante vers une URL fournie par le scanner
+sidebar:
+  order: 12
+---
+
+## Vue d’ensemble
+
+Certaines vulnérabilités ne se révèlent que lorsque la cible sort d’elle-même : un en-tête JWT `jku` / `x5u` que le serveur récupère, une SSRF à travers un proxy, une URL de webhook. Le package `callback` fournit à chaque sonde une URL unique et indique au contrôle si la cible l’a appelée.
+
+```go
+type Collector interface {
+  NewToken(checkID, resourceID string) (url, id string)
+  Received(ctx context.Context, id string) (Hit, bool)
+  Handle(id string, h http.Handler) error
+  Close() error
+}
+
+func WaitReceived(ctx context.Context, c Collector, id string, timeout time.Duration) (Hit, bool)
+```
+
+Un `Hit` contient l’heure, l’adresse source, la méthode, le chemin, les en-têtes et le corps de la requête jusqu’à un plafond (64 Kio par défaut). `Hit.String()` est prêt à servir de preuve dans un rapport.
+
+## L’utiliser dans un contrôle
+
+Passez le collecteur par le contexte du pack, jamais par une variable au niveau du package, et ignorez le contrôle lorsqu’aucun n’est configuré :
+
+```go
+func(ctx context.Context, target harnessx.Target, store harnessx.ResultStore) (harnessx.Result, error) {
+  pack := target.Data.(*Context)
+  if pack.Callback == nil {
+    return harnessx.Result{Skipped: true, SkipReason: "no callback collector configured"}, nil
+  }
+  u, id := pack.Callback.NewToken("proxy.ssrf.open_forward_proxy", "")
+  sendProbePointingAt(ctx, target, u)
+
+  hit, ok := callback.WaitReceived(ctx, pack.Callback, id, 5*time.Second)
+  if !ok {
+    return harnessx.Result{}, nil
+  }
+  return harnessx.Result{Observations: []harnessx.Observation{{
+    Title:    "Target fetched the callback URL",
+    Evidence: hit.String(),
+  }}}, nil
+}
+```
+
+`WaitReceived` rend la main dès que la requête arrive ; les contrôles ne font jamais de pause arbitraire.
+
+## Serveur d’écoute intégré
+
+`Listen` lance un serveur HTTP à l’intérieur du scanner. Il s’arrête lorsque son contexte se termine ou à l’appel de `Close`.
+
+```go
+l, err := callback.Listen(ctx, callback.ListenerOptions{
+  Addr:      ":8089",
+  PublicURL: "http://scanner.example.com:8089",
+})
+```
+
+`Handle` sert du contenu sur l’URL d’un jeton, par exemple le jeu de clés vers lequel pointe un en-tête `jku` forgé. Les requêtes portant un jeton inconnu reçoivent une erreur 404 et ne sont pas enregistrées.
+
+## Client par interrogation périodique
+
+Lorsque le scanner ne peut pas accepter de connexions entrantes, exécutez un collecteur à un endroit que la cible peut joindre et pointez un `Poller` dessus :
+
+```go
+p := callback.NewPoller(callback.PollerOptions{
+  BaseURL: "https://oob.example.com",
+  Header:  http.Header{"Authorization": {"Bearer " + token}},
+})
+```
+
+Le collecteur doit :
+
+1. Enregistrer toute requête dont le chemin commence par `/<id>` sous `BaseURL`.
+2. Répondre à `GET <PollURL>?id=<id>` (`PollURL` vaut par défaut `<BaseURL>/hits`) avec un statut `200` et un tableau JSON des appels reçus, du plus ancien au plus récent, `[]` s’il n’y en a aucun :
+
+```json
+[{"time": "2026-01-02T15:04:05Z", "remote_addr": "203.0.113.7:51234", "method": "GET",
+  "path": "/<id>/jwks.json", "headers": {"User-Agent": ["Go-http-client/1.1"]},
+  "body": "", "body_truncated": false}]
+```
+
+Seuls `time`, `remote_addr`, `method` et `path` sont obligatoires. Un poller ne peut pas servir de contenu : `Handle` renvoie `ErrHandleUnsupported`.
+
+## Exigences réseau
+
+- L’URL de callback doit être joignable **depuis la cible**, et pas seulement depuis le scanner. `127.0.0.1` ne fonctionne que pour une cible située sur la même machine. Pour une cible distante, écoutez sur une interface publique et ouvrez le port, utilisez un tunnel, ou exécutez un collecteur et utilisez le poller.
+- Définissez `PublicURL` avec l’adresse qu’utilise la cible lorsqu’elle diffère de l’adresse d’écoute (NAT, reverse proxy, tunnel).
+- Le filtrage des flux sortants côté cible produit des faux négatifs : l’absence d’appel signifie « non confirmé », pas « non vulnérable ».
+
+## Autorisation
+
+Les sondes hors bande font envoyer par la cible des requêtes vers une infrastructure que vous contrôlez, et peuvent traverser des réseaux tiers. N’en lancez que contre des systèmes que vous êtes autorisé à tester, et gardez le collecteur privé : les appels reçus peuvent contenir des en-têtes, des jetons et des corps de requête provenant de la cible.

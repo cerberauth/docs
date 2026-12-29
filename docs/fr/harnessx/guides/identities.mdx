@@ -1,0 +1,87 @@
+---
+title: Identités multiples
+description: Exécuter des contrôles sous plusieurs jeux d’identifiants nommés et comparer la façon dont la cible répond à chacun
+sidebar:
+  order: 13
+---
+
+Les failles d’autorisation n’apparaissent que lorsque la même requête est envoyée par des utilisateurs différents : la facture d’un client lisible avec le jeton d’un autre client, une route d’administration atteinte par un utilisateur ordinaire. Une cible peut porter plusieurs identités nommées, et un contrôle peut se déployer sur elles.
+
+```go
+target := harnessx.Target{
+  URL: "https://api.example.com",
+  Identities: []harnessx.Identity{
+    {Name: "alice", Metadata: map[string]string{"role": "customer", "tenant": "a"}, Data: aliceToken},
+    {Name: "bob", Metadata: map[string]string{"role": "customer", "tenant": "b"}, Data: bobToken},
+  },
+}
+```
+
+`Data` est opaque pour le moteur : placez-y tout ce dont vos contrôles ont besoin pour agir sous cette identité (un jeton, un cookie, un `probe.RequestMutator`). Les noms doivent être uniques et non vides.
+
+Sans identité configurée, rien ne change : chaque contrôle s’exécute exactement comme avant.
+
+## Modes de déploiement
+
+| `Check.IdentityMode` | Exécutions | À lire avec |
+|---|---|---|
+| `IdentitiesNone` (par défaut) | une | — |
+| `IdentitiesEach` | une par identité | `harnessx.IdentityFrom(ctx)` |
+| `IdentityPairs` | une par paire ordonnée d’identités distinctes | `harnessx.IdentityPairFrom(ctx)` |
+
+Un contrôle `ScopePerResource` se déploie par ressource et par identité (ou par paire). Toutes ces exécutions partagent la limite de concurrence par ressource du contrôle (`Check.Concurrency`, ou `WithMaxResourceConcurrency`) : ajouter des identités ne multiplie donc jamais la charge.
+
+Chaque exécution est consignée comme un `Attempt` avec ses `Identities` (`["alice"]`, ou `["alice", "bob"]` pour une paire), dans l’ordre de `Target.Identities`, et ses observations portent les mêmes `Identities`. Le `Result` de la ressource les fusionne comme il le fait pour les variantes.
+
+## Exigences
+
+`RequiresIdentities` déclare le nombre d’identités dont un contrôle a besoin. S’il y en a moins de configurées, le contrôle est ignoré avec une raison telle que `requires 2 identities, 1 configured`. `IdentityPairs` en requiert au moins 2 et `IdentitiesEach` au moins 1, de par leur nature.
+
+```go
+harnessx.Check{
+  ID:                 "api.admin_route_exposed",
+  RequiresIdentities: 2,
+  Run:                func(ctx context.Context, target harnessx.Target, store harnessx.ResultStore) (harnessx.Result, error) { ... },
+}
+```
+
+## Lire un résultat par identité
+
+Chaque exécution d’un contrôle doté d’un `IdentityMode` est stockée séparément. Un contrôle dépendant lit « la réponse que l’identité A a obtenue pour cette ressource » avec `GetForIdentity` :
+
+```go
+r, ok := harnessx.GetForIdentity(store, "api.capture", resource.ID, "alice")
+r, ok := harnessx.GetForIdentity(store, "api.cross", resource.ID, "alice", "bob") // a pair run
+r, ok := harnessx.GetForIdentity(store, "api.whoami", "", "bob")                  // a ScopeGlobal check
+```
+
+`GetForIdentity` fonctionne sur tout magasin qui implémente `IdentityResultStore` (c’est le cas de celui du moteur et de `StaticResultStore`), et renvoie false sinon.
+
+## Lignes de base par identité
+
+`CaptureBaselineCheckConfig` et `BaselineCheckConfig` acceptent soit une `Identity` fixe (le contrôle est ignoré lorsque cette identité n’est pas configurée), soit un `IdentityMode`. `BaselineFromIdentityCheck` relit une capture pour l’identité sous laquelle s’exécute la comparaison (la première de sa paire), ou pour des noms explicites :
+
+```go
+capture := harnessx.NewCaptureBaselineCheck(harnessx.CaptureBaselineCheckConfig{
+  ID:           "api.capture",
+  DependsOn:    []harnessx.CheckID{"api.discover"},
+  IdentityMode: harnessx.IdentitiesEach,
+  Capture: func(ctx context.Context, _ harnessx.Target, res harnessx.Resource, _ harnessx.ResultStore) (harnessx.Snapshot, error) {
+    who, _ := harnessx.IdentityFrom(ctx)
+    return harnessx.CaptureSnapshot(ctx, p, requestAs(who, res))
+  },
+})
+
+cross := harnessx.NewBaselineCheck(harnessx.BaselineCheckConfig{
+  ID:           "api.cross_user_access",
+  DependsOn:    []harnessx.CheckID{"api.capture"},
+  IdentityMode: harnessx.IdentityPairs,
+  Baseline:     harnessx.BaselineFromIdentityCheck("api.capture"),
+  Capture: func(ctx context.Context, _ harnessx.Target, res harnessx.Resource, _ harnessx.ResultStore) (harnessx.Snapshot, error) {
+    pair, _ := harnessx.IdentityPairFrom(ctx)
+    return harnessx.CaptureSnapshot(ctx, p, requestAs(pair.Second, res))
+  },
+})
+```
+
+Consultez [`examples/multi-identity`](https://github.com/cerberauth/harnessx/tree/main/examples/multi-identity) pour un contrôle exécutable de défaut d’autorisation au niveau des objets (BOLA).

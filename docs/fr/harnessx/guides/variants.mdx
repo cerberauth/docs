@@ -1,0 +1,111 @@
+---
+title: Variantes
+description: Exécuter une définition de contrôle sous la forme de plusieurs variantes de tentative
+sidebar:
+  order: 9
+---
+
+## Vue d’ensemble
+
+Certains contrôles correspondent à un seul exploit essayé sous plusieurs formes équivalentes — un contournement JWT `alg: none` tenté avec `"none"`, `"NONE"`, `"None"`. Plutôt que d’enregistrer un `Check` quasi identique par casse (même sémantique d’`ID`, mêmes `Skip`, `Conditions` et `DependsOn`), donnez à un seul contrôle une liste `Variants` et une fonction d’exécution adaptée aux variantes. Le moteur l’appelle une fois par variante et fusionne les issues en un seul `Result`.
+
+## Contrôles globaux
+
+```go
+algNone := harnessx.Check{
+  ID:       "alg-none",
+  Scope:    harnessx.ScopeGlobal,
+  Variants: []string{"none", "NONE", "None"},
+  RunVariant: func(ctx context.Context, target harnessx.Target, variant string, store harnessx.ResultStore) (harnessx.Result, error) {
+    if accepted := tryAlgNone(ctx, target, variant); accepted {
+      return harnessx.Result{
+        Observations: []harnessx.Observation{{Title: "server accepted alg=" + variant}},
+      }, nil
+    }
+    return harnessx.Result{}, nil
+  },
+}
+```
+
+`RunVariant` remplace `Run` : un contrôle définit l’un ou l’autre, pas les deux. Chaque observation renvoyée par une variante est copiée dans les `Result.Observations` fusionnées, avec `Observation.Variant` renseigné automatiquement si la fonction d’exécution l’a laissé vide.
+
+## Contrôles par ressource
+
+Les contrôles `ScopePerResource` utilisent `RunResourceVariant` au lieu de `RunResource`. Chaque variante s’exécute sur chaque ressource :
+
+```go
+credentialCasing := harnessx.Check{
+  ID:        "endpoint-alg-none",
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"discover-endpoints"},
+  Variants:  []string{"none", "NONE", "None"},
+  RunResourceVariant: func(ctx context.Context, target harnessx.Target, res harnessx.Resource, variant string, store harnessx.ResultStore) (harnessx.Result, error) {
+    return probeEndpoint(ctx, res, variant), nil
+  },
+}
+```
+
+## Séquentiel ou parallèle
+
+`VariantMode` détermine la manière dont s’exécutent les variantes d’un même contrôle :
+
+```go
+type VariantMode int
+
+const (
+  VariantsSequential VariantMode = iota // default (zero value)
+  VariantsParallel
+)
+```
+
+- **`VariantsSequential`** (par défaut) — les variantes s’exécutent une à une, dans l’ordre de la liste. À utiliser lorsqu’elles partagent un état soumis à une limite de débit, ou lorsque l’ordre des essais compte (par exemple la moins coûteuse ou la plus susceptible de réussir en premier).
+- **`VariantsParallel`** — les variantes s’exécutent en parallèle. À utiliser lorsque les variantes sont des sondes indépendantes et que vous voulez payer la durée de la plus lente, et non la somme de toutes.
+
+```go
+check := harnessx.Check{
+  ID:          "alg-none",
+  Variants:    []string{"none", "NONE", "None"},
+  VariantMode: harnessx.VariantsParallel,
+  RunVariant:  ...,
+}
+```
+
+Quel que soit le mode, le `Timeout` du contrôle s’applique à l’ensemble du lot de variantes, et non à chacune séparément.
+
+## Examiner les tentatives
+
+Le `Result` fusionné porte un `Attempt` par variante, dans `Result.Attempts` :
+
+```go
+type Attempt struct {
+  Variant      string
+  Observations []Observation
+  Resources    []Resource
+  Skipped      bool
+  SkipReason   string
+  Duration     time.Duration
+  Data         any
+  Err          error
+}
+```
+
+« Cinq variantes essayées, rien trouvé » se distingue ainsi de « jamais exécuté » — utile pour rendre compte de la couverture comme pour déboguer un contrôle qui ne trouve pas ce que vous attendez. Le reporter intégré `reporters.OTelReporter` consigne un évènement de span par tentative, étiqueté avec sa variante, ainsi qu’un attribut de comptage `check.attempts`.
+
+Un panic dans la fonction d’exécution d’une variante est récupéré dans l’`Attempt.Err` de cette variante — il n’interrompt pas les autres variantes et ne fait pas échouer d’emblée tout le contrôle ; le `Result.Err` fusionné est renseigné à partir de la première variante en erreur (dans l’ordre des variantes), tandis que les observations des autres variantes sont tout de même collectées.
+
+## checkdef
+
+Le sous-package `checkdef` propose l’équivalent avec `NewVariantCheck` / `NewVariantResourceCheck`, ainsi que les options `WithVariants(...)` et `WithVariantMode(...)`, à côté des options existantes `WithSkip`, `WithConditions`, `WithTimeout` et `WithConcurrency` :
+
+```go
+var Check = checkdef.NewVariantCheck(def, run,
+  checkdef.WithVariants("none", "NONE", "None"),
+  checkdef.WithVariantMode(harnessx.VariantsParallel),
+)
+```
+
+## Bonnes pratiques
+
+- Réservez `Variants` à des formes réellement équivalentes du même exploit — si deux tentatives testent des choses différentes sur le plan conceptuel, mieux vaut en faire deux `Check` distincts avec leurs propres `ID`.
+- Gardez `VariantsSequential` par défaut tant que vous n’avez pas vérifié que les variantes peuvent s’exécuter en parallèle contre la cible sans risque (limites de débit partagées, sessions avec état, etc.).
+- Lisez `Result.Attempts` (et pas seulement `Result.Observations`) lorsque vous devez savoir quelle variante précise a déclenché un constat, ou rendre compte des variantes essayées sans rien trouver.

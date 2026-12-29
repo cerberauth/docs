@@ -1,0 +1,101 @@
+---
+title: Sélection des contrôles
+description: Restreindre une exécution à un sous-ensemble des contrôles enregistrés, par ID ou par métadonnées de sécurité
+sidebar:
+  order: 10
+---
+
+## Vue d’ensemble
+
+Les `RunOption` passées à `Engine.Run` limitent ce seul appel à un sous-ensemble
+des contrôles enregistrés sur le moteur. L’enregistrement n’est pas modifié : le
+`Run` suivant sans option exécute de nouveau tout.
+
+Le graphe de dépendances reste construit à partir des contrôles qui passent le
+filtrage : l’ensemble sélectionné doit donc se suffire à lui-même. Les filtres par
+ID (`WithOnly` / `WithExclude`) vous en laissent la charge ; les filtres de
+métadonnées rajoutent automatiquement les dépendances manquantes.
+
+## Par ID
+
+```go
+// Only these checks this run.
+summary, err := engine.Run(ctx, target, harnessx.WithOnly("auth-check", "schema-check"))
+
+// Everything except these.
+summary, err := engine.Run(ctx, target, harnessx.WithExclude("slow-check"))
+```
+
+`WithExclude` l’emporte sur `WithOnly` lorsqu’un ID figure dans les deux. Retirer
+un contrôle dont un autre contrôle sélectionné dépend (`DependsOn`) fait échouer
+l’exécution avec `ErrUnknownDependency`.
+
+## Par métadonnées de sécurité
+
+Chaque constat porte `CVSSVector`, `CVSSScore`, `CWEID`, `CAPECID` et `OWASP`. Un contrôle correspond lorsqu’au moins un des constats qu’il déclare correspond ; un contrôle sans constats ne correspond jamais.
+Lorsqu’un contrôle est construit à partir d’un `checkdef.CheckDef`, les constats
+proviennent des fichiers de définition de constats ; sinon, renseignez
+`Check.Findings` sur le littéral.
+
+| Option | Conserve les contrôles ayant un constat tel que |
+| --- | --- |
+| `WithMinCVSSScore(min)` | `CVSSScore >= min` |
+| `WithMaxCVSSScore(max)` | `CVSSScore <= max` |
+| `WithCVSSScoreRange(min, max)` | `min <= CVSSScore <= max` |
+| `WithCVSSVector(v...)` | `CVSSVector` est exactement égal à l’un des `v` |
+| `WithCWEID(id...)` | `CWEID` est égal à l’un des `id` (sans tenir compte de la casse) |
+| `WithCAPECID(id...)` | `CAPECID` est égal à l’un des `id` (sans tenir compte de la casse) |
+| `WithOWASP(id...)` | `OWASP` est égal à l’un des `id` (sans tenir compte de la casse) |
+| `WithFindingID(id...)` | `ID` est l’un des `id` |
+
+`WithFilter(fn)` conserve les contrôles pour lesquels `fn(check)` renvoie true, et
+`WithoutIntrusive()` écarte les contrôles marqués `Intrusive`. Les constats dont
+tous les contrôles sont écartés sont signalés `not_tested: filtered` dans
+`ScanSummary.Coverage`.
+
+```go
+// Critical-only sweep.
+summary, err := engine.Run(ctx, target, harnessx.WithMinCVSSScore(9.0))
+
+// Checks mapped to a given OWASP API category or CWE.
+summary, err := engine.Run(ctx, target,
+    harnessx.WithOWASP("API2:2023"),
+    harnessx.WithCWEID("CWE-287", "CWE-345"),
+)
+
+// Anything else, via a predicate.
+summary, err := engine.Run(ctx, target, harnessx.WithFilter(func(c harnessx.Check) bool {
+    return strings.HasPrefix(c.CAPECID, "CAPEC-1")
+}))
+```
+
+## Combiner les options et les dépendances
+
+Tous les filtres se combinent par un **ET logique**, entre eux et avec
+`WithOnly`. Un contrôle ne s’exécute que s’il les passe tous.
+
+Les dépendances font exception. Lorsqu’un contrôle passe le filtre mais dépend
+(`DependsOn`) d’un contrôle qui ne le passe pas, cette dépendance est rajoutée
+pour que le graphe reste valide : elle s’exécute, et ses propres observations
+comptent toujours. Seul `WithExclude` supprime une dépendance ; un ID
+explicitement exclu n’est jamais rajouté.
+
+```go
+// "token-replay" (CVSS 9.1) depends on "discover-endpoints" (no score).
+// discover-endpoints runs too, even though it fails WithMinCVSSScore.
+summary, err := engine.Run(ctx, target, harnessx.WithMinCVSSScore(9.0))
+
+// ...unless you exclude it explicitly, which then fails the run if
+// token-replay still needs it.
+summary, err := engine.Run(ctx, target,
+    harnessx.WithMinCVSSScore(9.0),
+    harnessx.WithExclude("discover-endpoints"),
+)
+```
+
+## Choisir entre RunOption et Scenario
+
+Utilisez un `Scenario` lorsque le sous-ensemble a besoin de son propre câblage de
+dépendances ou doit être réutilisé sur de nombreuses exécutions. Utilisez des
+`RunOption` pour restreindre ponctuellement des contrôles déjà enregistrés sur le
+moteur.

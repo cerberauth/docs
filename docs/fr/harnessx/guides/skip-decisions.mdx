@@ -1,0 +1,71 @@
+---
+title: Décisions d’omission
+description: Ignorer un contrôle entier ou des ressources données à l’exécution
+sidebar:
+  order: 5
+---
+
+## Vue d’ensemble
+
+`Skip` détermine si un contrôle s’exécute ; il est évalué avant `Conditions` et avant la fonction du contrôle elle-même. Contrairement aux `Conditions` (qui lisent les résultats précédents), les décisions `Skip` peuvent dépendre de la cible, de la ressource ou de tout état externe que vous vérifiez à l’exécution.
+
+Une raison d’omission non vide fait ignorer le contrôle (ou la ressource) et la consigne dans `Result.SkipReason`. Les reporters reçoivent tout de même `OnCheckComplete` pour un contrôle ignoré.
+
+## Omission du contrôle entier
+
+### Toujours ignorer
+
+```go
+check := harnessx.Check{
+  ID:   "legacy-only-check",
+  Skip: harnessx.SkipAlways("disabled pending rewrite"),
+  Run:  ...,
+}
+```
+
+### Ignorer sous condition
+
+```go
+check := harnessx.Check{
+  ID: "hsts-header",
+  Skip: harnessx.SkipWhen(func(ctx context.Context, target harnessx.Target, store harnessx.ResultStore) string {
+    if !strings.HasPrefix(target.URL, "https://") {
+      return "target is not HTTPS"
+    }
+    return ""
+  }),
+  Run: ...,
+}
+```
+
+Pour un contrôle `ScopePerResource`, un `Skip` portant sur le contrôle entier (`SkipAlways` ou `SkipWhen`) ignore **tout le contrôle en une fois**, avant son déploiement sur les ressources : aucune ressource n’est exécutée.
+
+## Omission par ressource
+
+Utilisez `SkipResourceWhen` lorsque la décision dépend de la ressource elle-même plutôt que de la cible ou de l’environnement. Elle est évaluée une fois par ressource : différentes ressources d’un même contrôle peuvent donc être ignorées indépendamment :
+
+```go
+check := harnessx.Check{
+  ID:    "endpoint-auth",
+  Scope: harnessx.ScopePerResource,
+  Skip: harnessx.SkipResourceWhen(func(ctx context.Context, target harnessx.Target, res harnessx.Resource, store harnessx.ResultStore) string {
+    if res.Metadata["auth"] == "none" {
+      return "endpoint declares no auth"
+    }
+    return ""
+  }),
+  RunResource: ...,
+}
+```
+
+Si un `Skip` ne définit aucune décision par ressource, l’évaluation par ressource se rabat sur celle du contrôle entier : `SkipAlways` et `SkipWhen` fonctionnent donc comme attendu sur les contrôles `ScopePerResource` (toutes les ressources sont ignorées d’un coup, en une seule omission).
+
+## Skip ou Conditions
+
+Utilisez `Skip` pour les décisions qui ne dépendent pas du résultat d’un autre contrôle — propriétés de la cible, métadonnées de la ressource, drapeaux de fonctionnalité, état externe. Utilisez les [`Conditions`](/fr/docs/harnessx/guides/conditions/) lorsque la décision dépend de l’exécution d’un contrôle précédent, ou de la façon dont elle s’est déroulée.
+
+## Bonnes pratiques
+
+- Préférez `SkipResourceWhen` au filtrage des ressources en amont : la raison d’omission reste ainsi attachée à la ressource concernée dans `Result.SkipReason`
+- Gardez une logique d’omission sans effet de bord — elle peut s’exécuter une fois par ressource et par niveau
+- Utilisez `SkipAlways` pour les contrôles purement désactivés (drapeaux de fonctionnalité, contrôles obsolètes) plutôt que de les supprimer puis de les rajouter

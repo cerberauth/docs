@@ -1,0 +1,123 @@
+---
+title: Dépendances entre contrôles
+description: Construire des workflows complexes avec l’ordonnancement DAG
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Vue d’ensemble
+
+Des contrôles peuvent dépendre d’autres contrôles. Le moteur détecte automatiquement ces dépendances et les exécute dans le bon ordre, en lançant en parallèle les contrôles indépendants chaque fois que possible.
+
+## Dépendance simple
+
+Définissez une dépendance avec `DependsOn` :
+
+```go
+checkA := harnessx.Check{
+  ID:    "a",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+
+checkB := harnessx.Check{
+  ID:        "b",
+  Scope:     harnessx.ScopeGlobal,
+  DependsOn: []harnessx.CheckID{"a"},  // B waits for A
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // B only runs after A completes
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+
+engine := harnessx.New()
+engine.Register(checkA, checkB)
+```
+
+## Exécution parallèle
+
+Les contrôles indépendants s’exécutent en parallèle. Le moteur organise les contrôles en **niveaux** :
+
+```go
+//  Level 0: A, B (parallel)
+//  ↓
+//  Level 1: C, D (parallel, both depend on A or B)
+//  ↓
+//  Level 2: E (depends on C or D)
+
+checkA := harnessx.Check{ID: "a", ...}
+checkB := harnessx.Check{ID: "b", ...}
+checkC := harnessx.Check{ID: "c", DependsOn: []harnessx.CheckID{"a"}, ...}
+checkD := harnessx.Check{ID: "d", DependsOn: []harnessx.CheckID{"b"}, ...}
+checkE := harnessx.Check{ID: "e", DependsOn: []harnessx.CheckID{"c", "d"}, ...}
+
+engine.Register(checkA, checkB, checkC, checkD, checkE)
+```
+
+## Gestion des erreurs
+
+Le moteur détecte les graphes de dépendances invalides au moment du scan :
+
+### Dépendance circulaire
+
+```go
+// ❌ Not allowed
+checkA := harnessx.Check{ID: "a", DependsOn: []harnessx.CheckID{"b"}, ...}
+checkB := harnessx.Check{ID: "b", DependsOn: []harnessx.CheckID{"a"}, ...}
+
+// Returns harnessx.ErrCycleDetected
+```
+
+### Dépendance inconnue
+
+```go
+// ❌ Not allowed
+checkA := harnessx.Check{ID: "a", DependsOn: []harnessx.CheckID{"nonexistent"}, ...}
+
+// Returns harnessx.ErrUnknownDependency
+```
+
+### ID en double
+
+```go
+// ❌ Not allowed
+checkA1 := harnessx.Check{ID: "a", ...}
+checkA2 := harnessx.Check{ID: "a", ...}
+
+engine.Register(checkA1, checkA2)
+// Returns harnessx.ErrDuplicateCheckID
+```
+
+## Accéder aux résultats précédents
+
+Un contrôle reçoit un `ResultStore` contenant les résultats des niveaux qui le précèdent. Lisez-y le résultat d’une dépendance :
+
+```go
+checkB := harnessx.Check{
+  ID:        "b",
+  Scope:     harnessx.ScopeGlobal,
+  DependsOn: []harnessx.CheckID{"a"},
+  Run: func(ctx context.Context, target harnessx.Target, store harnessx.ResultStore) (harnessx.Result, error) {
+    // Typed access to the Data check "a" returned
+    token, ok := harnessx.GetData[string](store, "a")
+    if !ok {
+      return harnessx.Skip("b", "check a produced no token"), nil
+    }
+    // ... use token
+    return harnessx.Result{}, nil
+  },
+}
+```
+
+`store.Get("a")` renvoie le `Result` entier. Un contrôle par ressource est enregistré ressource par ressource et se lit avec `store.GetForResource(id, resourceID)` ; `Get` renvoie pour lui un résultat agrégé (toutes les observations, la première erreur, ignoré seulement si toutes les ressources l’ont été), qu’utilisent les conditions comme `IfCheckObserved`. Son champ `Data` n’est pas agrégé : lisez les données propres à une ressource avec `GetForResource`.
+
+## Bonnes pratiques
+
+- Gardez des chaînes de dépendances courtes (3 ou 4 niveaux au maximum)
+- Regroupez les contrôles liés au même niveau
+- Utilisez des [conditions](/fr/docs/harnessx/guides/conditions/) pour ignorer des contrôles plutôt que de longues chaînes
+- Documentez la raison pour laquelle un contrôle dépend d’un autre (par exemple « a besoin du certificat TLS pour valider ses dates »)
