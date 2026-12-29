@@ -7,7 +7,7 @@ vulnerability:
   tools: ["proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-348: Use of Less Trusted Source","href":"https://cwe.mitre.org/data/definitions/348.html"}]
-  checks: {"proxyaudit":["proxy.headertrust.true_client_ip","proxy.headertrust.x_forwarded_for","proxy.headertrust.x_real_ip"]}
+  checks: {"proxyaudit":["proxy.headertrust.true_client_ip","proxy.headertrust.x_forwarded_for","proxy.headertrust.x_real_ip","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.haproxy","proxy.lint.traefik"]}
   cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["header-trust"]
 ---
@@ -37,6 +37,8 @@ Envía un valor falsificado en la cabecera de IP de cliente correspondiente y co
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` también notifica, a partir del archivo de configuración, un proxy configurado para creer una dirección aportada por el cliente: entry points de Traefik que confían en las cabeceras reenviadas o en el protocolo PROXY de cualquier cliente, Envoy sin `use_remote_address`, Caddy que considera proxy de confianza a cualquier cliente y `option forwardfor if-none` de HAProxy. Consulta [Revisar la configuración](/es/docs/proxyaudit/configuration-lint/).
 
 ## ¿Cómo remediarla?
 

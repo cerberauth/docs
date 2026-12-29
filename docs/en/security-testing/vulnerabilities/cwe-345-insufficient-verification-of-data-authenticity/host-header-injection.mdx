@@ -7,7 +7,7 @@ vulnerability:
   tools: ["proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
-  checks: {"proxyaudit":["proxy.headertrust.host_header_injection"]}
+  checks: {"proxyaudit":["proxy.headertrust.host_header_injection","proxy.lint.caddy","proxy.lint.gixy","proxy.lint.nginx"]}
   cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["header-trust","injection"]
 ---
@@ -35,6 +35,8 @@ Sends a spoofed `Host` header — the request line itself, not `X-Forwarded-Host
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` also reports, from the configuration file, nginx sending `$http_host` or `$http_x_forwarded_host` upstream, and a Caddy `header_up Host` copied from a request header. See [Configuration Lint](/docs/proxyaudit/configuration-lint/).
 
 ## How to remediate?
 

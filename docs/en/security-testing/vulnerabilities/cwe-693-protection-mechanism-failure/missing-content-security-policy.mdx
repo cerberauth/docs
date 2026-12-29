@@ -39,7 +39,7 @@ vulnapi scan curl [url] --scans misconfiguration.http_headers
 
 ### With ProxyAudit
 
-Tests for the presence of a `Content-Security-Policy` header.
+Reports a missing `Content-Security-Policy` header, and a policy that still allows inline scripts or styles through `'unsafe-inline'`. Both are informational when the response is not HTML. A policy without `frame-ancestors` is noted as informational.
 
 ```bash
 proxyaudit scan https://proxy.example.com

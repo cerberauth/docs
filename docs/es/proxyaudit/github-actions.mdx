@@ -28,7 +28,7 @@ O usa la imagen de Docker para no necesitar Go:
   run: docker run --rm ghcr.io/cerberauth/proxyaudit scan https://staging.example.com
 ```
 
-`proxyaudit scan` termina con `1` cuando hay hallazgos y con `2` si se produce un error de ejecución o de conexión, de modo que un código distinto de cero hace fallar el paso sin necesidad de más scripts.
+`proxyaudit scan` termina con `1` cuando hay hallazgos y con `2` si se produce un error de ejecución o de conexión, de modo que un código distinto de cero hace fallar el paso sin necesidad de más scripts. Las entradas informativas por sí solas no lo hacen fallar.
 
 ### Ejemplo: escanear en una pull request
 
@@ -57,11 +57,27 @@ jobs:
 
 - name: Scan proxy configuration
   continue-on-error: true
-  run: proxyaudit scan ${{ vars.STAGING_URL }} --output proxyaudit.sarif --output-format sarif
+  run: proxyaudit scan ${{ vars.STAGING_URL }} --format sarif > proxyaudit.sarif
 
 - uses: github/codeql-action/upload-sarif@v4
   with:
     sarif_file: proxyaudit.sarif
+```
+
+<Aside type="caution">
+  Escribe el SARIF desde stdout, con `--format sarif`, y no con `--output`. Los archivos que escribe `--output` también enumeran lo que se probó sin encontrar nada, y SARIF no distingue esas entradas: code scanning generaría una alerta por cada comprobación superada.
+</Aside>
+
+### Ejemplo: revisar la configuración del proxy
+
+Cuando la configuración del proxy está en el repositorio, [`proxyaudit lint`](/es/docs/proxyaudit/configuration-lint/) la revisa en la pull request, antes de desplegar nada:
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+
+  - name: Lint the proxy configuration
+    run: docker run --rm -v "$PWD":/data ghcr.io/cerberauth/proxyaudit lint /data/nginx.conf
 ```
 
 <Aside type="caution">

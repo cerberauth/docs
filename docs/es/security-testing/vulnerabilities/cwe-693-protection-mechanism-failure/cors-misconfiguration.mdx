@@ -7,7 +7,7 @@ vulnerability:
   tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"},{"text":"CWE-346: Origin Validation Error","href":"https://cwe.mitre.org/data/definitions/346.html"}]
-  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_wildcard"],"proxyaudit":["proxy.headers.cors"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_wildcard"],"proxyaudit":["proxy.headers.cors","proxy.lint.traefik"]}
   cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["cors"]
 ---
@@ -29,7 +29,7 @@ Access-Control-Allow-Credentials: true
 
 ## ¿Cuál es el impacto?
 
-El caso más grave es un `Origin` arbitrario reflejado en `Access-Control-Allow-Origin` junto con `Access-Control-Allow-Credentials: true`. Entonces cualquier sitio web puede enviar peticiones con credenciales y leer las respuestas. Las cabeceras CORS ausentes o con comodín son informativas.
+El caso más grave es un `Origin` arbitrario reflejado en `Access-Control-Allow-Origin` junto con `Access-Control-Allow-Credentials: true`. Entonces cualquier sitio web puede enviar peticiones con credenciales y leer las respuestas. Sin credenciales, un sitio solo lee lo que devuelve una petición anónima, y la falta de cabeceras CORS es informativa.
 
 ## ¿Cómo detectarla?
 
@@ -43,17 +43,21 @@ vulnapi scan curl [url] --scans misconfiguration.http_headers
 
 ### Con ProxyAudit
 
-Envía peticiones entre orígenes a una lista fija de rutas habituales de API y de cuentas con un `Origin` falsificado (un origen marcador controlado por el atacante y el origen literal `null`) más una petición preflight `OPTIONS`, e inspecciona directamente las cabeceras de respuesta `Access-Control-*`. Marca:
+Envía peticiones entre orígenes desde un origen arbitrario, el origen literal `null` y dos orígenes construidos a partir del host objetivo (`evil-<host>` y `<host>.evil.example`), más una petición preflight `OPTIONS`, e inspecciona las cabeceras de respuesta `Access-Control-*`. Una URL sin ruta se sondea en `/`, `/api`, `/api/account`, `/api/user` y `/me`; cualquier otra URL, solo en sí misma. Marca:
 
-- un `Origin` arbitrario reflejado en `Access-Control-Allow-Origin` combinado con `Access-Control-Allow-Credentials: true`,
-- un comodín `Access-Control-Allow-Origin: *` combinado con `Access-Control-Allow-Credentials: true`,
+- un `Origin` arbitrario reflejado en `Access-Control-Allow-Origin`, o un comodín `*`: Alta con `Access-Control-Allow-Credentials: true`; sin ella, Media para un reflejo y Baja para un comodín,
+- una lista de permitidos que acepta un origen que simplemente termina o empieza por el host objetivo,
 - que se acepte el origen literal `null`,
 - un preflight que conceda acceso con credenciales a un origen arbitrario,
 - un `Access-Control-Max-Age` superior al tiempo que cualquiera de los principales navegadores cachea un preflight (2 horas).
 
+Un objetivo que no devuelve ninguna cabecera CORS se señala a título informativo.
+
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` también notifica, a partir del archivo de configuración, un middleware de cabeceras de Traefik que permite peticiones con credenciales desde cualquier origen: consulta [Revisar la configuración](/es/docs/proxyaudit/configuration-lint/).
 
 ## ¿Cómo remediarla?
 

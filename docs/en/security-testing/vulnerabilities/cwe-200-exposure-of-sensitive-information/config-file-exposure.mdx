@@ -30,11 +30,13 @@ These files commonly hold credentials, API keys, internal hostnames and reposito
 
 ## How to detect it?
 
-Probes a fixed list of config-adjacent paths (`.env`, `nginx.conf`, `docker-compose.yml`, `.git/config`, `web.config`) for content that looks like configuration or secrets rather than the backend's ordinary not-found response.
+Probes configuration files (`.env`, `nginx.conf`, `docker-compose.yml`, `.git/config`, `web.config`, `.DS_Store`) and backup or temporary copies (such as `.env.bak` or `config.php~`), under the host root and the base path of the URL, for content that looks like configuration, source or secrets. A hit must not look like the answer to a random path next to it, so catch-all routes report nothing.
 
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` reports an nginx `root` that serves a system directory, from the configuration file: see [Configuration Lint](/docs/proxyaudit/configuration-lint/).
 
 ## How to remediate?
 

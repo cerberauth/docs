@@ -7,7 +7,7 @@ vulnerability:
   tools: ["proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
-  checks: {"proxyaudit":["proxy.headertrust.x_forwarded_host"]}
+  checks: {"proxyaudit":["proxy.headertrust.x_forwarded_host","proxy.lint.caddy"]}
   cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["header-trust"]
 ---
@@ -35,6 +35,8 @@ Sends a spoofed `X-Forwarded-Host` and checks for reflection — e.g. in a redir
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` also reports a Caddy `header_up X-Forwarded-Host` copied from a request header, from the configuration file: see [Configuration Lint](/docs/proxyaudit/configuration-lint/).
 
 ## How to remediate?
 

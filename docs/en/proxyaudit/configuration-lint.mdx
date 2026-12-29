@@ -1,0 +1,101 @@
+---
+title: Configuration Lint
+description: Check an nginx, Traefik, Envoy, Caddy or HAProxy configuration file for misconfigurations with proxyaudit lint.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@/components/docs'
+
+`proxyaudit lint` reads the configuration file of a reverse proxy and reports its misconfigurations, without running or contacting the proxy. It is separate from [`scan`](/docs/proxyaudit/reference/cli/scan/), which tests a running one: use `lint` in a pull request before the configuration is deployed, and `scan` against the deployment.
+
+## Lint a file
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+proxyaudit lint traefik.yml
+```
+
+The report has the same format as the scan report:
+
+```
+Reverse Proxy Configuration Lint
+────────────────────────────────────────────────────────────
+
+  Target:     nginx.conf
+  Tool:       proxyaudit 0.5.0
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+──────────────────────────────
+  Total        1
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Alias traversal at location /files
+    URL:        nginx.conf
+    CWE:        CWE-22 – Path Traversal
+    CVSS 4.0:   8.7  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N
+    Evidence:   evidence=site.conf:2: location /files { alias /srv/files/; }
+```
+
+The evidence of the built-in nginx, Caddy and HAProxy rules gives the file and line of the directive. For Traefik and Envoy it names the setting involved.
+
+## Configuration type
+
+The type is detected from the file name (`nginx.conf`, `haproxy.cfg`, a name containing `caddyfile`), then from its content. When `lint` answers `unrecognised configuration`, set it with `--type`:
+
+```bash
+proxyaudit lint site.conf --type nginx
+```
+
+## What is checked
+
+| Type | Findings |
+|---|---|
+| `nginx` | Alias traversal (a `location` without a trailing slash whose `alias` has one), a `root` serving a system directory, public DNS resolvers, `$http_host` or `$http_x_forwarded_host` sent upstream, `stub_status` pages without access restriction |
+| `traefik` (YAML or TOML) | `api.insecure`, forwarded headers or PROXY protocol trusted from any client, credentialed CORS open to any origin, unverified upstream certificates, TLS 1.0 and 1.1 |
+| `envoy` | `use_remote_address` disabled, admin interface reachable off loopback, TLS 1.0 and 1.1 |
+| `caddy` | `templates`, client headers forwarded as `Host` or `X-Forwarded-Host`, `file_server browse`, admin API off loopback, every client trusted as a proxy, unverified upstream certificates, TLS 1.0 and 1.1 |
+| `haproxy` | Statistics page or runtime API without protection, `option forwardfor if-none`, unverified upstream certificates, SSL 3.0, TLS 1.0 and 1.1 |
+
+nginx `include` directives are followed.
+
+The Traefik, Envoy, Caddy and HAProxy rules are a security baseline in the spirit of the CIS benchmarks, not a complete one. A clean report does not mean the configuration complies with a benchmark.
+
+## Gixy rules for nginx
+
+When [Gixy-Next](https://github.com/MegaManSec/Gixy-Next) or Gixy is installed (`gixy` or `gixy-next` in your `PATH`), its rule set also runs on nginx configurations. Its medium and high severity issues are findings; its low severity advice is informational and does not make the command fail.
+
+```bash
+proxyaudit lint nginx.conf --gixy /opt/venv/bin/gixy
+proxyaudit lint nginx.conf --gixy off
+```
+
+<Aside type="note">
+  The ProxyAudit Docker image does not include Gixy: in a container, only the built-in nginx rules run.
+</Aside>
+
+## In CI/CD
+
+`lint` exits with the same codes as `scan`: `0` without findings, `1` with findings, `2` when the file cannot be read or analyzed. Informational entries alone exit `0`.
+
+```yaml
+- name: Lint the proxy configuration
+  run: docker run --rm -v "$PWD":/data ghcr.io/cerberauth/proxyaudit lint /data/nginx.conf
+```
+
+It accepts the same report flags as `scan`, for example SARIF for GitHub code scanning:
+
+```bash
+proxyaudit lint nginx.conf --format sarif > lint.sarif
+```
+
+Write it from stdout as above: a file written with `--output` also lists the checks that passed, which SARIF does not tell apart from findings.
+
+See the [`lint` reference](/docs/proxyaudit/reference/cli/lint/) for every flag.

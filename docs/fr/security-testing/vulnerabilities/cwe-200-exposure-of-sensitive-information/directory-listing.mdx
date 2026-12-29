@@ -7,7 +7,7 @@ vulnerability:
   tools: ["proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
   cwe: [{"text":"CWE-548: Exposure of Information Through Directory Listing","href":"https://cwe.mitre.org/data/definitions/548.html"}]
-  checks: {"proxyaudit":["proxy.disclosure.directory_listing"]}
+  checks: {"proxyaudit":["proxy.disclosure.directory_listing","proxy.lint.caddy"]}
   cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---
@@ -38,11 +38,13 @@ VulnAPI liste le listage de répertoire dans ses [vulnérabilités d'API](/fr/do
 
 ### Avec ProxyAudit
 
-Sonde les chemins courants de ressources statiques (`/`, `/static/`, `/assets/`, `/files/`, `/public/`, `/uploads/`) à la recherche de listages de répertoire de type autoindex.
+Sonde les chemins courants de ressources statiques (`/`, `/static/`, `/assets/`, `/files/`, `/public/`, `/uploads/`), à la racine de l'hôte et sous le chemin de base de l'URL, ainsi que le chemin de base et ses parents, à la recherche de listages de répertoire de type autoindex.
 
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` signale un `file_server browse` de Caddy à partir du fichier de configuration : voir [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/).
 
 ## Comment corriger ?
 

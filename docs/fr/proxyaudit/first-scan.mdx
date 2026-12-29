@@ -1,0 +1,137 @@
+---
+title: Votre première analyse
+description: Lancez votre première analyse de sécurité d'un reverse proxy en moins d'une minute avec proxyaudit scan.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+Le moyen le plus rapide d'essayer ProxyAudit est d'utiliser `proxyaudit scan`. Indiquez-lui l'URL servie par votre reverse proxy ou votre passerelle d'API et il commence aussitôt à tester sa configuration.
+
+<Aside type="caution">
+  N'analysez que des systèmes qui vous appartiennent ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+## Analyse de base
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+C'est tout. ProxyAudit envoie un nombre limité de requêtes par contrôle, lit la négociation TLS et les réponses, puis affiche un rapport. Rien n'est déposé dans un cache et aucun mot de passe n'est recherché par force brute.
+
+<Aside type="caution">
+  Une analyse par défaut ne se limite pas aux requêtes `GET` : les contrôles WAF envoient des charges d'attaque, certaines dans des requêtes `POST`, et quand `/admin`, `/internal` ou `/private` refuse `GET`, ProxyAudit réessaie avec d'autres méthodes, `PUT`, `PATCH` et `DELETE` comprises. Analysez un environnement de test quand cela importe.
+</Aside>
+
+## Analyser un chemin
+
+Les fichiers exposés, les interfaces d'administration, les pages d'erreur et les listages de répertoire sont aussi recherchés sous le chemin de l'URL que vous indiquez : incluez donc le chemin de base d'une API ou d'une application montée sous la racine :
+
+```bash
+proxyaudit scan https://proxy.example.com/api/v1
+```
+
+## Indiquer le moteur du proxy
+
+ProxyAudit détecte le moteur placé devant la cible. Quand il n'y parvient pas, ou pour tester les règles d'un moteur précis, passez `--engine` :
+
+```bash
+proxyaudit scan https://proxy.example.com --engine nginx
+```
+
+## Exécuter les contrôles agressifs
+
+Les contrôles qui peuvent perturber la cible ne s'exécutent qu'avec `--aggressive` : empoisonnement et tromperie de cache, SSRF et proxy ouvert, request smuggling, limitation de débit, `:authority` HTTP/2 et injection de templates dans les en-têtes. Consultez la [liste des contrôles agressifs](/fr/docs/proxyaudit/reference/cli/scan/#contrôles-agressifs).
+
+```bash
+proxyaudit scan https://staging.example.com --aggressive
+```
+
+## Vérifier la configuration
+
+`scan` teste ce que fait le proxy. Quand vous disposez aussi de son fichier de configuration, `lint` le lit sans exécuter ni contacter le proxy :
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+Consultez [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/).
+
+## Lire le rapport
+
+Une fois l'analyse terminée, ProxyAudit affiche un rapport comme celui-ci, présenté sans ses entrées informatives :
+
+```
+Reverse Proxy Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://proxy.example.com
+  Tool:       proxyaudit 0.5.0
+  Scan date:  2026-12-29T17:47:34Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         0
+  MEDIUM       1
+  LOW          0
+  INFO         3
+──────────────────────────────
+  Total        4
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  36 run, 12 skipped, 0 errored
+
+MEDIUM FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Server header discloses software name and version
+    URL:        https://proxy.example.com
+    CWE:        CWE-200 – Exposure of Sensitive Information
+    CVSS 4.0:   6.9  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N
+    OWASP:      API7:2023
+    Status:     active
+    Tags:       security-headers, information-disclosure
+    Evidence:   evidence=Server: nginx/1.25.3
+
+    Description
+      The Server response header identifies the fronting software and its
+      version, helping an attacker target known vulnerabilities.
+
+    References
+      https://www.cerberauth.com/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/server-banner-disclosure/
+```
+
+| Champ | Signification |
+|--------|---------------|
+| **Title** | L'erreur de configuration trouvée, regroupée par niveau de risque : Critical / High / Medium / Low / Info |
+| **CWE** | La faiblesse CWE de l'erreur de configuration |
+| **CVSS 4.0** | Score numérique de 0.0 à 10.0, et son vecteur |
+| **OWASP** | La catégorie de l'OWASP API Security Top 10 |
+| **Evidence** | Ce que ProxyAudit a observé dans la réponse |
+| **Description** | Une courte description du résultat |
+| **References** | La page qui explique le résultat et comment le corriger |
+
+Les entrées de la catégorie **Info** sont des observations, comme un `Referrer-Policy` absent sur une réponse qui n'est pas du HTML : elles sont rapportées mais ne font pas échouer l'analyse.
+
+<Aside type="tip">
+Le résumé en haut du rapport compte les résultats par niveau de risque. Commencez par là pour savoir rapidement si le proxy a des problèmes critiques.
+</Aside>
+
+## Aucun résultat ?
+
+Une analyse sans résultat signifie que ProxyAudit n'a trouvé aucune des erreurs de configuration qu'il teste. C'est bon signe, mais pas une garantie : ProxyAudit teste un ensemble précis de [vulnérabilités connues](/fr/docs/proxyaudit/vulnerabilities/), et la ligne de couverture indique combien de contrôles ont été ignorés ; certains ne s'appliquent qu'aux cibles HTTPS, à un moteur donné ou avec `--aggressive`, et `--budget` écarte des contrôles.
+
+`proxyaudit scan` se termine avec le code `0` sans résultat, `1` avec des résultats et `2` en cas d'erreur d'exécution. Les résultats avec un score CVSS de 0.0, comme un en-tête `Strict-Transport-Security` absent, sont comptés dans `Total` mais ne sont pas listés dans le rapport du terminal, et donnent aussi le code `1` : écrivez le rapport avec `--output` pour les voir. Consultez la [référence de la CLI](/fr/docs/proxyaudit/reference/cli/scan/#codes-de-sortie).
+
+## Étapes suivantes
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/fr/docs/proxyaudit/github-actions/" description="Automatiser les analyses à chaque pull request." />
+  <LinkCard title="Vérifier la configuration" href="/fr/docs/proxyaudit/configuration-lint/" description="Vérifier le fichier de configuration du proxy." />
+  <LinkCard title="Formats de sortie" href="/fr/docs/proxyaudit/reference/output-formats/" description="Exporter les résultats en JSON, SARIF et plus." />
+  <LinkCard title="Référence de la CLI" href="/fr/docs/proxyaudit/reference/cli/" description="Toutes les commandes, options et leurs valeurs par défaut." />
+  <LinkCard title="Vulnérabilités" href="/fr/docs/proxyaudit/vulnerabilities/" description="Toutes les vulnérabilités que ProxyAudit vérifie." />
+</CardGrid>

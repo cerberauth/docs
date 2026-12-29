@@ -31,7 +31,7 @@ Las URL que contienen identificadores, tokens o términos de búsqueda pueden fi
 
 ### Con ProxyAudit
 
-Comprueba la presencia de una cabecera `Referrer-Policy`.
+Notifica la falta de la cabecera `Referrer-Policy`, y una política que envía la URL completa a otros orígenes (`unsafe-url` o `no-referrer-when-downgrade`). Ambas son informativas cuando la respuesta no es HTML.
 
 ```bash
 proxyaudit scan https://proxy.example.com

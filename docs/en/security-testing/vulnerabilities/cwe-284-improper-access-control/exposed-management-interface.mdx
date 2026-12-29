@@ -7,7 +7,7 @@ vulnerability:
   tools: ["proxyaudit"]
   owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
   cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
-  checks: {"proxyaudit":["proxy.disclosure.exposed_management"]}
+  checks: {"proxyaudit":["proxy.disclosure.exposed_management","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.gixy","proxy.lint.haproxy","proxy.lint.nginx","proxy.lint.traefik"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---
@@ -30,11 +30,13 @@ Management endpoints reveal the routing configuration, backends and traffic of t
 
 ## How to detect it?
 
-Probes a fixed list of known reverse-proxy/gateway management paths — Traefik's `/api/rawdata` and `/dashboard/`, HAProxy's `/haproxy?stats`, Envoy's `/clusters`, `/config_dump`, and `/server_info`, nginx's `/nginx_status`, Apache's `/server-status` — and checks whether each responds successfully without authentication.
+Probes a fixed list of known reverse-proxy/gateway management paths — Traefik's `/api/rawdata` and `/dashboard/`, HAProxy's `/haproxy?stats`, Envoy's `/clusters`, `/config_dump`, and `/server_info`, nginx's `/nginx_status`, Apache's `/server-status` — and Spring Boot actuator endpoints (`/actuator`, `/actuator/env`, `/actuator/configprops`, `/actuator/heapdump`, `/actuator/mappings`), under the host root and the base path of the URL, and checks whether each responds successfully without authentication. The actuator index and mappings, which only list what the application exposes, are reported as Medium, the others as High.
 
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` also finds exposed interfaces in the configuration file: an nginx `stub_status` without access restriction, the Traefik API with `api.insecure`, an Envoy or Caddy admin interface off loopback, and an unprotected HAProxy statistics page or runtime API. See [Configuration Lint](/docs/proxyaudit/configuration-lint/).
 
 ## How to remediate?
 

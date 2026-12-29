@@ -1,0 +1,76 @@
+---
+title: catalog
+description: Parcourt hors ligne les contrôles exécutés par ProxyAudit et les résultats qu'ils rapportent.
+sidebar:
+  order: 4
+---
+
+Parcourt les contrôles de `scan` et `lint` et les résultats qu'ils rapportent, avec leur sévérité, leur vecteur CVSS et leur classification CWE, CAPEC et OWASP. Aucun accès réseau n'est nécessaire.
+
+Dans un terminal, `proxyaudit catalog` ouvre un navigateur interactif (aussi disponible via `proxyaudit catalog browse`) : `tab` change d'onglet, `/` filtre, `1`-`9` suivent les liens et `b` revient en arrière. Hors d'un terminal, il affiche les deux listes. Utilisez les sous-commandes ci-dessous dans vos scripts.
+
+## Utilisation
+
+```sh
+proxyaudit catalog
+proxyaudit catalog checks [flags]
+proxyaudit catalog findings [flags]
+proxyaudit catalog show <identifiant-de-contrôle-ou-résultat> [--json]
+```
+
+## checks
+
+Liste les contrôles, avec le coût en requêtes de chacun (`light`, `medium`, `heavy`) et s'il est `intrusive`. Les filtres de résultats (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) conservent les contrôles qui rapportent un résultat correspondant. `check` est accepté comme alias.
+
+| Option | Description |
+|---|---|
+| `--all` | Inclut les contrôles internes |
+| `--cwe` | Conserve les résultats avec ce CWE (ex. `CWE-345` ou `345`) |
+| `--json` | Affiche du JSON |
+| `--min-cvss` | Conserve les résultats avec au moins ce score CVSS |
+| `--owasp` | Conserve les résultats avec cette catégorie OWASP (ex. `API2:2023`) |
+| `-s, --search` | Conserve les entrées dont l'ID, le nom, la description, les tags ou la classification contiennent ce texte |
+| `--severity` | Conserve les résultats avec cette sévérité (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserve les entrées avec ce tag |
+
+```sh
+proxyaudit catalog checks --min-cvss 7 --json
+```
+
+## findings
+
+Liste les résultats. `finding` est accepté comme alias. La liste comprend tout le catalogue de [Cache Detective](/fr/docs/cache-detective/), sur lequel s'appuient les contrôles de cache : certains de ses résultats ne sont rapportés par aucun contrôle de ProxyAudit.
+
+| Option | Description |
+|---|---|
+| `--cwe` | Conserve les résultats avec ce CWE (ex. `CWE-345` ou `345`) |
+| `--json` | Affiche du JSON |
+| `--min-cvss` | Conserve les résultats avec au moins ce score CVSS |
+| `--owasp` | Conserve les résultats avec cette catégorie OWASP (ex. `API2:2023`) |
+| `-s, --search` | Conserve les entrées dont l'ID, le nom, la description, les tags ou la classification contiennent ce texte |
+| `--severity` | Conserve les résultats avec cette sévérité (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserve les entrées avec ce tag |
+
+```sh
+proxyaudit catalog findings --tag tls
+```
+
+## show
+
+Décrit un contrôle ou un résultat à partir de son ID. Le préfixe `proxy.` de l'ID d'un contrôle est facultatif.
+
+| Option | Description |
+|---|---|
+| `--json` | Affiche du JSON |
+
+```sh
+proxyaudit catalog show missing-hsts
+proxyaudit catalog show headers.csp
+```
+
+## Codes de sortie
+
+| Code | Signification |
+|---|---|
+| `0` | Succès |
+| `1` | ID de contrôle ou de résultat inconnu, ou option non valide |

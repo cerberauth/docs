@@ -1,21 +1,23 @@
 ---
 title: Formatos de salida
-description: Referencia de los formatos de informe de ProxyAudit (terminal, JSON, YAML, JSONL, SARIF, Markdown y HTML) y de la integración con CI/CD.
+description: Referencia de los formatos de informe de ProxyAudit (terminal, JSON, YAML, JSONL, SARIF, Markdown, HTML, JUnit y GitLab) y de la integración con CI/CD.
 sidebar:
   order: 2
 ---
 
-ProxyAudit admite siete formatos de informe: `terminal` (predeterminado), `json`, `yaml`, `jsonl`, `sarif`, `markdown` y `html`. Usa `--format` para elegir el formato que se imprime en stdout, `--output` y `--output-format` para escribir además el informe en un archivo y `--report-url` para enviarlo a un endpoint HTTP.
+`proxyaudit scan` y `proxyaudit lint` admiten nueve formatos de informe: `terminal` (predeterminado), `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `junit` y `gitlab`. Usa `--format` para elegir el formato que se imprime en stdout, `--output` y `--output-format` para escribir además el informe en un archivo y `--report-url` para enviarlo a un endpoint HTTP.
 
 | Formato | Úsalo para |
 |--------|------------|
 | `terminal` | Informe legible para personas, el predeterminado en stdout |
 | `json` | Procesamiento automatizado, paneles y artefactos de CI/CD. Es el predeterminado de `--output` y `--report-url` |
 | `yaml` | Los mismos datos que JSON, con sintaxis YAML |
-| `jsonl` | Un hallazgo por línea, para pipelines de registros |
+| `jsonl` | Un hallazgo por línea, seguido de una línea con el resumen de cobertura, para pipelines de registros |
 | `sarif` | GitHub code scanning y otros visores de SARIF |
 | `markdown` | Comentarios en pull requests, resúmenes de jobs y wikis |
 | `html` | Un informe autónomo para compartir |
+| `junit` | Informes de pruebas en sistemas de CI |
+| `gitlab` | Informes de seguridad de GitLab |
 
 ## Terminal (predeterminado)
 
@@ -25,6 +27,8 @@ El formato de terminal imprime un informe legible para personas, en cuatro parte
 - **Resumen**: el número de hallazgos por nivel de riesgo, Critical / High / Medium / Low / Info.
 - **Errores / Cobertura**: cuántas comprobaciones se ejecutaron, se omitieron o fallaron.
 - **Hallazgos**: agrupados por nivel de riesgo, cada uno con su CWE, puntuación y vector CVSS 4.0, categoría OWASP, estado, etiquetas, evidencia, descripción y referencias.
+
+Las entradas informativas aparecen en Info y no cambian el [código de salida](/es/docs/proxyaudit/reference/cli/scan/#códigos-de-salida). Los hallazgos con una puntuación CVSS de 0.0 se cuentan en el total, pero no se enumeran.
 
 Solo se muestran los hallazgos vulnerables: añade `--show-all-findings` para ver el resultado de todas las comprobaciones. `--no-color` desactiva los colores y `--quiet` oculta el informe, por ejemplo cuando solo se necesita un archivo.
 
@@ -37,28 +41,32 @@ proxyaudit scan https://proxy.example.com \
   --output report.json
 ```
 
-El informe tiene un objeto `metadata` (título, herramienta, versión, fecha del escaneo, objetivo y número de hallazgos por severidad), un objeto `coverage` (`run`, `skipped`, `errored`) y una matriz `findings`. Cada hallazgo tiene `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` y `tags`. La clave `$schema` apunta al JSON Schema del informe.
+El informe tiene un objeto `metadata` (título, herramienta, versión, fecha del escaneo, objetivo y número de hallazgos por severidad), un objeto `coverage` (`run`, `skipped`, `errored`) y una matriz `findings`. Cada hallazgo tiene `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status`, `tags` y `extra`. La clave `$schema` apunta al JSON Schema del informe.
 
-Los archivos y `--report-url` siempre reciben el resultado de todas las comprobaciones, independientemente de `--show-all-findings`.
+En lo observado, `extra.code` es un código estable, como `cookie.not_secure` o `cors.reflection`: úsalo en tus scripts, porque los títulos pueden cambiar. Un hallazgo tiene además `extra.finding_id`, su ID en el [catálogo](/es/docs/proxyaudit/reference/cli/catalog/). Las entradas informativas no tienen campos CVSS ni CWE, y los hallazgos con una puntuación CVSS de 0.0 tienen `severity` vacío.
+
+Los archivos y `--report-url` siempre reciben todos los resultados, independientemente de `--show-all-findings`: junto a los hallazgos, con `status` igual a `active`, enumeran los tipos de hallazgo que se probaron y no se observaron, con `status` igual a `mitigated`. Filtra por `status` antes de contar. El informe en stdout los omite salvo que pases `--show-all-findings`.
 
 ## SARIF
 
 ```bash
-proxyaudit scan https://proxy.example.com \
-  --output report.sarif --output-format sarif
+proxyaudit scan https://proxy.example.com --format sarif > report.sarif
 ```
+
+Escribe los informes SARIF y `gitlab` desde stdout con `--format`, y no con `--output`: ninguno de los dos formatos distingue una entrada `mitigated` de un hallazgo, así que un archivo escrito con `--output` notifica cada comprobación superada como una vulnerabilidad.
 
 Sube el archivo a GitHub code scanning para ver los hallazgos en la pestaña Security: consulta [GitHub Actions](/es/docs/proxyaudit/github-actions/).
 
 ## Otros formatos
 
-`yaml`, `jsonl`, `markdown` y `html` funcionan igual, con `--output-format` para un archivo o `--format` para stdout:
+`yaml`, `jsonl`, `markdown`, `html`, `junit` y `gitlab` funcionan igual, con `--output-format` para un archivo o `--format` para stdout:
 
 ```bash
-# Markdown on stdout, HTML in a file
-proxyaudit scan https://proxy.example.com \
-  --format markdown --output report.html --output-format html > report.md
+# Un informe HTML para compartir
+proxyaudit scan https://proxy.example.com --format html > report.html
 ```
+
+Los recuentos por severidad de un archivo `markdown` o `html` escrito con `--output` incluyen las entradas `mitigated`: redirige `--format` a un archivo cuando compartas el informe.
 
 ## Enviar el informe a un endpoint
 
@@ -72,10 +80,10 @@ proxyaudit scan https://proxy.example.com \
 
 ## Códigos de salida e integración con CI/CD
 
-`proxyaudit scan` termina con `0` cuando no hay hallazgos, con `1` cuando los hay y con `2` si se produce un error de ejecución o de conexión (objetivo inaccesible, fallo del handshake TLS, error al generar el informe). Un código distinto de cero hace fallar un paso de CI/CD sin necesidad de un script envoltorio:
+`proxyaudit scan` termina con `0` cuando no hay hallazgos (sin contar las entradas informativas), con `1` cuando los hay y con `2` si se produce un error de ejecución o de conexión (objetivo inaccesible, fallo del handshake TLS, error al generar el informe). Un código distinto de cero hace fallar un paso de CI/CD sin necesidad de un script envoltorio:
 
 ```bash
-proxyaudit scan https://staging.example.com --output report.sarif --output-format sarif
+proxyaudit scan https://staging.example.com --format sarif > report.sarif
 ```
 
 Consulta los [códigos de salida](/es/docs/proxyaudit/reference/cli/scan/#códigos-de-salida).

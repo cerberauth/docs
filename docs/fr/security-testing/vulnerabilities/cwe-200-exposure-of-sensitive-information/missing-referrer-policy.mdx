@@ -31,7 +31,7 @@ Les URL qui contiennent des identifiants, des jetons ou des termes de recherche 
 
 ### Avec ProxyAudit
 
-Vérifie la présence d'un en-tête `Referrer-Policy`.
+Signale un en-tête `Referrer-Policy` absent, ainsi qu'une politique qui envoie l'URL complète aux autres origines (`unsafe-url` ou `no-referrer-when-downgrade`). Les deux sont informatifs lorsque la réponse n'est pas du HTML.
 
 ```bash
 proxyaudit scan https://proxy.example.com

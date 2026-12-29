@@ -1,0 +1,16 @@
+---
+title: Vulnérabilités des reverse proxies
+description: Liste de toutes les vulnérabilités détectées par ProxyAudit.
+sidebar:
+  order: 100
+---
+
+import { VulnerabilityTable } from '@/components/docs'
+
+ProxyAudit détecte un large éventail d'erreurs de configuration des reverse proxies et des passerelles d'API, d'un TLS faible et d'en-têtes de sécurité absents à des en-têtes d'IP client falsifiables et des interfaces d'administration exposées. Chacune est documentée dans le [catalogue de vulnérabilités](/fr/docs/security-testing/vulnerabilities/) : ce que c'est, l'impact, comment la détecter et comment la corriger.
+
+<VulnerabilityTable tool="proxyaudit" />
+
+La commande [`proxyaudit catalog`](/fr/docs/proxyaudit/reference/cli/catalog/) liste les mêmes contrôles et résultats hors ligne, avec leur sévérité et leur classification.
+
+Une vulnérabilité dont la page indique que ProxyAudit n'a pas encore de contrôle automatisé est listée par souci d'exhaustivité et doit être testée manuellement.

@@ -87,7 +87,7 @@ VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](
 
 ### Con ProxyAudit
 
-La comprobación `proxy.headers.cookie_flags` inspecciona cada cabecera `Set-Cookie` de la respuesta en busca de los atributos `Secure`, `HttpOnly` y `SameSite`.
+La comprobación `proxy.headers.cookie_flags` inspecciona cada cabecera `Set-Cookie` de la respuesta y notifica cada atributo débil de cada cookie: la falta de `Secure`, la falta de `HttpOnly`, y la falta de `SameSite` o `SameSite=None`. Una cookie sin `Expires` ni `Max-Age` se señala a título informativo.
 
 ```bash
 proxyaudit scan https://proxy.example.com

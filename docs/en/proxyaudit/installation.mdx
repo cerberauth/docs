@@ -58,6 +58,14 @@ tar -xzf proxyaudit_Linux_x86_64.tar.gz proxyaudit
 sudo mv proxyaudit /usr/local/bin/
 ```
 
+### Nix
+
+The [CerberAuth Nix packages](https://github.com/cerberauth/nur-packages) repository provides `proxyaudit`, on Linux and macOS. Open a shell with it:
+
+```bash
+nix-shell -p '(import (builtins.fetchTarball "https://github.com/cerberauth/nur-packages/archive/main.tar.gz") {}).proxyaudit'
+```
+
 ## macOS
 
 ### Homebrew
@@ -151,4 +159,4 @@ Keep ProxyAudit up to date to get the latest checks and bug fixes.
 | Docker | `docker pull cerberauth/proxyaudit` |
 | Go | `go install github.com/cerberauth/proxyaudit@latest` |
 
-For the Linux packages and archives, download the latest release and install it with the same command as above.
+For the Linux packages and archives, download the latest release and install it with the same command as above. With Nix, the `nix-shell` command above picks up the latest package once Nix's download cache has expired.

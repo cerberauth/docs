@@ -30,11 +30,13 @@ Ces fichiers contiennent couramment des identifiants, des clés d'API, des noms 
 
 ## Comment le détecter ?
 
-Sonde une liste fixe de chemins liés à la configuration (`.env`, `nginx.conf`, `docker-compose.yml`, `.git/config`, `web.config`) à la recherche d'un contenu qui ressemble à de la configuration ou à des secrets plutôt qu'à la réponse « introuvable » habituelle du backend.
+Sonde les fichiers de configuration (`.env`, `nginx.conf`, `docker-compose.yml`, `.git/config`, `web.config`, `.DS_Store`) et les copies de sauvegarde ou temporaires (comme `.env.bak` ou `config.php~`), à la racine de l'hôte et sous le chemin de base de l'URL, à la recherche d'un contenu qui ressemble à de la configuration, à du code source ou à des secrets. Un résultat ne doit pas ressembler à la réponse d'un chemin aléatoire voisin, si bien que les routes attrape-tout ne signalent rien.
 
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` signale, à partir du fichier de configuration, un `root` nginx qui sert un répertoire système : voir [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/).
 
 ## Comment corriger ?
 

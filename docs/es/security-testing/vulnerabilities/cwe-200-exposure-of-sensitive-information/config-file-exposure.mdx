@@ -30,11 +30,13 @@ Estos archivos suelen contener credenciales, claves de API, nombres de host inte
 
 ## ¿Cómo detectarla?
 
-Sondea una lista fija de rutas relacionadas con la configuración (`.env`, `nginx.conf`, `docker-compose.yml`, `.git/config`, `web.config`) en busca de contenido que parezca configuración o secretos, en lugar de la respuesta habitual de no encontrado del backend.
+Sondea archivos de configuración (`.env`, `nginx.conf`, `docker-compose.yml`, `.git/config`, `web.config`, `.DS_Store`) y copias de seguridad o temporales (como `.env.bak` o `config.php~`), en la raíz del host y bajo la ruta base de la URL, en busca de contenido que parezca configuración, código fuente o secretos. Un resultado no debe parecerse a la respuesta de una ruta aleatoria contigua, así que las rutas comodín no notifican nada.
 
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` notifica, a partir del archivo de configuración, un `root` de nginx que sirve un directorio del sistema: consulta [Revisar la configuración](/es/docs/proxyaudit/configuration-lint/).
 
 ## ¿Cómo remediarla?
 
