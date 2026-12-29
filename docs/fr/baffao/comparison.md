@@ -2,7 +2,7 @@
 title: "Comparaison avec d'autres approches de session, de BFF et de proxy"
 description: Comment Baffao se compare à oauth2-proxy, Duende BFF, Curity Token Handler, au backend hébergé de FusionAuth et à mod_auth_openidc, et quand choisir lequel.
 sidebar:
-  order: 10
+  order: 12
 ---
 
 Comment Baffao se compare aux autres moyens de garder les tokens OAuth hors du navigateur. Les cellules concernant les
@@ -20,7 +20,7 @@ lien vers la documentation de l'éditeur.
 | Identité transmise à l'amont | En mode session : `x-baffao-sub` et les claims autorisés en en-têtes, et un JWT d'identité signé optionnel | `X-Forwarded-User`, `X-Forwarded-Email`, … (`pass_user_headers`) [1] | *non vérifié* | *non vérifié* | `/app/me` renvoie UserInfo [4] | Claims en en-têtes et/ou en variables d'environnement [5] |
 | Défense CSRF pour les appels d'API | En-tête personnalisé sur chaque requête, liste d'autorisation CORS, contrôles `Sec-Fetch-Site` et `Origin`, `SameSite=Strict` | Cookie CSRF pour le flux de connexion [1] ; pour les appels d'API *non vérifié* | En-tête `X-CSRF: 1` et cookies `SameSite` [2] | `SameSite=Strict` et CORS [3] ; en-tête personnalisé *non vérifié* | Cookies `SameSite=Lax` [4] ; le reste *non vérifié* | *non vérifié* |
 | PKCE | S256 uniquement | `plain` ou `S256`, configurable [1] | *non vérifié* | *non vérifié* | Oui [4] | `S256`, `plain` ou aucun, configurable [6] |
-| Stockage des sessions | Mémoire, Redis ou cookie chiffré | Cookie ou Redis [1] | Sessions côté serveur disponibles [2] | Cookies chiffrés (sans état) ou base de données (avec état) [3] | Cookies [4] | Cache serveur (shm, memcache, fichier, Redis) ou cookie client [6] |
+| Stockage des sessions | Mémoire, Redis, PostgreSQL ou cookie chiffré | Cookie ou Redis [1] | Sessions côté serveur disponibles [2] | Cookies chiffrés (sans état) ou base de données (avec état) [3] | Cookies [4] | Cache serveur (shm, memcache, fichier, Redis) ou cookie client [6] |
 | Rafraîchissement des tokens | Avant l'expiration et sur `401 invalid_token`, single-flight entre instances, rotation | `cookie_refresh`, non pris en charge par tous les fournisseurs [1] | Via la bibliothèque Access Token Management [2] | *non vérifié* | Endpoint `/app/refresh` [4] | `OIDCRefreshAccessTokenBeforeExpiry` [6] |
 | Déconnexion back-channel OIDC | Oui | Absent de la référence de configuration [1] | Oui [2] | *non vérifié* | *non vérifié* | Oui [5] |
 | Licence | MIT ou Apache-2.0 | MIT [7] | Licence commerciale pour un usage en production [2] | OAuth Agent d'exemple : Apache-2.0 [8] ; autres composants *non vérifié* | Fait partie de FusionAuth ; *non vérifié* | Apache-2.0, versions commerciales disponibles [5] |

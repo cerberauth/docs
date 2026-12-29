@@ -2,7 +2,7 @@
 title: "Modèle de menaces et consignes de déploiement"
 description: Les attaques contre lesquelles Baffao défend, ce qui reste de la responsabilité du déployeur, et les règles de déploiement à suivre en production.
 sidebar:
-  order: 7
+  order: 9
 ---
 
 Ce document associe les menaces de la [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017.html) (§6.1.4 pour le BFF,
@@ -53,7 +53,7 @@ Ce que l'amont doit croire et faire :
 | Un JavaScript malveillant vole les tokens | BFF : les tokens restent côté serveur, chiffrés au repos ; le cookie de session est `HttpOnly`. TMB : seuls des tokens d'accès de courte durée et à portée exacte sont renvoyés, jamais les refresh tokens. | Empêcher les XSS. Servir une Content-Security-Policy stricte (`static_files.content_security_policy`). |
 | Un JavaScript malveillant agit à la place de l'utilisateur (client hijacking) | Les requêtes sont limitées aux routes et méthodes de proxy explicites. Les limites de débit s'appliquent par session. La déconnexion révoque les tokens auprès du serveur d'autorisation. | Garder la liste d'autorisation du proxy minimale. Utiliser l'autorisation côté resource server. Utiliser une CSP. |
 | Un JavaScript malveillant déclenche une nouvelle connexion dans une iframe ou une popup pour obtenir des tokens frais | La transaction de connexion et les tokens restent côté serveur ; le callback ne fait que poser un cookie `HttpOnly`. | Faire refuser l'inclusion en frame par le serveur d'autorisation (`X-Frame-Options` / `frame-ancestors`). |
-| Falsification de requête inter-sites | En-tête personnalisé sur chaque requête protégée : aucune requête cross-origin simple ne peut le porter. CORS n'approuve que les origines listées. `Sec-Fetch-Site: cross-site` et une `Origin` étrangère sont rejetés. Cookie de session `SameSite=Strict`. La déconnexion est un `POST`. | Ne pas lister d'origines non fiables dans `cors.allowed_origins`. |
+| Falsification de requête inter-sites | En-tête personnalisé sur chaque requête protégée : aucune requête cross-origin simple ne peut le porter. En option, un token lié à la session ou un cookie signé « double-submit » (`csrf.mode`). CORS n'approuve que les origines listées. `Sec-Fetch-Site: cross-site` et une `Origin` étrangère sont rejetés. Cookie de session `SameSite=Strict`. La déconnexion est un `POST`. | Ne pas lister d'origines non fiables dans `cors.allowed_origins`. |
 | CSRF de connexion / injection de code d'autorisation | Transaction de connexion côté serveur, à usage unique, liée au navigateur par un cookie. Comparaison de `state` en temps constant. PKCE S256. `nonce` de l'ID Token. | — |
 | Mix-up de serveur d'autorisation (§9.3) | Validation de `iss` (RFC 9207), obligatoire quand il est annoncé. Correspondance exacte de l'issuer lors de la découverte. Un serveur d'autorisation par backend et une redirect URI. | Lancer une instance Baffao (ou une redirect URI) par serveur d'autorisation. |
 | Fixation de session | Les sessions ne sont créées qu'après un callback réussi, avec un nouvel identifiant de 256 bits. Toute session précédente est supprimée. | — |
@@ -93,7 +93,7 @@ ne lui faites confiance que depuis Baffao).
 - Terminez TLS devant Baffao et activez HSTS. `dev_mode` (qui autorise `http`) ne doit jamais être utilisé en
   production.
 - Générez les clés de chiffrement avec `openssl rand -base64 32`. Faites-les tourner en ajoutant une nouvelle clé en
-  tête (`k2:…,k1:…`) et en retirant l'ancienne après `session.max_lifetime_secs`.
+  tête (`k2:…,k1:…`) et en retirant l'ancienne après `session.max_lifetime_secs`. Faire tourner la première clé renouvelle aussi les tokens CSRF des modes `token` et `double_submit` ; le [client JavaScript](/fr/docs/baffao/javascript-client/) le gère.
 - Avec plus d'une instance, utilisez le stockage Redis ou PostgreSQL pour que sessions, transactions de connexion,
   verrous de rafraîchissement et limites de débit soient partagés.
 

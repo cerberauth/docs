@@ -2,7 +2,7 @@
 title: "Modelo de amenazas y guía de despliegue"
 description: Los ataques de los que defiende Baffao, lo que sigue siendo responsabilidad del operador y las reglas de despliegue que seguir en producción.
 sidebar:
-  order: 7
+  order: 9
 ---
 
 Este documento relaciona las amenazas de la [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017.html) (§6.1.4 para el BFF, §6.2.4 para el Token-Mediating Backend) con las defensas de Baffao y con lo que sigue siendo responsabilidad del operador. La declaración de conformidad requisito a requisito está en la [declaración de conformidad con RFC 10017](/es/docs/baffao/rfc10017-conformance/).
@@ -31,7 +31,7 @@ En qué debe confiar el upstream y qué debe hacer:
 | Un JavaScript malicioso roba tokens | BFF: los tokens se quedan en el servidor, cifrados en reposo; la cookie de sesión es `HttpOnly`. TMB: solo se devuelven tokens de acceso de corta duración y con el scope exacto, nunca tokens de actualización. | Evita el XSS. Sirve una Content-Security-Policy estricta (`static_files.content_security_policy`). |
 | Un JavaScript malicioso actúa como el usuario (client hijacking) | Las peticiones se limitan a rutas y métodos de proxy explícitos. Los límites de tasa se aplican por sesión. El cierre de sesión revoca los tokens en el servidor de autorización. | Mantén al mínimo la lista de permitidos del proxy. Usa la autorización en el servidor de recursos. Usa CSP. |
 | Un JavaScript malicioso lanza un nuevo inicio de sesión en un iframe o una ventana emergente para obtener tokens nuevos | La transacción de inicio de sesión y los tokens se quedan en el servidor; el callback solo define una cookie `HttpOnly`. | Haz que el servidor de autorización rechace el enmarcado (`X-Frame-Options` / `frame-ancestors`). |
-| Falsificación de petición en sitios cruzados | Cabecera personalizada en cada petición protegida, así que ninguna petición simple entre orígenes puede llevarla. CORS solo aprueba los orígenes enumerados. Se rechazan `Sec-Fetch-Site: cross-site` y los `Origin` ajenos. Cookie de sesión `SameSite=Strict`. El cierre de sesión es un `POST`. | No incluyas orígenes no fiables en `cors.allowed_origins`. |
+| Falsificación de petición en sitios cruzados | Cabecera personalizada en cada petición protegida, así que ninguna petición simple entre orígenes puede llevarla. Opcionalmente, un token vinculado a la sesión o una cookie firmada de doble envío (`csrf.mode`). CORS solo aprueba los orígenes enumerados. Se rechazan `Sec-Fetch-Site: cross-site` y los `Origin` ajenos. Cookie de sesión `SameSite=Strict`. El cierre de sesión es un `POST`. | No incluyas orígenes no fiables en `cors.allowed_origins`. |
 | CSRF de inicio de sesión / inyección de código de autorización | Transacción de inicio de sesión de un solo uso en el servidor, vinculada al navegador mediante una cookie. Comparación de `state` en tiempo constante. PKCE S256. `nonce` en el ID Token. | — |
 | Confusión de servidores de autorización (§9.3) | Validación de `iss` de RFC 9207 (obligatoria cuando se anuncia). Coincidencia exacta del emisor durante el descubrimiento. Un servidor de autorización por backend y una sola URI de redirección. | Ejecuta una instancia de Baffao (o URI de redirección) por cada servidor de autorización. |
 | Fijación de sesión | Las sesiones solo se crean tras un callback correcto, con un identificador nuevo de 256 bits. Cualquier sesión anterior se borra. | — |
@@ -61,7 +61,7 @@ Con el BFF, todo el tráfico de la API viene de las direcciones IP de Baffao, as
 ### Transporte y claves
 
 - Termina TLS delante de Baffao y activa HSTS. `dev_mode` (que permite `http`) nunca debe usarse en producción.
-- Genera las claves de cifrado con `openssl rand -base64 32`. Rótalas anteponiendo una clave nueva (`k2:…,k1:…`) y eliminando la antigua pasado `session.max_lifetime_secs`.
+- Genera las claves de cifrado con `openssl rand -base64 32`. Rótalas anteponiendo una clave nueva (`k2:…,k1:…`) y eliminando la antigua pasado `session.max_lifetime_secs`. Rotar la primera clave también renueva los tokens CSRF de los modos `token` y `double_submit`; el [cliente de JavaScript](/es/docs/baffao/javascript-client/) lo gestiona.
 - Con más de una instancia, usa almacenamiento Redis o PostgreSQL para compartir las sesiones, las transacciones de inicio de sesión, los bloqueos de actualización y los límites de tasa.
 
 ### Modo de sesión en cookie

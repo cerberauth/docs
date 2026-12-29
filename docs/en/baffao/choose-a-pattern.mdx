@@ -28,7 +28,7 @@ When more than one answer fits, prefer the least exposed option: **BFF, then ses
 
 ## Backend For Frontend
 
-Choose it by default for a single-page application. The browser calls `/baffao/api/orders/42`, Baffao authenticates the request and forwards it with the access token. Because tokens never leave the server, stealing them with XSS is not possible.
+Choose it by default for a single-page application. The browser calls `/baffao/api/orders/42`, Baffao authenticates the request and forwards it with the access token. Because tokens never leave the server, stealing them with XSS is not possible. The [JavaScript client](/docs/baffao/javascript-client/) does these calls for you.
 
 Consider:
 
@@ -49,7 +49,7 @@ Consider:
 
 ## Token-Mediating Backend
 
-Choose it only when the frontend really has to call resource servers itself. Baffao keeps the refresh token and hands out access tokens that are limited to the scopes and resources you allow.
+Choose it only when the frontend really has to call resource servers itself. Baffao keeps the refresh token and hands out access tokens that are limited to the scopes and resources you allow. In the frontend, `getToken` of the [JavaScript client](/docs/baffao/javascript-client/) requests and caches them.
 
 Consider:
 

@@ -1,0 +1,120 @@
+---
+title: Instalación
+description: Instala baffao-server como imagen de contenedor desde Docker Hub o GitHub Container Registry, con Cargo o desde el código fuente, y después verifícalo y actualízalo.
+sidebar:
+  order: 5
+---
+
+import { Aside, Tabs, TabItem } from '@/components/docs'
+
+`baffao-server` se publica como imagen de contenedor y como crate de Rust. No hay binarios precompilados para descargar.
+
+## Docker
+
+La imagen se publica en GitHub Container Registry y Docker Hub para `linux/amd64`, `linux/arm64` y `linux/arm/v7`:
+
+```bash
+docker pull ghcr.io/cerberauth/baffao:0.1.0
+# o desde Docker Hub
+docker pull cerberauth/baffao:0.1.0
+```
+
+Las etiquetas son `0.1.0`, `0.1`, `0` y `latest`. En producción, fija la versión completa.
+
+La imagen lee su configuración de `/etc/baffao/config.json` (`BAFFAO_CONFIG`). El archivo incluido en la imagen solo contiene valores de ejemplo, así que monta el tuyo. Los secretos vienen del entorno, o de archivos con las variables `_FILE` (consulta [Secretos](/es/docs/baffao/configuration/#secretos)):
+
+```bash
+export BAFFAO_CLIENT_SECRET='…'
+export BAFFAO_ENCRYPTION_KEYS="k1:$(openssl rand -base64 32)"
+
+# Validar la configuración
+docker run --rm \
+  -v "$PWD/config/app.json:/etc/baffao/config.json:ro" \
+  -e BAFFAO_CLIENT_SECRET -e BAFFAO_ENCRYPTION_KEYS \
+  ghcr.io/cerberauth/baffao:0.1.0 check-config
+
+# Arrancar el servidor
+docker run -d --name baffao -p 127.0.0.1:3000:3000 \
+  -v "$PWD/config/app.json:/etc/baffao/config.json:ro" \
+  -e BAFFAO_CLIENT_SECRET -e BAFFAO_ENCRYPTION_KEYS \
+  ghcr.io/cerberauth/baffao:0.1.0
+```
+
+Guarda el valor de `BAFFAO_ENCRYPTION_KEYS` en tu gestor de secretos: con Redis, PostgreSQL o sesiones en cookie, las sesiones solo sobreviven a un reinicio si la clave no cambia.
+
+Algunas cosas que conviene saber sobre la imagen:
+
+- Se ejecuta con el usuario `nonroot`, así que los archivos de configuración y de secretos montados deben ser legibles por ese usuario.
+- Su comprobación de estado ejecuta [`baffao-server healthcheck`](/es/docs/baffao/cli/) contra `http://127.0.0.1:3000/healthz`. Si cambias el puerto de `server.listen`, sustituye la comprobación de estado.
+- El puerto de métricas escucha por defecto en `127.0.0.1:9090`, accesible solo desde dentro del contenedor. Configura `telemetry.metrics.listen` como `0.0.0.0:9090` para recogerlas desde fuera.
+- Envía datos de uso anónimos. Consulta [Telemetría](/es/docs/baffao/#telemetría) para desactivarlos.
+
+El repositorio incluye un [archivo Docker Compose con Redis](https://github.com/cerberauth/baffao/blob/v0.1.0/docker-compose.yml) para el desarrollo local, que construye la imagen desde el código fuente, y un [ejemplo para Docker Swarm con Traefik](https://github.com/cerberauth/baffao/blob/v0.1.0/docker-compose.prod.yml). El ejemplo de Swarm lee un archivo `config/production.json` que tienes que escribir tú.
+
+## Cargo y código fuente
+
+La compilación necesita Rust 1.89 o posterior y una cadena de herramientas de C. La construcción de la imagen Docker también instala CMake.
+
+<Tabs>
+  <TabItem label="Cargo">
+
+```bash
+cargo install baffao-server --version 0.1.0 --locked
+```
+
+  </TabItem>
+  <TabItem label="Desde el código fuente">
+
+```bash
+git clone --branch v0.1.0 https://github.com/cerberauth/baffao.git
+cd baffao
+cargo build --release -p baffao-server
+# el binario es ./target/release/baffao-server
+```
+
+  </TabItem>
+</Tabs>
+
+<Aside type="caution">
+  Instala `baffao-server`, no `baffao`. El crate `baffao` (`0.0.1`) es un prototipo anterior, con otra configuración.
+</Aside>
+
+Un binario que compiles lee `config/default.json` en el directorio actual, salvo que pases `--config`. No envía datos de uso.
+
+### Características de Cargo
+
+| Característica | Por defecto | Descripción |
+|---|---|---|
+| `redis` | Sí | Almacenamiento en Redis. |
+| `postgres` | Sí | Almacenamiento en PostgreSQL. |
+| `argvio` | Sí | Datos de uso anónimos. Solo los envían las compilaciones de las releases oficiales. |
+| `otel` | No | Exportación de trazas OTLP/HTTP. La imagen de contenedor no la incluye. |
+
+Por ejemplo, `cargo install baffao-server --version 0.1.0 --locked --features otel`.
+
+Los crates `baffao-core` y `baffao-backend` también se publican, para integrar Baffao en tu propia aplicación de Rust.
+
+## Verificar la instalación
+
+```bash
+baffao-server --version
+```
+
+```text
+baffao-server 0.1.0
+```
+
+Con el servidor en marcha, `GET /healthz` responde `200` con `ok`:
+
+```bash
+curl http://127.0.0.1:3000/healthz
+```
+
+## Actualizar
+
+Cambia la etiqueta de la imagen o la versión del crate. Con almacenamiento en PostgreSQL, ejecuta [`baffao-server migrate`](/es/docs/baffao/configuration/#postgresql) después de cada actualización: el servidor se niega a arrancar mientras haya migraciones pendientes.
+
+## Siguientes pasos
+
+- Registra tu cliente y escribe una configuración en [Primeros pasos](/es/docs/baffao/getting-started/).
+- Consulta todas las opciones en la [referencia de configuración](/es/docs/baffao/configuration/).

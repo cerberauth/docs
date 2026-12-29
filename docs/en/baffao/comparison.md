@@ -2,7 +2,7 @@
 title: "Comparison with other session, BFF and proxy approaches"
 description: How Baffao compares with oauth2-proxy, Duende BFF, Curity Token Handler, FusionAuth hosted backend and mod_auth_openidc, and when to choose which.
 sidebar:
-  order: 10
+  order: 12
 ---
 
 How Baffao compares with other ways of keeping OAuth tokens out of the browser. Cells for other projects were
@@ -19,7 +19,7 @@ requests with a link to the vendor documentation.
 | Identity passed to the upstream | In session mode: `x-baffao-sub` and allow-listed claims as headers, and an optional signed identity JWT | `X-Forwarded-User`, `X-Forwarded-Email`, … (`pass_user_headers`) [1] | *unverified* | *unverified* | `/app/me` returns UserInfo [4] | Claims as headers and/or environment variables [5] |
 | CSRF defense for API calls | Custom header on every request, CORS allow-list, `Sec-Fetch-Site` and `Origin` checks, `SameSite=Strict` | CSRF cookie for the login flow [1]; for API calls *unverified* | `X-CSRF: 1` header and `SameSite` cookies [2] | `SameSite=Strict` and CORS [3]; custom header *unverified* | `SameSite=Lax` cookies [4]; other *unverified* | *unverified* |
 | PKCE | S256 only | `plain` or `S256`, configurable [1] | *unverified* | *unverified* | Yes [4] | `S256`, `plain` or none, configurable [6] |
-| Session storage | Memory, Redis, or encrypted cookie | Cookie or Redis [1] | Server-side sessions available [2] | Encrypted cookies (stateless) or a database (stateful) [3] | Cookies [4] | Server cache (shm, memcache, file, Redis) or client cookie [6] |
+| Session storage | Memory, Redis, PostgreSQL, or encrypted cookie | Cookie or Redis [1] | Server-side sessions available [2] | Encrypted cookies (stateless) or a database (stateful) [3] | Cookies [4] | Server cache (shm, memcache, file, Redis) or client cookie [6] |
 | Token refresh | Before expiry and on `401 invalid_token`, single-flight across instances, rotation | `cookie_refresh`, not supported by every provider [1] | Through the Access Token Management library [2] | *unverified* | `/app/refresh` endpoint [4] | `OIDCRefreshAccessTokenBeforeExpiry` [6] |
 | OIDC back-channel logout | Yes | Not in the configuration reference [1] | Yes [2] | *unverified* | *unverified* | Yes [5] |
 | License | MIT or Apache-2.0 | MIT [7] | Commercial license for production use [2] | Example OAuth Agent: Apache-2.0 [8]; other components *unverified* | Part of FusionAuth; *unverified* | Apache-2.0, commercial builds available [5] |

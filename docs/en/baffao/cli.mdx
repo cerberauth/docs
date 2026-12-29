@@ -1,0 +1,61 @@
+---
+title: Command line
+description: Commands, flags and exit codes of baffao-server to serve, check the configuration, migrate PostgreSQL storage and probe a running server.
+sidebar:
+  order: 7
+---
+
+`baffao-server` runs the server, and also checks a configuration, migrates the storage and probes a running instance.
+
+## Usage
+
+```bash
+baffao-server [OPTIONS] [COMMAND]
+```
+
+| Command | Description |
+|---|---|
+| `serve` | Runs the server. This is the default command. |
+| `check-config` | Validates the configuration, discovers the authorization server, prints warnings and exits. With Redis or PostgreSQL storage, it also connects to the storage. |
+| `migrate` | Creates or upgrades the [PostgreSQL schema](/docs/baffao/configuration/#postgresql) and exits. With other storage types there is nothing to migrate. |
+| `healthcheck` | Calls the `/healthz` endpoint of a running server, for container health checks. |
+| `help` | Prints the help of a command. |
+
+## Flags
+
+| Flag | Command | Default | Description |
+|---|---|---|---|
+| `-c`, `--config <path>` | All | `config/default.json` | Configuration file. Also set with `BAFFAO_CONFIG`, which the container image sets to `/etc/baffao/config.json`. |
+| `--sqa-opt-out` | All | `false` | Opts out of the anonymous [usage data](/docs/baffao/#telemetry). |
+| `--url <url>` | `healthcheck` | `http://127.0.0.1:3000/healthz` | URL to probe. It gives up after 3 seconds. |
+| `-h`, `--help` | All | | Prints the help. |
+| `-V`, `--version` | Root | | Prints the version. |
+
+Any configuration value can also be overridden with a `BAFFAO__SECTION__KEY` environment variable, see the [configuration reference](/docs/baffao/configuration/).
+
+## Examples
+
+```bash
+# Validate a configuration before deploying it
+baffao-server --config config/app.json check-config
+
+# Run the server
+baffao-server --config config/app.json serve
+
+# Prepare the PostgreSQL schema
+BAFFAO_POSTGRES_URL='postgres://baffao:…@db.internal/baffao?sslmode=require' \
+  baffao-server --config config/app.json migrate
+
+# Probe a server listening on another port
+baffao-server healthcheck --url http://127.0.0.1:8080/healthz
+```
+
+The secrets the commands need are described in [Secrets](/docs/baffao/configuration/#secrets).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success. |
+| `1` | Failure: invalid configuration, missing secret, unreachable authorization server or storage, pending migrations or unhealthy server. |
+| `2` | Invalid command line. |

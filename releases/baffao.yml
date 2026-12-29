@@ -4,4 +4,21 @@ repo: cerberauth/baffao
 docs:
   - baffao
 since: 2026-12-16
-releases: {}
+releases:
+  v0.1.0:
+    published: 2026-12-28T22:12:21Z
+    status: documented
+    docs:
+      - baffao/authorization-server-checklist.md
+      - baffao/choose-a-pattern.mdx
+      - baffao/cli.mdx
+      - baffao/comparison.md
+      - baffao/configuration.md
+      - baffao/getting-started.mdx
+      - baffao/how-it-works.mdx
+      - baffao/index.mdx
+      - baffao/installation.mdx
+      - baffao/javascript-client.mdx
+      - baffao/rfc10017-conformance.md
+      - baffao/threat-model.md
+    pr: 17

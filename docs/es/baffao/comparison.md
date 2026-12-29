@@ -2,7 +2,7 @@
 title: "Comparativa con otros enfoques de sesión, BFF y proxy"
 description: Cómo se compara Baffao con oauth2-proxy, Duende BFF, Curity Token Handler, el backend alojado de FusionAuth y mod_auth_openidc, y cuándo elegir cada uno.
 sidebar:
-  order: 10
+  order: 12
 ---
 
 Cómo se compara Baffao con otras formas de mantener los tokens OAuth fuera del navegador. Las celdas de otros proyectos se comprobaron con su propia documentación el 2026-12-07 (fuentes al final). Una celda marcada como *sin verificar* no se encontró en esa documentación: puede que esté soportado, pero no lo afirmamos ni lo negamos. Se agradecen las correcciones mediante pull requests con un enlace a la documentación del proveedor.
@@ -16,7 +16,7 @@ Cómo se compara Baffao con otras formas de mantener los tokens OAuth fuera del 
 | Identidad que se pasa al upstream | En modo de sesión: `x-baffao-sub` y los claims permitidos como cabeceras, y un JWT de identidad firmado opcional | `X-Forwarded-User`, `X-Forwarded-Email`, … (`pass_user_headers`) [1] | *sin verificar* | *sin verificar* | `/app/me` devuelve UserInfo [4] | Claims como cabeceras y/o variables de entorno [5] |
 | Defensa CSRF en las llamadas a API | Cabecera personalizada en cada petición, lista de permitidos CORS, comprobación de `Sec-Fetch-Site` y `Origin`, `SameSite=Strict` | Cookie CSRF para el flujo de inicio de sesión [1]; para las llamadas a API, *sin verificar* | Cabecera `X-CSRF: 1` y cookies `SameSite` [2] | `SameSite=Strict` y CORS [3]; cabecera personalizada *sin verificar* | Cookies `SameSite=Lax` [4]; otras medidas *sin verificar* | *sin verificar* |
 | PKCE | Solo S256 | `plain` o `S256`, configurable [1] | *sin verificar* | *sin verificar* | Sí [4] | `S256`, `plain` o ninguno, configurable [6] |
-| Almacenamiento de sesiones | Memoria, Redis o cookie cifrada | Cookie o Redis [1] | Sesiones en el servidor disponibles [2] | Cookies cifradas (sin estado) o una base de datos (con estado) [3] | Cookies [4] | Caché en el servidor (shm, memcache, archivo, Redis) o cookie en el cliente [6] |
+| Almacenamiento de sesiones | Memoria, Redis, PostgreSQL o cookie cifrada | Cookie o Redis [1] | Sesiones en el servidor disponibles [2] | Cookies cifradas (sin estado) o una base de datos (con estado) [3] | Cookies [4] | Caché en el servidor (shm, memcache, archivo, Redis) o cookie en el cliente [6] |
 | Actualización de tokens | Antes de expirar y ante un `401 invalid_token`, single-flight entre instancias, con rotación | `cookie_refresh`, no soportado por todos los proveedores [1] | Mediante la biblioteca Access Token Management [2] | *sin verificar* | Endpoint `/app/refresh` [4] | `OIDCRefreshAccessTokenBeforeExpiry` [6] |
 | Cierre de sesión back-channel de OIDC | Sí | No aparece en la referencia de configuración [1] | Sí [2] | *sin verificar* | *sin verificar* | Sí [5] |
 | Licencia | MIT o Apache-2.0 | MIT [7] | Licencia comercial para uso en producción [2] | OAuth Agent de ejemplo: Apache-2.0 [8]; otros componentes *sin verificar* | Parte de FusionAuth; *sin verificar* | Apache-2.0, con compilaciones comerciales disponibles [5] |

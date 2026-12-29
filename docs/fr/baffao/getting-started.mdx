@@ -1,6 +1,6 @@
 ---
 title: Démarrer
-description: Enregistrez Baffao auprès de votre serveur d'autorisation, lancez-le en mode BFF et authentifiez un utilisateur depuis votre frontend avec trois appels fetch.
+description: Enregistrez Baffao auprès de votre serveur d'autorisation, lancez-le en mode BFF et authentifiez un utilisateur depuis votre frontend avec le client JavaScript.
 sidebar:
   order: 2
 ---
@@ -14,7 +14,7 @@ Ce pas-à-pas lance Baffao dans son mode recommandé, le **Backend For Frontend*
 Il vous faut :
 
 - Un serveur d'autorisation qui prend en charge le flux authorization code avec PKCE et publie ses métadonnées OpenID Connect ou OAuth 2.0, et le droit d'y enregistrer un client.
-- Une toolchain Rust pour compiler `baffao-server`, et `openssl` pour générer une clé.
+- Docker, ou une toolchain Rust pour compiler `baffao-server`, et `openssl` pour générer une clé.
 - Un frontend et une API. L'API accepte les tokens d'accès émis par votre serveur d'autorisation.
 
 <Steps>
@@ -33,13 +33,21 @@ Il vous faut :
 
    La [checklist du serveur d'autorisation](/fr/docs/baffao/authorization-server-checklist/) détaille chaque réglage et sa raison d'être. Conservez le client ID et le client secret.
 
-2. **Compiler le serveur**
+2. **Installer le serveur**
+
+   Avec Docker :
 
    ```bash
-   git clone https://github.com/cerberauth/baffao.git
-   cd baffao
-   cargo build --release -p baffao-server
+   docker pull ghcr.io/cerberauth/baffao:0.1.0
    ```
+
+   Ou avec un binaire installé avec Cargo :
+
+   ```bash
+   cargo install baffao-server --version 0.1.0 --locked
+   ```
+
+   Voir [Installation](/fr/docs/baffao/installation/) pour les autres options.
 
 3. **Écrire un fichier de configuration**
 
@@ -82,9 +90,23 @@ Il vous faut :
 
 5. **Vérifier la configuration, puis démarrer**
 
+   Avec Docker :
+
    ```bash
-   ./target/release/baffao-server --config config/app.json check-config
-   ./target/release/baffao-server --config config/app.json serve
+   docker run --rm -v "$PWD/config/app.json:/etc/baffao/config.json:ro" \
+     -e BAFFAO_CLIENT_SECRET -e BAFFAO_ENCRYPTION_KEYS \
+     ghcr.io/cerberauth/baffao:0.1.0 check-config
+
+   docker run -p 127.0.0.1:3000:3000 -v "$PWD/config/app.json:/etc/baffao/config.json:ro" \
+     -e BAFFAO_CLIENT_SECRET -e BAFFAO_ENCRYPTION_KEYS \
+     ghcr.io/cerberauth/baffao:0.1.0
+   ```
+
+   Ou avec un binaire installé avec Cargo :
+
+   ```bash
+   baffao-server --config config/app.json check-config
+   baffao-server --config config/app.json serve
    ```
 
    `check-config` contacte votre serveur d'autorisation, valide ses métadonnées et affiche des avertissements, par exemple quand PKCE ou la révocation de tokens ne sont pas annoncés.
@@ -97,21 +119,34 @@ Il vous faut :
 
 7. **Appeler Baffao depuis votre frontend**
 
-   Chaque requête vers les endpoints de session, de token, de déconnexion et de proxy porte l'en-tête `X-Baffao-CSRF: 1`. Un navigateur ne peut pas ajouter d'en-tête personnalisé à un formulaire ou un lien cross-site, ce qui bloque la falsification de requête inter-sites.
+   Baffao sert un [client JavaScript](/fr/docs/baffao/javascript-client/) configuré comme le serveur. Importez-le depuis un `<script type="module">` :
+
+   ```js
+   import { baffao } from '/baffao/.well-known/baffao.js'
+
+   // 1. L'utilisateur est-il connecté ? Les claims sont limités à oauth.session_claims.
+   const session = await baffao.checkSession()
+   if (!session.authenticated) baffao.login(location.pathname)
+
+   // 2. Appelez votre API via le proxy. Le navigateur ne voit jamais de token.
+   const order = await baffao.fetch('/orders/42').then((r) => r.json())
+
+   // 3. Déconnexion.
+   await baffao.logout()
+   ```
+
+   Vous pouvez aussi appeler les endpoints vous-même. Chaque requête vers les endpoints de session, de token, de déconnexion et de proxy porte alors l'en-tête `X-Baffao-CSRF: 1`. Un navigateur ne peut pas ajouter d'en-tête personnalisé sur un formulaire ou un lien inter-sites, et c'est ce qui bloque la falsification de requête inter-sites.
 
    ```js
    const csrf = { 'X-Baffao-CSRF': '1' }
 
-   // 1. L'utilisateur est-il connecté ? Les claims sont limités à oauth.session_claims.
    const session = await fetch('/baffao/auth/check', { headers: csrf }).then((r) => r.json())
    if (!session.authenticated) {
      location.href = '/baffao/auth/login?return_to=' + encodeURIComponent(location.pathname)
    }
 
-   // 2. Appelez votre API via le proxy. Le navigateur ne voit jamais de token.
    const order = await fetch('/baffao/api/orders/42', { headers: csrf }).then((r) => r.json())
 
-   // 3. Déconnexion.
    const { logout_url } = await fetch('/baffao/auth/logout', { method: 'POST', headers: csrf }).then((r) => r.json())
    location.href = logout_url
    ```
@@ -125,7 +160,7 @@ Il vous faut :
 
 ## Ce que votre frontend peut appeler
 
-Tous les chemins sont sous `base_path` (`/baffao` par défaut).
+Tous les chemins sont sous `base_path` (`/baffao` par défaut), sauf `/healthz`.
 
 | Endpoint | Rôle | En-tête CSRF requis |
 |---|---|---|
@@ -135,10 +170,14 @@ Tous les chemins sont sous `base_path` (`/baffao` par défaut).
 | `POST /auth/logout` | Révoque les tokens, termine la session et renvoie `{ "logout_url": "…" }`. | Oui |
 | `ANY /api/{route}/…` | Proxy vers les API amont que vous avez autorisées (mode BFF). | Oui |
 | `POST /auth/token` | Renvoie un token d'accès pour une portée autorisée (mode Token-Mediating Backend uniquement). | Oui |
+| `GET /.well-known/baffao.js` | Le [client JavaScript](/fr/docs/baffao/javascript-client/). | Non |
+| `POST /auth/backchannel-logout` | Appelé par le serveur d'autorisation, avec `oauth.backchannel_logout`. | Non |
+| `GET /jwks.json` | Clés publiques du JWT d'identité (mode session seule avec `upstream.identity_jwt`). | Non |
+| `GET /healthz` | Vérification de santé, à la racine. | Non |
 
 ## L'essayer en local avec Ory Hydra
 
-Le dépôt fournit une configuration Docker Compose qui exécute Ory Hydra comme serveur d'autorisation, avec les commandes d'enregistrement du client et une configuration Baffao. Elle nécessite `"dev_mode": true`, qui autorise `http` et ne doit jamais être utilisé en production. Voir [examples/hydra-example](https://github.com/cerberauth/baffao/tree/main/examples/hydra-example).
+Le dépôt fournit une configuration Docker Compose qui exécute Ory Hydra comme serveur d'autorisation, avec les commandes d'enregistrement du client et une configuration Baffao. Elle nécessite `"dev_mode": true`, qui autorise `http` et ne doit jamais être utilisé en production. Voir [examples/hydra-example](https://github.com/cerberauth/baffao/tree/v0.1.0/examples/hydra-example).
 
 ## Étapes suivantes
 
