@@ -958,6 +958,25 @@ if err != nil {
 }
 ```
 
+#### Checks
+
+Enumera las comprobaciones registradas sin ejecutarlas, por ejemplo para describir qué ejecuta un motor.
+
+```go
+func (e *Engine) Checks() []Check
+```
+
+**Devuelve:** las comprobaciones añadidas con `WithChecks` y `Register`, en el orden de registro (el orden de ejecución, en cambio, sigue `DependsOn`). Las comprobaciones de un `Scenario` no están incluidas. Si `New` rechazó las comprobaciones de `WithChecks`, no se devuelve ninguna de ellas, y `Run` devuelve el motivo.
+
+El slice devuelto es una copia: reordenarlo, o asignar un campo de una de sus comprobaciones, no cambia el motor. La copia es superficial, así que los campos de tipo slice como `Tags`, `DependsOn` y `Findings` siguen compartiendo los datos del motor. Trátalos como de solo lectura.
+
+**Ejemplo:**
+```go
+for _, check := range engine.Checks() {
+  fmt.Println(check.ID, check.Name)
+}
+```
+
 #### Run
 
 Ejecuta todas las comprobaciones registradas contra un objetivo, opcionalmente reducidas para esta llamada mediante `RunOption`.
