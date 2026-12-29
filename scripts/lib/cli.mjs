@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 //   -d, --data string   Description (default "x")
 //       --force[=true|false]   Description
 const flagLine =
-  /^\s+(?:-(\w),\s+)?--([\w.-]+)(?:\[=[^\]]*\])?(?:\s+([A-Za-z][\w]*))?(?:\s{2,}(.*))?$/
+  /^\s+(?:-(\w),\s+)?--([\w.-]+)(?:\[=[^\]]*\])?(?: ([A-Za-z]\w*(?: \w+)*))?(?:\s{2,}(.*))?$/
 
 function parseFlag(line, inherited) {
   const match = line.match(flagLine)

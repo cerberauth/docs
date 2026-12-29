@@ -30,7 +30,8 @@ Paths are relative to the repository root.
 
 `npm ci`, an authenticated `gh`, and the tool's repository checked out next to
 this one (`../<repo>`, or `CERBERAUTH_SOURCES`). Go is needed for the CLI check
-of the security tools. Set `OUT` to your scratchpad: the reports go there.
+of the tools that have a CLI reference. Set `OUT` to your scratchpad, the same
+one for `review` and `record`: the reports and the checklist go there.
 
 ## Workflow
 
@@ -42,9 +43,12 @@ of the security tools. Set `OUT` to your scratchpad: the reports go there.
    node .claude/skills/document-release/release.mjs list
    ```
 
-   Work on `docs/release-tracking` if the weekly pull request
-   (`docs: document the pending releases`) exists, otherwise on a new
-   `docs/<tool>-<version>` branch.
+   Always work on a new `docs/<tool>-<version>` branch created from a freshly
+   fetched `origin/main`, and open its own pull request, even when the weekly
+   one (`docs: document the pending releases`, branch `docs/release-tracking`)
+   exists. That branch can be behind `main` and miss whole locales, so never
+   commit to it. Cover every pending release of the tool in one go, and take the
+   ledger entries `releases:sync` adds for other tools out of your change.
 
 2. **Review the release.** The tag defaults to the oldest pending one:
 
@@ -63,31 +67,56 @@ of the security tools. Set `OUT` to your scratchpad: the reports go there.
      tool has `docs/fr/` or `docs/es/` pages;
    - **the removed identifiers that the docs still mention;**
    - **for the security tools, `scripts/cli-sync.mjs`** run against the tag,
-     which is exported to `$OUT/src/`.
+     which is exported to `$OUT/src/`;
+   - **for the other apps with a CLI reference, the flags that the page of
+     their command doesn't document**, in each locale.
 
-3. **Read the changes behind the notes.** The identifier list is a backstop,
-   not the scope. Go through every `feat:` line of the release notes: hooks,
-   storage backends and new providers often have no new flag. The source of
-   truth at the tag:
+   Next to the report are `<tool>-<tag>-changes.md` (release notes and pull
+   request descriptions) and `<tool>-<key>-checklist.md` (one line per entry).
+
+3. **Read every entry, in full.** Read the report and the `-changes.md` file
+   with the Read tool, to the last line. Shell output can be shortened or
+   summarized without saying so: never rely on it for release content, and if
+   what you got looks condensed, write it to a file and read that.
+
+   Go through the checklist one line at a time: `feat:`, `fix:` and the others.
+   A fix can change behaviour (what `validate` accepts, what `rollback`
+   deletes) without adding any identifier. Tick a line only after reading its
+   pull request, and end it with the page that documents it, or
+   `nothing to document: <why>`. An old page that already covers it counts
+   only once you have read that page. `record documented` refuses unticked
+   lines. The source of truth is the tag:
 
    ```bash
    git -C ../stubidp show v0.8.0:README.md
    git -C ../stubidp diff v0.7.0 v0.8.0 -- README.md skills
-   gh pr view 156 --repo cerberauth/stubidp --json title,body
+   git -C ../stubidp grep -n 'rollback' v0.8.0 -- bin src
    ```
 
-4. **Update the pages** of `docs/en/<tool>/` and, when they exist, `docs/fr/<tool>/`
-   and `docs/es/<tool>/`, following CONTRIBUTING.md (page structure, absolute
-   `/docs/`, `/fr/docs/` and `/es/docs/` links). Then re-run `review` until each remaining identifier is either
-   documented or deliberately left out (internal, test-only). Run the CI checks:
+4. **Update the pages** of `docs/en/<tool>/` and of every other locale that has
+   the tool (`ls -d docs/*/<tool>`), following CONTRIBUTING.md (page structure,
+   absolute `/docs/`, `/fr/docs/` and `/es/docs/` links).
+
+   - A new connector, command or option is not enough on its own. Search the
+     existing pages, guides included, for what the release makes false: lists of
+     sources, targets or drivers, "only", "not supported", "not exported",
+     "not carried over", and what a comparison table says the tool can't do.
+   - When a sentence names several connectors or commands, check each of them
+     in the code. A feature of "application targets" may apply to only some.
+   - Say what a feature was not tested against when its pull request says so,
+     or report it to the user.
+
+   Then re-run `review` until each remaining identifier and flag is documented
+   or deliberately left out (internal, test-only). Run the CI checks:
 
    ```bash
    .claude/skills/run-docs/smoke.sh ci
    ```
 
 5. **Record the outcome.** `documented` without `--docs` lists the pages of
-   the tool changed on the branch since `main`, committed or not. Both commands
-   validate the ledger afterwards:
+   the tool changed on the branch since `main`, committed or not. When one
+   branch documents several releases, pass `--docs` to give each its own pages.
+   Both commands validate the ledger afterwards:
 
    ```bash
    # after editing docs/en/harnessx/reference/api.mdx
@@ -97,7 +126,12 @@ of the security tools. Set `OUT` to your scratchpad: the reports go there.
 
    Commit the pages and `releases/<tool>.yml` together, then open the pull
    request (commit-style and create-pr skills). Put the pull request number in
-   `--pr` once it exists.
+   `--pr` once it exists. If the weekly branch touches the same ledger, tell the
+   user it will conflict once yours is merged.
+
+6. **Report** what was read, what has no documentation and why, and what was not
+   verified. Do not say a changelog was read, or a locale has no pages, without
+   having checked it in this session.
 
 ## Gotchas
 
@@ -123,6 +157,11 @@ existing tag`. The driver only warns about that. It stops if a tag it diffs
   until the tools release their `findings/`. See the run-docs skill.
 - `review` for a tool with a CLI reference takes about 15 s (it builds the
   binary). Pass `--no-cli` to skip that step.
+- The flag check accepts a flag that is in `reference/cli/index.mdx`, so put
+  the flags of every command (or of every `import`) there once. A page shared by
+  several commands has to name each one in backticks (`` `import devise` ``).
+- The checklist is written once and kept: delete it to start over, for instance
+  after the release notes were edited.
 
 ## Troubleshooting
 
@@ -132,6 +171,10 @@ existing tag`. The driver only warns about that. It stops if a tag it diffs
 - `<tool> is private: --reason must not name the release`: write the reason
   without the version.
 
+- `this branch is behind origin/main`: start the branch from `origin/main`, or
+  rebase onto it.
+- `N entries are unchecked`: finish step 3, don't tick lines in bulk.
+- `no .../checklist.md: run review first`: run `review` with the same `OUT`.
 - `<tool>: no pending release`: everything is recorded. Pass a tag to
   review it anyway, or run `npm run releases:sync` first.
 - `releases/<tool>.yml has no <tag>, run npm run releases:sync first`: the
