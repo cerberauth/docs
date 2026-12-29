@@ -1,0 +1,25 @@
+---
+title: diff firebase
+description: Rapprochez un fichier CMF d'un projet Firebase en service.
+---
+
+Recherche chaque utilisateur CMF dans le projet avec `accounts:lookup`, par son premier e-mail, sinon son premier numéro de téléphone, et signale les absents, ainsi que tout écart entre `blocked` dans le CMF et l'indicateur `disabled` du compte, ou entre l'état `verified` de l'e-mail et `emailVerified`. Un utilisateur sans e-mail ni numéro de téléphone ne peut pas être recherché et est listé comme `no identifier`.
+
+## Usage
+
+```sh
+iamigrate diff firebase --in users.cmf.jsonl.gz \
+  --project acme-prod --service-account ./service-account.json
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--project` | ID du projet Firebase (ou `$FIREBASE_PROJECT_ID` ; par défaut : le projet du compte de service) |
+| `--service-account` | Chemin du JSON de clé du compte de service (ou `$GOOGLE_APPLICATION_CREDENTIALS`) |
+| `--access-token` | Token d'accès OAuth2 (ou `$FIREBASE_ACCESS_TOKEN`) ; exclusif avec `--service-account` |
+| `--mapping` | Chemin du `mapping.yaml` : ses [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) `verify.lookup` et `verify.compare` (facultatif) |
+| `--report` | `import-report.json` de l'import vérifié : ses identifiants cibles, pour `verify.lookup: {strategy: target_id}`, et les utilisateurs qu'il a ignorés volontairement, qui ne sont pas recherchés (facultatif) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |

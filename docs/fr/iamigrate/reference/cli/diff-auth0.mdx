@@ -1,0 +1,37 @@
+---
+title: diff auth0
+description: Rapprochez un fichier CMF d'un tenant Auth0 en service.
+---
+
+Recherche chaque utilisateur CMF dans le tenant en service par e-mail (via l'endpoint Get Users by Email d'Auth0), ou, pour les utilisateurs sans e-mail, par nom d'utilisateur ou numéro de téléphone (via la recherche d'utilisateurs). Les utilisateurs sans e-mail, nom d'utilisateur ni numéro de téléphone ne peuvent pas être recherchés et sont listés comme `no identifier`.
+
+Chaque constat est indexé par le `source_id` CMF :
+
+- **Comptes** : le nombre d'utilisateurs du fichier CMF face au nombre trouvé dans le tenant. Ils diffèrent des utilisateurs manquants et `no identifier`.
+- **Manquants** : les utilisateurs introuvables dans le tenant.
+- **Écarts d'attributs** : pour les utilisateurs trouvés, chaque champ dont la valeur diffère du fichier CMF : `blocked`, `email_verified`, `username`, `given_name`, `family_name`, `name`, `nickname` et `picture`. Les champs de profil pour lesquels l'utilisateur CMF n'a pas de valeur sont ignorés, car Auth0 y met ses propres valeurs par défaut. Lorsqu'un e-mail correspond à des utilisateurs de plusieurs connexions, c'est celui créé par `import auth0` qui est comparé.
+
+La commande vérifie aussi les liens des comptes qui ont des [identités liées](/fr/docs/iamigrate/guides/linked-identities/).
+
+## Usage
+
+```sh
+iamigrate diff auth0 --in users.cmf.jsonl.gz --domain your-tenant.us.auth0.com --token $AUTH0_TOKEN
+# or with client credentials:
+iamigrate diff auth0 --in users.cmf.jsonl.gz --domain your-tenant.us.auth0.com --client-id $AUTH0_CLIENT_ID --client-secret $AUTH0_CLIENT_SECRET
+```
+
+Authentifiez-vous avec un token de la Management API (`--token`) ou avec le client ID et le secret d'une application Machine-to-Machine (`--client-id`/`--client-secret`). Les options sont prioritaires sur les variables d'environnement ; si `$AUTH0_TOKEN` et `$AUTH0_CLIENT_ID`/`$AUTH0_CLIENT_SECRET` sont toutes définies, le token est utilisé.
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--domain` | Domaine du tenant Auth0 (ou `$AUTH0_DOMAIN`) |
+| `--token` | Token de la Management API Auth0 (ou `$AUTH0_TOKEN`) |
+| `--client-id` | Client ID de l'application Machine-to-Machine (ou `$AUTH0_CLIENT_ID`). Avec `--client-secret`, iamigrate obtient lui-même le token de la Management API via le grant `client_credentials` et le renouvelle avant son expiration. Ne se combine pas avec `--token`. |
+| `--client-secret` | Secret client de l'application Machine-to-Machine (ou `$AUTH0_CLIENT_SECRET`) |
+| `--mapping` | Chemin du `mapping.yaml` : ses [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) `verify.lookup` et `verify.compare` (facultatif) |
+| `--report` | `import-report.json` de l'import vérifié : ses identifiants cibles, pour `verify.lookup: {strategy: target_id}`, et les utilisateurs qu'il a ignorés volontairement, qui ne sont pas recherchés (facultatif) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |

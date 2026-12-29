@@ -1,0 +1,145 @@
+---
+title: Migrer de Keycloak vers AWS Cognito
+description: Transférez les utilisateurs de Keycloak vers AWS Cognito avec iamigrate, avec ce qui est transféré, le traitement des hachages de mots de passe et des seconds facteurs, et les étapes pour exporter, valider, importer et vérifier.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide couvre le transfert d'utilisateurs de Keycloak vers AWS Cognito : ce qui est transféré ou non, comment leurs mots de passe et seconds facteurs sont traités, et les commandes à exécuter. Il s'en tient à ce qui est propre à cette paire. Le [guide d'export de Keycloak](/fr/docs/iamigrate/guides/export/keycloak/) et le [guide d'import d'AWS Cognito](/fr/docs/iamigrate/guides/import/cognito/) couvrent chaque côté en entier, avec une répétition avec des utilisateurs synthétiques.
+
+## Ce qui est transféré
+
+| | Keycloak vers AWS Cognito |
+| --- | --- |
+| **Mots de passe** | Non transférés : Cognito ne peut pas importer de hachage. Les utilisateurs réinitialisent leur mot de passe, ou un trigger Lambda le vérifie à la première connexion avec [`iamigrate verifier`](/fr/docs/iamigrate/guides/lazy-passwords/). |
+| **Seconds facteurs** | Non transférés : les utilisateurs s'enrôlent à nouveau sur AWS Cognito. |
+| **Identifiants d'utilisateur** | AWS Cognito génère de nouveaux identifiants. `target_ids` du rapport associe chaque `source_id` au nouveau. |
+
+L'export Keycloak laisse de côté :
+
+- Les appartenances aux groupes et aux rôles
+- Les liens vers les fournisseurs d'identité sociaux, sauf si vous nommez le fournisseur de la cible pour chacun dans la section `providers` de `mapping.yaml` (voir [Identités liées](/fr/docs/iamigrate/guides/linked-identities/))
+- Les credentials HOTP, pour lesquels le CMF n'a pas de type
+- Les actions requises, les consentements et les horodatages
+
+## Avant de commencer
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Un accès shell au serveur ou au conteneur Keycloak, pour exécuter `kc.sh export`. L'Admin REST API ne renvoie jamais les hachages de mots de passe, iamigrate lit donc un export de realm plutôt qu'une instance en service.
+- **AWS Cognito.** Un user pool (**utilisez un pool jetable pour la répétition**), des identifiants AWS autorisés à administrer ses utilisateurs, et l'envoi d'e-mails ou de SMS configuré sur le pool pour que les utilisateurs puissent réinitialiser leur mot de passe. Le [guide d'import](/fr/docs/iamigrate/guides/import/cognito/#1-pointer-iamigrate-vers-le-pool) le détaille.
+
+<Aside type="caution">
+  L'export contient des hachages de mots de passe et des données personnelles. Écrivez-le dans un emplacement à accès contrôlé, ne le commitez jamais, et supprimez-le une fois la migration terminée.
+</Aside>
+
+## 1. Exporter depuis Keycloak
+
+```sh
+# On the Keycloak host, or inside its container
+kc.sh export --dir /tmp/export --realm acme --users realm_file --http-management-port 9001
+
+# Copy the result out, then convert it
+iamigrate export --source keycloak --in ./realm-export --out ./export/
+```
+
+Les utilisateurs de comptes de service et ceux qu'iamigrate ne peut pas convertir sont ignorés et listés dans `manifest.json`. Le [guide d'export de Keycloak](/fr/docs/iamigrate/guides/export/keycloak/#1-exporter-le-realm) couvre l'exécution de `kc.sh export` à côté d'un serveur en service.
+
+L'export est un instantané : les utilisateurs créés et les mots de passe modifiés ensuite n'y figurent pas, prévoyez donc un gel ou un dernier réexport avant la bascule. Vérifiez dans `export/manifest.json` les `skipped_records`, car la commande se termine avec le code `0` même lorsque des utilisateurs sont ignorés, ainsi que les comptes par algorithme.
+
+## 2. Gérer les mots de passe
+
+Cognito n'a aucune API acceptant un hachage de mot de passe, les hachages PBKDF2 et Argon2 de Keycloak n'ont donc nulle part où aller. Chaque utilisateur est créé avec un mot de passe aléatoire que personne ne connaît et listé sous `requires_password_reset` dans le rapport d'import. `validate` ne considère pas le hachage comme un problème pour Cognito, il n'y a donc rien à retirer.
+
+Dites-leur d'utiliser **Forgot password**, ou déclenchez vous-même la réinitialisation avec `AdminResetUserPassword`, qui envoie un code à un e-mail ou un numéro de téléphone vérifié.
+
+Pour garder l'ancien mot de passe fonctionnel à la place, utilisez le trigger Lambda **Migrate user** de Cognito, qui vérifie auprès de l'ancien système le mot de passe saisi par l'utilisateur à sa première connexion. iamigrate ne le déploie pas, mais avec `hash.translate: {strategy: lazy}` l'import écrit les comptes à vérifier, et `iamigrate verifier serve` répond au trigger : voir [Conserver les mots de passe que la cible ne peut pas importer](/fr/docs/iamigrate/guides/lazy-passwords/).
+
+## 3. Gérer les seconds facteurs
+
+| Second facteur dans l'export | Sur AWS Cognito |
+| --- | --- |
+| TOTP (portable) | Non importé. L'utilisateur est créé et listé sous `requires_reenrollment`, et s'enrôle à nouveau après connexion. |
+| WebAuthn (marqué non portable) | Non importé. L'utilisateur est créé et listé dans le rapport pour suivi, et s'enrôle à nouveau après connexion. |
+| Codes de récupération (marqués non portables) | Non importés. L'utilisateur est créé et listé dans le rapport pour suivi, et s'enrôle à nouveau après connexion. |
+
+## 4. Adapter les données à AWS Cognito
+
+- **Choisissez l'identifiant sous lequel les utilisateurs sont créés.** Un pool qui connecte par e-mail ou téléphone a besoin de cet identifiant, un pool de noms d'utilisateur a besoin de `username_first` (définissez la stratégie `identity.primary` dans `mapping.yaml`). Par défaut : le premier e-mail, sinon le nom d'utilisateur, sinon le premier numéro de téléphone. Voir [Choisir l'identifiant](/fr/docs/iamigrate/guides/import/cognito/#2-choisir-lidentifiant-sous-lequel-les-utilisateurs-sont-créés).
+- **Les numéros de téléphone doivent être au format E.164** (`+14155550123`) et aucun e-mail, nom d'utilisateur ou numéro de téléphone ne peut apparaître deux fois. `validate` vérifie les deux.
+- **Les codes de réinitialisation nécessitent une adresse vérifiée.** Les utilisateurs réinitialisent leur mot de passe avec un code envoyé à un e-mail ou un numéro vérifié, vérifiez donc que les indicateurs de vérification de Keycloak sont repris (`validate` ne le fait pas).
+- **Les métadonnées ne sont pas importées par défaut.** Tous les autres attributs d'utilisateur arrivent dans `user_metadata`. Orientez ce dont vous avez besoin vers des attributs `custom:<name>` avec `target_fields` ou `metadata` dans `mapping.yaml`, et déclarez d'abord chaque attribut dans le schéma du pool : sinon Cognito rejette l'utilisateur.
+- **Les noms** sont repris comme attributs standard (`given_name`, `family_name`, `name`, `nickname`, `picture`, `locale`).
+
+## 5. Valider par rapport à AWS Cognito
+
+Définissez la cible dans le mapping généré, puis vérifiez l'export par rapport à ce que la cible peut importer. `validate` n'effectue aucun appel réseau :
+
+```sh
+iamigrate map --target cognito --mapping ./export/mapping.yaml
+iamigrate validate --in ./export/users.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target cognito
+```
+
+Corrigez chaque problème signalé à la source, ou dans les enregistrements CMF, et relancez jusqu'à un résultat sans erreur. Relisez aussi `mapping.yaml` : les clés de métadonnées personnalisées sont signalées sous `manual_steps` pour que vous les placiez, au lieu d'être devinées.
+
+## 6. Répéter, puis importer
+
+Faites d'abord une répétition. Suivez le [guide d'import d'AWS Cognito](/fr/docs/iamigrate/guides/import/cognito/) avec un jeu de test contenant les mêmes algorithmes de hachage et seconds facteurs que vos utilisateurs, sur une cible jetable, et connectez-vous avec quelques-uns des utilisateurs (voir [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Pour l'exécution réelle, pointez iamigrate vers AWS Cognito :
+
+```sh
+export COGNITO_USER_POOL_ID=eu-west-1_AbCdEfGhI
+export AWS_ACCESS_KEY_ID=...
+export AWS_SECRET_ACCESS_KEY=...
+```
+
+Prélevez un petit lot pilote, importez-le et vérifiez le résultat avant d'importer le reste :
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import cognito \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/canary-report.json
+```
+
+Connectez-vous avec quelques utilisateurs pilotes, puis importez le reste :
+
+```sh
+iamigrate import cognito \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/rest-report.json
+```
+
+La commande se termine avec le code `0` même lorsque des utilisateurs échouent. Lisez toujours les rapports : chaque utilisateur en échec est listé sous `failed` avec un code, et les listes de suivi (`requires_password_reset`, `requires_reenrollment`, etc.) indiquent qui doit avoir de vos nouvelles. Le [guide d'import](/fr/docs/iamigrate/guides/import/cognito/) explique chaque code.
+
+## 7. Vérifier
+
+Rapprochez le fichier avec la cible en service. La commande signale les utilisateurs qui y manquent et les écarts sur les champs qu'elle peut relire :
+
+```sh
+iamigrate diff cognito --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Il n'y a pas de mot de passe à prouver ici, vérifiez donc plutôt le parcours de réinitialisation : assurez-vous qu'un utilisateur de test peut définir un nouveau mot de passe sur AWS Cognito et se connecter.
+
+Cognito génère le `sub` de chaque utilisateur. `target_ids` du rapport associe chaque `source_id` à celui-ci. Si vos applications référencent les utilisateurs par l'ancien identifiant, conservez cette correspondance.
+
+## Bascule
+
+- Gelez les modifications dans Keycloak, réexportez et importez le fichier final.
+- Reconnectez ce que l'export ne transporte pas : les fournisseurs d'identité sociaux (nommez chacun dans `providers` pour transférer les liens), et les appartenances aux groupes et aux rôles. Pointez ensuite toutes les applications vers AWS Cognito.
+- Prévenez les utilisateurs de ce qui les attend. Ils doivent définir un nouveau mot de passe. Un second facteur qui n'a pas été transféré doit être enrôlé à nouveau.
+- Nettoyez la répétition. Supprimez les utilisateurs de répétition du user pool, ou utilisez un pool jetable.
+
+## Voir aussi
+
+- [Exporter les utilisateurs de Keycloak](/fr/docs/iamigrate/guides/export/keycloak/)
+- [Importer des utilisateurs dans AWS Cognito](/fr/docs/iamigrate/guides/import/cognito/)
+- Références de [`export`](/fr/docs/iamigrate/reference/cli/export/), [`validate`](/fr/docs/iamigrate/reference/cli/validate/) et [`map`](/fr/docs/iamigrate/reference/cli/map/)
+- [`import cognito`](/fr/docs/iamigrate/reference/cli/import-cognito/) et [`diff cognito`](/fr/docs/iamigrate/reference/cli/diff-cognito/)
+- [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)

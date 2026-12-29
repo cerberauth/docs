@@ -1,0 +1,315 @@
+---
+title: Hooks
+description: Réagissez aux événements d'une migration et confiez ses décisions par utilisateur à votre propre code.
+---
+
+Les hooks permettent de personnaliser une migration sans forker iamigrate. Il en existe deux sortes :
+
+- **Les événements** informent votre code de ce qui se passe : un job qui démarre, un état atteint, un export terminé, le résultat d'import de chaque utilisateur. Quelques-uns peuvent aussi arrêter l'étape (un *veto*) ou décider de son résultat (les problèmes de validate, les écarts de verify). Voir [Événements](/fr/docs/iamigrate/reference/hooks/events/).
+- **Les stratégies** confient à votre code une décision qu'iamigrate prend sinon lui-même : l'identifiant d'un utilisateur dans la cible, une transformation de valeur personnalisée, les utilisateurs exportés ou importés, la charge utile finale envoyée à la cible, la façon de rechercher les utilisateurs à la vérification. Chacune garde le comportement actuel tant que vous ne la configurez pas. Voir [Stratégies](/fr/docs/iamigrate/reference/hooks/strategies/).
+
+Votre code est joint par un **gestionnaire**. Le type de base est un **webhook** HTTP : iamigrate envoie en POST une requête JSON signée et lit la réponse dans le corps de la réponse. Un gestionnaire [`exec`](#gestionnaires-exec) dialogue à la place avec un programme local, et un gestionnaire [`cel`](#gestionnaires-cel) évalue des expressions dans le processus, on peut donc personnaliser une migration sans faire tourner de service. Les [gestionnaires en publication seule](#gestionnaires-en-publication-seule) envoient à la place les événements de notification à un broker de messages, à sens unique.
+
+Sans hook configuré, iamigrate se comporte exactement comme sans cette fonctionnalité.
+
+## Configuration
+
+Les gestionnaires et les événements se déclarent dans un fichier `hooks.yaml`, passé avec `--hooks` :
+
+```yaml
+version: 1
+handlers:
+  audit:
+    webhook:
+      url: https://hooks.example.com/iamigrate   # required: there is no default
+      secret_env: IAMIGRATE_HOOK_SECRET          # or secret_file, or secret_ref: a scheme://... reference
+      timeout: 10s                               # per try (default 10s)
+      retries: 3                                 # on a 5xx, a 429 or a network error (default 3, 0 for none)
+      batch_size: 100                            # users per request, for per-user hooks (default 100)
+events:
+  job.before_run: {handler: audit, on_failure: fail}
+  state.enter: {handler: audit}
+  import.after: {handler: audit}
+```
+
+Les stratégies se configurent dans [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/), puisqu'elles concernent les champs et les utilisateurs, et désignent les gestionnaires **par leur nom** :
+
+```yaml
+target: auth0
+ids:
+  target: {strategy: uuidv5, namespace: 6ba7b811-9dad-11d1-80b4-00c04fd430c8}
+transforms:
+  normalize_phone: {handler: audit}
+strategies:
+  import.payload: {handler: audit}
+```
+
+Un mapping ne peut contenir ni URL ni secret : il peut seulement sélectionner un gestionnaire que `hooks.yaml` déclare, et en nommer un qu'il ne déclare pas est une erreur. Les clés inconnues dans `hooks.yaml` sont aussi une erreur, un nom de hook mal orthographié échoue donc immédiatement au lieu de ne jamais se déclencher.
+
+`--hooks` est accepté par [`job`](/fr/docs/iamigrate/reference/cli/job/), [`serve`](/fr/docs/iamigrate/reference/cli/serve/), [`export`](/fr/docs/iamigrate/reference/cli/export/), [`validate`](/fr/docs/iamigrate/reference/cli/validate/), `import`, `diff` et [`ids assign`](/fr/docs/iamigrate/reference/cli/ids/). Le secret d'un gestionnaire est lu au démarrage de la commande, un secret manquant l'arrête donc avant toute étape.
+
+### `on_failure`
+
+Un appel de gestionnaire qui échoue encore après ses nouvelles tentatives, ou répond quelque chose qu'iamigrate ne peut pas utiliser, fait ce que dit son `on_failure` :
+
+| `on_failure` | Effet |
+| --- | --- |
+| `fail` | L'étape échoue, et le job aussi. C'est la valeur par défaut pour un événement veto ou decide, et pour une stratégie, car continuer sauterait le contrôle ou la décision que vous avez demandés. |
+| `ignore` | L'étape continue avec le comportement intégré. C'est la valeur par défaut pour un événement notify. |
+
+Dans les deux cas, l'échec est enregistré sur le job (voir [Résultats](#résultats)).
+
+### Plusieurs gestionnaires par événement
+
+Un événement accepte une référence, ou une liste, un même événement peut donc aller vers un webhook d'audit et un second récepteur sans relais intermédiaire. Les fichiers existants continuent de fonctionner sans changement.
+
+```yaml
+events:
+  job.done: [{handler: audit}, {handler: chat}]
+  import.user.result:
+    - {handler: audit}
+    - {handler: followups, filter: {outcome: succeeded, follow_ups: password_reset}}
+```
+
+Le sens d'une liste dépend du type de l'événement (voir [Événements](/fr/docs/iamigrate/reference/hooks/events/)) :
+
+| Type | Plusieurs gestionnaires |
+| --- | --- |
+| notify | Chaque gestionnaire est appelé, dans l'ordre, quoi qu'aient fait les autres, chacun avec son `on_failure`, ses lots et son [résultat](#résultats) enregistré. L'étape échoue si l'un d'eux a échoué avec `on_failure: fail` |
+| veto | Chaque gestionnaire doit autoriser : ils sont appelés dans l'ordre, et le premier qui oppose son veto, ou échoue avec `on_failure: fail`, arrête l'étape, les suivants ne sont donc pas appelés |
+| decide | Exactement un gestionnaire : sa réponse est interprétée par l'étape. Une liste est une erreur de configuration |
+
+Les stratégies sont déléguées à exactement un gestionnaire, dans `mapping.yaml`.
+
+Avec plusieurs gestionnaires, l'`event_id` de chacun est aussi dérivé du nom du gestionnaire, deux d'entre eux publiant vers la même file ne dédupliquent donc pas les événements l'un de l'autre. Ils restent les mêmes à chaque exécution, y compris celle d'un job repris. Un gestionnaire ne peut être listé qu'une fois par événement.
+
+### `filter`
+
+Une référence à un événement notify par utilisateur (`import.user.result`) peut ne garder que certains éléments. `filter` associe un champ d'élément à une valeur, ou à une liste de valeurs ; un élément est envoyé lorsque chaque champ a l'une d'elles (un champ de type liste, comme `follow_ups`, lorsque l'un de ses éléments l'a). Un appel n'est fait que pour un gestionnaire à qui il reste des éléments, un filtre qui ne correspond à rien n'envoie donc rien. Les champs sont ceux d'un [élément](/fr/docs/iamigrate/reference/hooks/events/#importuserresult-notify).
+
+### Gestionnaires exec
+
+Un gestionnaire `exec` exécute un programme local et dialogue avec lui en lignes JSON : une enveloppe par ligne sur son entrée standard, une réponse par ligne sur sa sortie standard.
+
+```yaml
+handlers:
+  custom:
+    exec:
+      command: [python3, /srv/migration/hook.py]   # required; no shell
+      env: [PYTHONPATH, MODE=strict]               # the program's whole environment (default none)
+      timeout: 10s                                 # per call (default 10s)
+      retries: 3                                   # on a crash, a closed output or a timeout (default 3, 0 for none)
+      batch_size: 100                              # users per line, for per-user hooks (default 100)
+```
+
+```python
+import json, sys
+
+for line in sys.stdin:
+    env = json.loads(line)                         # the envelope, as a webhook gets it
+    if env["hook"] == "import.before":
+        print(json.dumps({"allow": True}), flush=True)
+    else:
+        print(flush=True)                          # an empty answer
+```
+
+Le programme est démarré lorsque le premier appel en a besoin, un processus par gestionnaire, et reste actif pour le reste de l'exécution : les appels se font un à la fois, une ligne en entrée et une ligne en sortie, **videz donc toujours le tampon** après chaque réponse. Les réponses ont le même sens que pour un webhook (voir [Réponses](#réponses)). Une ligne vide, ou `null`, est une réponse vide ; `{"error": "..."}` fait échouer l'appel, que `on_failure` traite alors, et il n'est pas réessayé puisque le programme a répondu.
+
+- Le programme est exécuté sans shell, avec exactement l'environnement que liste `env` : `NAME` transmet la valeur de `NAME` d'iamigrate, `NAME=value` en définit une. Il ne reçoit jamais les identifiants d'accès que les connecteurs d'iamigrate lisent dans le leur, sauf si vous les listez.
+- Un appel qui n'obtient pas sa réponse dans le `timeout`, ou trouve le programme mort, le tue et recommence sur un nouveau, jusqu'à `retries` fois. Un job repris déclenche à nouveau ses événements avec le même `event_id`, le programme peut donc voir un appel deux fois.
+- Sa sortie d'erreur est retransmise à celle d'iamigrate, chaque ligne préfixée par `hook exec <program>:`.
+- À la fin de la commande, iamigrate ferme l'entrée du programme, ce qu'un programme lisant jusqu'à la fin prend comme signal de sortie, et le tue sinon.
+
+Un gestionnaire `exec` ne peut être déclaré que dans `hooks.yaml` : les paramètres d'un job et son mapping ne peuvent pas en ajouter, ils ne font que nommer des gestionnaires. Un serveur l'exécute avec son propre utilisateur pour chaque job, [`serve`](/fr/docs/iamigrate/reference/cli/serve/) refuse donc un `hooks.yaml` qui en contient un sauf s'il est démarré avec `--allow-exec-hooks`.
+
+### Gestionnaires CEL
+
+Un gestionnaire `cel` évalue des expressions [Common Expression Language](https://cel.dev) dans le processus : une transformation ou une décision simple sans programme ni service.
+
+```yaml
+handlers:
+  rules:
+    cel:
+      expressions:
+        import.before: '{"allow": size(data.users) <= 10000, "reason": "run in smaller batches"}'
+        id.target: '{"id": "u-" + user.email.lowerAscii()}'
+events:
+  import.before: {handler: rules}
+```
+
+Chaque hook a une expression, et sa valeur est la réponse, sous la même forme que la réponse d'un webhook. Un `hooks.yaml` qui ne compile pas, nomme quelque chose qui n'est pas un point de hook, ou dont le gestionnaire n'a pas d'expression pour un hook sur lequel il est défini est une erreur au chargement, pas en cours d'exécution.
+
+Pour un événement, l'expression s'exécute une fois et voit :
+
+| Variable | Signification |
+| --- | --- |
+| `data` | Le `data` de l'enveloppe, [ce que l'événement envoie](/fr/docs/iamigrate/reference/hooks/events/) |
+| `hook`, `job_id`, `state`, `event_id` | Les champs de l'enveloppe (`""` lorsqu'elle n'en a pas) |
+| `batch` | `{"index": n, "size": n}`, une map vide lorsque l'appel n'en a pas |
+
+Pour une stratégie, elle s'exécute une fois **par élément** du lot, et iamigrate construit lui-même la réponse `{"results": {...}}`. Elle voit `item` (et `user`, identique, pour les stratégies sur les utilisateurs), `key` (la clé de l'élément, son `source_id` pour un utilisateur), et `hook`, `job_id`, `state`, `event_id`.
+
+Les fonctions CEL standard sont disponibles, avec les extensions de chaînes, listes, mathématiques et encodeurs (`lowerAscii()`, `split()`, `base64.encode()`, ...). Les nombres entiers des données sont des entiers. Une expression en erreur à l'exécution (`data.missing.key`) fait échouer l'appel, que `on_failure` traite alors.
+
+### Gestionnaires de notification
+
+`slack`, `teams` et `email` transforment les événements de niveau job en messages pour des personnes : voir [Notifications](/fr/docs/iamigrate/reference/hooks/notifications/).
+
+### Gestionnaires en publication seule
+
+Un broker de messages est à sens unique : publier ne peut pas renvoyer `{"allow": false}` ni le `{"results": ...}` d'une stratégie. Un type de gestionnaire qui ne fait que publier est donc réservé aux seuls **événements de notification**. `hooks.yaml` et `mapping.yaml` sont rejetés, en nommant le gestionnaire et le hook, lorsqu'un tel gestionnaire est défini sur un événement veto ou decide, ou se voit déléguer une stratégie :
+
+```
+handlers: handler "bus" (kafka) only publishes and can't answer: veto event import.before needs an answer
+```
+
+Les événements de notification sont `state.enter`, `state.exit`, `job.done`, `job.failed`, `import.chunk.after`, `import.user.result` et `import.after`. `import.user.result` est la façon dont un système en aval récupère les suites de chaque utilisateur (`password_reset`, `reenrollment`, `recovery_code_regen`), et un [`filter`](#filter) le restreint aux utilisateurs qui l'intéressent. Plusieurs gestionnaires peuvent partager un événement (voir ci-dessus), y compris un broker à côté d'un webhook.
+
+Chaque type en publication seule accepte ces clés à côté des siennes :
+
+| Clé | Signification |
+| --- | --- |
+| `format` | `iamigrate` (par défaut) : l'[enveloppe](#requêtes-webhook) en JSON. `cloudevents` : un événement [CloudEvents](https://cloudevents.io) 1.0 |
+| `mode` | Pour `cloudevents` : `structured` (par défaut), l'événement entier comme corps JSON ; ou `binary`, les données comme corps et les attributs de l'événement dans les en-têtes ou attributs de message du broker, pour les types qui en ont |
+| `batch_size` | Utilisateurs par message, pour un événement par utilisateur (par défaut 100) |
+
+Ce que contient un message :
+
+- **Format `iamigrate` :** l'enveloppe, le même JSON que reçoit un webhook. Le hook, l'ID d'événement et l'ID du job sont aussi des attributs de message lorsque le broker en a.
+- **Format `cloudevents` :** `specversion` `1.0`, `id` l'ID d'événement, `type` `io.cerberauth.iamigrate.<hook>` (`io.cerberauth.iamigrate.job.done`), `source` `urn:iamigrate:job:<job id>` (`urn:iamigrate` pour une commande autonome), `datacontenttype` `application/json`, et `data` le `data` de l'enveloppe. Les attributs d'extension `iamigrateversion`, `iamigratestate` et `iamigratebatchindex`/`iamigratebatchsize` portent le reste de l'enveloppe.
+- **L'ID d'événement est l'ID du message**, ou la clé de déduplication, partout où le broker en a une, un événement redistribué (un job repris redéclenche ses événements avec les mêmes ID) est donc reconnu et un broker qui déduplique l'abandonne.
+- **Un lot qui ne tient pas dans la taille maximale de message du broker est découpé** en moitiés jusqu'à ce que chaque partie y tienne. La première partie garde l'ID d'événement, les autres reçoivent des ID qui en sont dérivés, ils sont donc aussi les mêmes à chaque exécution. Un message qui ne peut plus être découpé est un échec.
+- **Jamais de hachage de mot de passe ni de secret MFA.** Les événements de notification n'en portent aucun, et par précaution un message retire avant envoi toute clé `password`, `password_hash`, `hash`, `credentials`, `mfa`, `secret`, `totp` ou `recovery_codes`, à toute profondeur.
+
+Les identifiants d'accès d'un broker viennent de l'environnement ou d'un fichier, jamais de `hooks.yaml`, comme le secret d'un webhook.
+
+### Distribution durable
+
+L'échec d'un événement notify est ignoré par défaut : il est enregistré et l'événement est perdu. Lorsqu'un processus en aval a besoin de chaque événement (les e-mails de réinitialisation pilotés par `import.user.result`, par exemple), définissez `delivery: durable` sur sa référence :
+
+```yaml
+events:
+  import.user.result: {handler: followups, delivery: durable}
+```
+
+L'appel est alors écrit sur le job avant d'être envoyé, retiré une fois que le gestionnaire l'accepte, et redistribué, avec le même `event_id`, jusqu'à ce qu'il le fasse : **au moins une fois**, dans l'ordre dans lequel les appels ont été faits pour chaque gestionnaire.
+
+- Un gestionnaire qui refuse un appel ne fait pas échouer l'étape (sauf si la référence dit `on_failure: fail`). L'appel reste sur le job, enregistré comme `undelivered`, et les autres appels de ce gestionnaire dans l'exécution sont mis en file sans être tentés, un gestionnaire indisponible ne fait donc pas attendre chaque lot jusqu'au bout de ses tentatives.
+- Les appels en attente sont redistribués, avant tout le reste, à chaque exécution ou reprise du job (`job run`, un redémarrage de `serve`), et par `iamigrate job deliver <id>`, qui échoue tant qu'il en reste, on peut donc le réessayer jusqu'au retour du gestionnaire. `POST /jobs/{id}/deliver` fait de même sur un serveur.
+- Un job peut se terminer, `done` ou `failed`, avec des appels encore en attente : ce n'est pas un échec. `iamigrate job status`, ainsi que `GET /jobs/{id}` (`outbox`, sans les enveloppes, qui peuvent contenir des utilisateurs) et `GET /jobs/{id}/report` (`undelivered`, un compte par hook) indiquent combien attendent pour chaque hook.
+- Réessayer un job depuis un état antérieur abandonne les appels en attente des états sur lesquels il repasse, puisqu'ils seront redéclenchés.
+- `delivery: durable` est réservé aux événements notify, c'est une erreur de configuration sur un événement veto ou decide. Elle conserve les appels sur le job, une commande autonome (`export`, `import`, `validate`, `diff`) qui n'en exécute aucun refuse donc un fichier de hooks qui l'utilise : utilisez-la avec `job` ou `serve`.
+- Un appel accepté peut encore être distribué deux fois, si le job est repris avant l'enregistrement de l'acceptation, ou si l'événement est redéclenché après une reprise : dédupliquez sur `event_id`.
+
+### `serve` et sécurité
+
+Un serveur ne déclenche que les hooks du `hooks.yaml` avec lequel il a été démarré (`iamigrate serve --hooks`). Un job créé via `POST /jobs` ne peut pas ajouter un hook ni changer sa destination : ses paramètres n'ont pas de clé de hook, et son mapping ne peut que sélectionner l'un des gestionnaires du serveur. C'est important car le paramètre `mapping` d'un job est un chemin sur le serveur : une URL en ligne dans un mapping permettrait à un client de l'API de faire envoyer au serveur des requêtes n'importe où.
+
+`job --api-url` ne se combine pas avec `--hooks` : les jobs d'un serveur déclenchent les hooks du serveur.
+
+## Requêtes webhook
+
+Chaque requête est un `POST` avec un corps JSON, l'**enveloppe** :
+
+```json
+{
+  "version": "1",
+  "hook": "import.user.result",
+  "event_id": "38332668b1e4c0d6a5f1c2e9d3b7a840",
+  "job_id": "12d52003b49afbca",
+  "state": "importing",
+  "batch": {"index": 1, "size": 8},
+  "data": {"items": [ ... ]}
+}
+```
+
+| Champ | Signification |
+| --- | --- |
+| `version` | Version de l'enveloppe, `"1"`. Elle ne change que pour une modification qui pourrait gêner un récepteur |
+| `hook` | Le point de hook |
+| `event_id` | Identifie l'appel : les mêmes job, hook, état et lot donnent toujours le même ID, y compris les événements redéclenchés d'un job repris et une requête réessayée. Dédupliquez sur lui |
+| `job_id` | Le job, vide pour une commande autonome (`import`, `diff`, ...), qui n'en exécute aucun |
+| `state` | L'état du job, absent pour une commande autonome |
+| `batch` | Pour un appel portant l'une des parties d'une étape : les hooks par utilisateur et les lots d'import Auth0. `index` commence à 1 |
+| `data` | La charge utile du hook : voir [Événements](/fr/docs/iamigrate/reference/hooks/events/) et [Stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) |
+
+Une commande autonome n'a pas d'ID de job dont dériver les ID d'événement, les siens sont donc propres à une exécution de la commande.
+
+En-têtes :
+
+| En-tête | Valeur |
+| --- | --- |
+| `Content-Type` | `application/json` |
+| `User-Agent` | `iamigrate/<version> (+https://github.com/cerberauth/iamigrate)` |
+| `X-Iamigrate-Hook` | Le point de hook |
+| `X-Iamigrate-Event-Id` | L'`event_id` de l'enveloppe |
+| `X-Iamigrate-Timestamp` | Date de signature de la requête, en secondes Unix |
+| `X-Iamigrate-Signature` | `v1=` suivi du HMAC-SHA256 en hexadécimal de l'horodatage, d'un `.` et du corps brut, avec pour clé le secret du gestionnaire |
+
+### Réponses
+
+Répondez avec un `2xx`. Un corps vide est une réponse vide ; sinon ce doit être du JSON (32 Mio au plus). Le sens du JSON dépend du hook. Les événements notify l'ignorent.
+
+Les hooks par utilisateur (stratégies et `import.user.result`) envoient de nombreux utilisateurs par requête, jamais une requête par utilisateur. La requête d'une stratégie porte `{"items": {"<key>": <item>, ...}}`, indexée par le `source_id` de l'utilisateur (ou l'enregistrement ou le rôle concerné par la stratégie), et sa réponse doit avoir exactement un résultat par clé :
+
+```json
+{"results": {"fx_05fc70bbddf8c895": {"id": "legacy-42"}, "fx_ea2efcf826ac977c": {"id": "legacy-43"}}}
+```
+
+Une clé manquante ou en trop est un échec du gestionnaire.
+
+Un `5xx`, un `429` ou une erreur réseau (dépassement de délai compris) est réessayé jusqu'à `retries` fois, en attendant 1 s puis deux fois plus à chaque fois jusqu'à 30 s, ou aussi longtemps que le demande un `Retry-After` (en secondes), dans cette limite. Tout autre statut fait échouer l'appel immédiatement. Les redirections ne sont pas suivies : la requête signée ne va qu'à l'URL que vous avez configurée, et un `3xx` est un échec.
+
+### Vérifier une requête
+
+Vérifiez la signature sur le corps brut, avant de l'analyser, et rejetez un horodatage ancien, pour qu'une requête capturée ne puisse pas être rejouée :
+
+```python
+import hashlib, hmac, time
+
+def verify(secret: bytes, headers, body: bytes, tolerance: int = 300) -> None:
+    timestamp = headers["X-Iamigrate-Timestamp"]
+    if abs(time.time() - int(timestamp)) > tolerance:
+        raise ValueError("timestamp outside tolerance")
+    expected = "v1=" + hmac.new(secret, timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, headers["X-Iamigrate-Signature"]):
+        raise ValueError("signature mismatch")
+```
+
+```js
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+export function verify(secret, headers, body, toleranceSeconds = 300) {
+  const timestamp = headers["x-iamigrate-timestamp"];
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > toleranceSeconds) {
+    throw new Error("timestamp outside tolerance");
+  }
+  const expected = "v1=" + createHmac("sha256", secret).update(`${timestamp}.`).update(body).digest("hex");
+  const given = headers["x-iamigrate-signature"] ?? "";
+  if (expected.length !== given.length || !timingSafeEqual(Buffer.from(expected), Buffer.from(given))) {
+    throw new Error("signature mismatch");
+  }
+}
+```
+
+En Go, utilisez `hooks.Verify` de `github.com/cerberauth/iamigrate/pkg/hooks` :
+
+```go
+err := hooks.Verify(secret, r.Header.Get(hooks.HeaderTimestamp), body,
+	r.Header.Get(hooks.HeaderSignature), time.Now(), 5*time.Minute)
+```
+
+## Résultats
+
+Un appel de hook qui a opposé son veto à une étape, l'a fait échouer, ou a échoué et a été ignoré est enregistré sur le job, sous `hooks`, avec son hook, son ID d'événement, son état, son résultat (`vetoed`, `failed` ou `ignored`) et sa raison. Avec plusieurs gestionnaires sur un événement, le résultat nomme aussi son `handler`. Il en va de même d'un job exécuté avec un autre `hooks.yaml` que lors de son exécution précédente, avec le résultat `changed` (voir ci-dessous). `iamigrate job status` les liste, de même que `GET /jobs/{id}` et `GET /jobs/{id}/report`. Les appels réussis ne sont pas enregistrés. Réessayer un job depuis un état antérieur abandonne les résultats des états sur lesquels il repasse.
+
+## Déterminisme et reprise
+
+Un job peut exécuter une étape plus d'une fois : après un plantage, un redémarrage de `serve` ou un `job retry`. Les événements sont redéclenchés avec les mêmes ID, un récepteur qui déduplique sur `event_id` voit donc chacun une fois ; un récepteur qui ne le fait pas doit tolérer les répétitions.
+
+Les stratégies qui alimentent l'import doivent donner la même réponse à chaque fois :
+
+- Préférez les stratégies côté export (`export.user`, `id.target`) pour modifier les utilisateurs : leurs réponses sont écrites dans le fichier d'utilisateurs CMF, que lit chaque étape suivante, un import repris compris, le gestionnaire n'est donc interrogé qu'une fois.
+- Les stratégies côté import (`import.user`, `identity.primary`, `hash.translate`, `mfa.translate`, `metadata.place`, `import.payload`, les transformations `map.target_field`) sont à nouveau interrogées chaque fois que l'import s'exécute à nouveau. Elles doivent répondre de la même façon pour le même utilisateur. Pour une cible Auth0, dont l'import reprend à partir des points de reprise des lots, un lot construit différemment à la reprise fait échouer le job (« no longer matches its checkpoint ») au lieu d'importer autre chose.
+
+Un job retient le `hooks.yaml` avec lequel il s'est exécuté (`hooks_fingerprint`, un SHA-256 du fichier). Exécuté à nouveau avec un autre fichier, ou sans fichier après en avoir eu un, il enregistre un résultat `changed` nommant les deux, et continue : à vous de juger si le changement compte (une nouvelle URL pour le même gestionnaire, ou un gestionnaire qui répond différemment). Un job d'abord exécuté sans hooks n'a rien à comparer.

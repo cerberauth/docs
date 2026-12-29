@@ -1,0 +1,55 @@
+---
+title: Exporter les utilisateurs de la base d'une application
+description: Exportez les utilisateurs de Drupal, Django, Devise, Laravel, GitLab et d'autres applications, sans mapping à écrire.
+---
+
+import { Aside } from '@/components/docs';
+
+Certaines applications sont des sources à part entière : `export --source <app>` exécute une requête intégrée sur leurs tables et lit leurs hachages de mots de passe, sans `mapping.yaml` à écrire.
+
+```sh
+export SQL_DSN='user:password@tcp(db:3306)/app'
+iamigrate export --source drupal --driver mysql --out ./export/
+```
+
+- `--driver` et le DSN sont ceux de la [source SQL](/fr/docs/iamigrate/guides/export/sql/).
+- `--table-prefix` désigne des tables installées sous un autre préfixe.
+- `--query` remplace la requête intégrée sur un schéma personnalisé. Elle doit renvoyer les mêmes colonnes.
+- `--app-secret` (ou `$APP_SECRET`) fournit un secret dont dépendent les hachages : la `_COOKIE_KEY_` de PrestaShop, ou le `config.pepper` de Devise.
+
+Un mot de passe haché d'une manière qu'iamigrate ne peut pas transporter est conservé comme non portable, et son utilisateur listé dans le champ `requires_password_reset` du manifeste. Un mot de passe susceptible d'être en clair est écarté, et son utilisateur listé aussi.
+
+<Aside type="caution">
+  Utilisez un compte de base de données qui ne peut que lire les tables de l'application.
+</Aside>
+
+## Sources
+
+| `--source` | Mots de passe transportés | Réinitialisation requise |
+| --- | --- | --- |
+| `drupal` (8 et ultérieur) | bcrypt (10.1+), Argon2 | Hachages `$S$` et `$P$` des versions antérieures |
+| `joomla` (`--table-prefix` requis) | bcrypt, Argon2, MD5 et MD5 salé | phpass (`$P$`) |
+| `mediawiki` (1.24 et ultérieur ; les blocages ne sont pas lus) | PBKDF2, bcrypt, Argon2, MD5 `:A:` | Hachages salés `:B:` et en couches |
+| `prestashop` | bcrypt, et MD5 avec `--app-secret` | MD5 sans la clé |
+| `opencart` | bcrypt, Argon2, MD5 | SHA-1 salé d'OpenCart 2 et 3 |
+| `medusa` (clients ayant un compte, leurs autres fournisseurs liés ; PostgreSQL) | Aucun | Ses hachages scrypt-kdf |
+| `xenforo` (2, comptes connectés liés) | bcrypt et Argon2 (`XF:Core12`) | Hachages de XenForo 1.0/1.1 et importés |
+| `mybb` | Aucun | `md5(md5(salt) + md5(password))` |
+| `smf` | SHA-1 des comptes 2.0 | Le bcrypt de la 2.1 sur le nom du membre et le mot de passe |
+| `nextcloud`, `owncloud` | bcrypt et Argon2 versionnés, SHA-1 | Ancien bcrypt poivré avec `passwordsalt` |
+| `gitlab` (identités liées) | bcrypt, PBKDF2-SHA512 (FIPS) | |
+| `gitea`, `forgejo` (connexions externes liées) | PBKDF2, Argon2, scrypt, bcrypt | |
+| `suitecrm` | MD5 non salé | bcrypt sur le MD5 du mot de passe |
+| `devise` | bcrypt | Hachages poivrés, sans `--app-secret` |
+| `laravel` | bcrypt, Argon2 | |
+| `spring-security` (tables `users` et `authorities`) | bcrypt, Argon2, scrypt, PBKDF2, condensats de message, `{ldap}` | `{sha256}`. `{noop}` et les autres mots de passe en clair ne sont jamais exportés |
+| `aspnet-identity` (connexions externes liées) | PBKDF2 (les deux versions) | |
+| `django` (`auth_user`) | PBKDF2, Argon2, bcrypt, scrypt, MD5, SHA-1 | `bcrypt_sha256` |
+| `authjs`, `authjs-prisma` (comptes de fournisseurs liés) | Auth.js n'en stocke aucun | |
+
+Voir [Identités liées](/fr/docs/iamigrate/guides/linked-identities/) pour ce que deviennent les connexions externes.
+
+## Prochaines étapes
+
+- [Importer des utilisateurs dans la base d'une application](/fr/docs/iamigrate/guides/import/applications/)
+- [Référence de `export`](/fr/docs/iamigrate/reference/cli/export/) pour toutes les options.

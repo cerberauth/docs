@@ -108,10 +108,10 @@ iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target keycloak
 
 `validate` checks every user against what Keycloak can import:
 
-- **Password algorithms:** only `pbkdf2` and `argon2` are supported. Every other algorithm is reported, for example `unsupported password algorithm "bcrypt"`.
-- **MFA:** a portable factor Keycloak can't import is reported. `sms` and `webauthn` fail with `unsupported MFA type "sms"` and so on. Those users are still imported, without the factor.
+- **Password algorithms:** only `pbkdf2` and `argon2` are supported. Every other algorithm is reported, for example `password.algorithm unsupported by target (value="bcrypt")`.
+- **MFA:** a portable factor Keycloak can't import is reported: `sms` fails with `mfa_factors.type unsupported by target (value="sms")`. Those users are still imported, without the factor. Non-portable factors, such as `webauthn`, aren't validation errors.
 
-With the fixture above, expect problems for the `sms` and `webauthn` users. They're expected here, since you'll handle those users in Step 7.
+With the fixture above, expect two problems for each `sms` user: the factor, and their phone number, which isn't a login on Keycloak. They're expected here, since you'll handle those users in Step 7.
 
 ### Check your source database
 

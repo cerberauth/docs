@@ -1,0 +1,77 @@
+---
+title: Notifications
+description: Prévenez un canal de discussion ou une boîte e-mail lorsqu'un job se termine, échoue ou que son import ou sa vérification est fait.
+---
+
+Un gestionnaire de notification transforme les [événements](/fr/docs/iamigrate/reference/hooks/events/) de niveau job en message lisible, pour que les personnes qui conduisent une migration en soient informées sans récepteur webhook à elles. Chaque type est un gestionnaire dans [`hooks.yaml`](/fr/docs/iamigrate/reference/hooks/), référencé par les événements comme les autres :
+
+```yaml
+handlers:
+  team:
+    slack: {webhook_url_env: SLACK_WEBHOOK_URL}
+events:
+  job.done: {handler: team}
+  job.failed: {handler: team}
+  import.after: [{handler: audit}, {handler: team}]
+```
+
+Ce qu'ils ont en commun :
+
+- **Événements.** `job.done`, `job.failed`, `import.after` et `verify.after`. Nommer un autre événement est une erreur, et l'événement par utilisateur `import.user.result` est rejeté d'emblée : un message ne doit jamais lister des utilisateurs.
+- **Contenu.** L'ID du job, les comptes (réussis, en échec, ignorés, suites à donner, résultats de la vérification), la durée du job et l'endroit où trouver le détail (`iamigrate job report <id>`, ou `job status <id>` pour un échec). Jamais de données d'utilisateurs : ni identifiants, ni listes par utilisateur, ni texte d'erreur, qu'un connecteur peut construire à partir d'un enregistrement, ni chemins de fichiers. `job.done` et `job.failed` portent ces comptes sous forme de `summary` dans leur [charge utile](/fr/docs/iamigrate/reference/hooks/events/#événements-de-job), pour tout gestionnaire.
+- **Ils ne font que publier.** Une notification ne peut pas répondre, elle est donc refusée comme gestionnaire d'une stratégie. Elle est informée d'un événement veto ou decide sans y prendre part : `verify.after` peut avoir un gestionnaire qui décide (un gestionnaire [webhook](/fr/docs/iamigrate/reference/hooks/), `exec` ou `cel`) et autant de gestionnaires de notification à côté, qui n'opposent jamais de veto ni ne décident.
+- **Échecs.** Une notification qui ne peut pas être envoyée est enregistrée et ignorée, comme l'échec de tout événement notify (`on_failure: fail` lui fait faire échouer l'étape), et peut être rendue [durable](/fr/docs/iamigrate/reference/hooks/#distribution-durable).
+- **Les identifiants d'accès** (une URL de webhook, un token de bot, un mot de passe) viennent de l'environnement ou d'un fichier, jamais de `hooks.yaml`, le fichier peut donc être partagé et le secret n'atterrit jamais sur un job. Une URL de webhook est elle-même un identifiant et n'est jamais mise dans une erreur.
+
+## Slack
+
+```yaml
+handlers:
+  team:
+    slack:
+      webhook_url_env: SLACK_WEBHOOK_URL   # an incoming webhook URL; or webhook_url_file
+      # or a bot token and the channel it posts to:
+      # token_env: SLACK_BOT_TOKEN         # or token_file
+      # channel: C0123456789
+      # api_url: https://slack.com/api  # the Web API a bot token posts to (default)
+      timeout: 10s                         # per try (default 10s)
+      retries: 3                           # on a 5xx, a 429 or a network error (default 3, 0 for none)
+```
+
+Exactement l'un des deux : un webhook entrant ou un token de bot. Le message est mis en forme avec Block Kit : un en-tête avec le résultat, les comptes en champs et le renvoi vers le détail en contexte, dans les limites de Slack (un en-tête de 150 caractères, 10 champs par section). Les messages sont espacés d'au moins une seconde, et un `429` est réessayé après le `Retry-After` que Slack demande. Un token de bot publie avec `chat.postMessage`, dont les réponses `{"ok": false}` sont des échecs.
+
+## Microsoft Teams
+
+```yaml
+handlers:
+  team:
+    teams:
+      webhook_url_env: TEAMS_WEBHOOK_URL   # or webhook_url_file
+      timeout: 10s                         # per try (default 10s)
+      retries: 3                           # on a 5xx, a 429 or a network error (default 3, 0 for none)
+```
+
+`webhook_url_env` contient l'URL d'un webhook Workflows (Power Automate) : un flux démarré par « When a Teams webhook request is received » qui publie la carte dans un canal ou une conversation. Le message est une carte adaptative (Adaptive Card) : un titre coloré selon le résultat, les comptes sous forme de liste de faits, et le renvoi vers le détail en dessous. Un `429` est réessayé après le `Retry-After` demandé.
+
+## E-mail
+
+```yaml
+handlers:
+  team:
+    email:
+      smtp:
+        host: smtp.example.com           # required
+        port: 587                        # 587 for starttls, 465 for implicit
+        tls: starttls                    # starttls (the default) or implicit
+        username: iamigrate              # optional, with:
+        password_env: SMTP_PASSWORD      # or password_file
+      from: iamigrate@example.com        # "Name <address>" works too
+      to: [ops@example.com]
+      subject_prefix: "[iamigrate] "     # the default; "" for none
+      timeout: 30s                       # per try (default 30s)
+      retries: 3                         # on a network error or a 4xx answer (default 3, 0 for none)
+```
+
+Un message n'est **jamais envoyé en clair** : `starttls` chiffre la connexion avant tout envoi et échoue si le serveur ne le propose pas, `implicit` est en TLS dès le premier octet, et il n'existe aucun mode sans l'un ou l'autre. Le certificat du serveur est vérifié par rapport aux racines du système. L'authentification utilise `AUTH PLAIN`, qui n'est jamais envoyé que sur TLS.
+
+Le message a une partie en texte brut et une partie HTML (un titre coloré selon le résultat et les comptes dans un tableau), et un `Message-ID` dérivé de l'ID de l'événement, une notification [durable](/fr/docs/iamigrate/reference/hooks/#distribution-durable) redistribuée est donc le même message.

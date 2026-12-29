@@ -1,0 +1,205 @@
+---
+title: mapping.yaml
+description: Toutes les sections de mapping.yaml, des renommages de champs aux stratégies d'identifiants et aux hooks.
+---
+
+`mapping.yaml` décrit comment les champs circulent entre une source, le CMF et une cible, et quelles [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) s'appliquent. [`export`](/fr/docs/iamigrate/reference/cli/export/) en génère un et [`map`](/fr/docs/iamigrate/reference/cli/map/) définit sa cible ; les autres commandes le lisent avec `--mapping`. Toutes les sections sont facultatives, sauf `target` là où c'est indiqué.
+
+```yaml
+target: auth0
+connection_id: con_1a2b3c
+
+# Source side: flat-file columns -> CMF (export --source flatfile, or sql: the query's columns)
+records_path: data.users
+fields:
+  - {source: id, cmf: source_id}
+  - {source: mail, cmf: email, transform: "trim|lowercase"}
+  - {source: active, cmf: blocked, transform: not}
+# ... and the flat files of organizations, roles and memberships
+organizations:
+  fields: [{source: id, cmf: source_id}, {source: slug, cmf: name}]
+memberships:
+  fields: [{source: member, cmf: user_id}, {source: org_id, cmf: organization}, {source: role_key, cmf: role}]
+
+# Custom transforms, usable in any transform pipeline
+transforms:
+  normalize_phone: {handler: audit}
+
+# IDs the target is to give the users
+ids:
+  target: {strategy: uuidv5, namespace: 6ba7b811-9dad-11d1-80b4-00c04fd430c8}
+
+# Target side: CMF -> target fields, on import
+target_fields:
+  - {cmf: profile.locale, target: user_metadata.locale, transform: lowercase}
+metadata:
+  - {key: internal_notes, from: user_metadata, destination: app_metadata.notes}
+conflict: {on_duplicate: skip}
+
+# Decisions handed to handlers
+strategies:
+  import.payload: {handler: audit}
+  verify.lookup: {strategy: target_id}
+```
+
+Les gestionnaires sont déclarés dans `hooks.yaml` et sélectionnés ici par leur nom ; un mapping ne peut contenir ni URL ni secret. Voir [Hooks](/fr/docs/iamigrate/reference/hooks/).
+
+## `target`, `connection_id`
+
+Le connecteur cible auquel le mapping est destiné (`auth0`, `kratos`, `keycloak`, `firebase`, `cognito`, `scim`, `sap-cdc` ou une [application](/fr/docs/iamigrate/guides/import/applications/)), obligatoire pour `validate --mapping` et pour `ids.target`, et la connexion de base de données Auth0 dans laquelle importer (`--connection-id` l'emporte).
+
+## `fields`, `records_path`
+
+Comment les colonnes propres d'un fichier plat deviennent des champs CMF, avec `export --source flatfile` (et [`prepare`](/fr/docs/iamigrate/reference/cli/prepare/)). Voir [`export`](/fr/docs/iamigrate/reference/cli/export/) pour la convention de colonnes et [`prepare`](/fr/docs/iamigrate/reference/cli/prepare/) pour toutes les options d'un champ : `source`, `cmf`, `pattern`, `values`, `transform` et `default`. `records_path` est le chemin pointé vers le tableau d'utilisateurs dans un fichier JSON dont la racine est un objet.
+
+Un `transform` est une chaîne de transformations réunies par `|`, appliquées de gauche à droite : les intégrées `trim`, `lowercase`, `uppercase`, `bool` (true/false, yes/no, 1/0, on/off... en `true` ou `false`) et `not` (`bool` inversé), et les personnalisées déclarées sous `transforms`. Une valeur vide reste vide.
+
+## `identities`
+
+Indique ce que sont les types de connexion propres à la source (`email`, `username` ou `phone`), avec `export --source azure-ad-b2c` :
+
+```yaml
+identities:
+  employeeId: username
+```
+
+## `providers`
+
+Nomme le fournisseur d'identité de la cible correspondant à chacun de ceux de la source, pour rattacher les [identités fédérées](/fr/docs/iamigrate/guides/linked-identities/) à l'import :
+
+```yaml
+providers:
+  google-oauth2: google
+```
+
+## `organizations`, `roles`, `memberships`
+
+Comment les fichiers fournis à `export --source flatfile` avec `--organizations`, `--roles` et `--memberships` deviennent du CMF, chacun avec ses propres `records_path` et `fields`, qui fonctionnent comme ceux des utilisateurs. Un fichier dont les colonnes portent déjà les noms ci-dessous n'a pas besoin de section.
+
+```yaml
+organizations:
+  records_path: data
+  fields:
+    - {source: id, cmf: source_id}
+    - {source: slug, cmf: name, transform: lowercase}
+    - {source: title, cmf: display_name}
+roles:
+  fields:
+    - {source: key, cmf: source_id}
+    - {source: label, cmf: name}
+memberships:
+  fields:
+    - {source: member, cmf: user_id}
+    - {source: org_id, cmf: organization}
+    - {source: role_key, cmf: role}
+```
+
+| Fichier | Champs CMF |
+| --- | --- |
+| organizations | `source_id` (obligatoire), `name` (par défaut : le source ID), `display_name`, `metadata.<key>` ; toute autre colonne est conservée comme métadonnée |
+| roles | `source_id` (obligatoire), `name` (par défaut : le source ID), `description` |
+| memberships | `user_id` (le `source_id` d'un utilisateur), `organization` et `role` (le `source_id` d'une organisation et d'un rôle) : une ligne par utilisateur, organisation et rôle |
+
+Une ligne d'appartenance avec une organisation et sans rôle fait de l'utilisateur un membre sans rôle ; une ligne avec un rôle et sans organisation donne un rôle global. Les organisations et les rôles vont dans `organizations.cmf.jsonl` et `roles.cmf.jsonl`, à côté du fichier des utilisateurs ; les appartenances sont jointes aux utilisateurs. Une ligne désignant un utilisateur que l'export n'a pas est listée dans les enregistrements ignorés du manifeste.
+
+## `transforms`
+
+Des transformations personnalisées, chacune confiée à un gestionnaire : à l'export comme stratégie [`map.field`](/fr/docs/iamigrate/reference/hooks/strategies/), à l'import comme `map.target_field`. Un nom ne peut pas être celui d'une transformation intégrée.
+
+```yaml
+transforms:
+  normalize_phone: {handler: audit, on_failure: fail}
+```
+
+## `ids`
+
+`ids.target` décide de l'identifiant que chaque utilisateur reçoit dans la cible : `preserve` (le source ID, par défaut), `prefix`, `template`, `uuidv5` ou un gestionnaire. Il est attribué une fois dans les `target_ids` du fichier des utilisateurs, par l'export d'un job ou par [`ids assign`](/fr/docs/iamigrate/reference/cli/ids/), et seuls Auth0, Firebase, SAP Customer Data Cloud, ASP.NET Core Identity et Better Auth l'acceptent. Voir [`id.target`](/fr/docs/iamigrate/reference/hooks/strategies/).
+
+## `target_fields`
+
+Des champs de l'utilisateur cible définis à partir de champs CMF, à l'import, après le mapping propre au connecteur (ils l'emportent donc sur lui).
+
+```yaml
+target_fields:
+  - {cmf: profile.locale, target: traits.locale, transform: lowercase}
+  - {cmf: emails.0.value, target: metadata_admin.contact}
+  - {cmf: app_metadata.tier, target: metadata_public.tier, default: free}
+```
+
+`cmf` est un chemin pointé dans l'utilisateur CMF, index de tableau compris. Un résultat vide laisse le champ cible non défini. Sans transformation, la valeur garde son type (un nombre, un booléen, un objet) ; une transformation exige une chaîne, un nombre ou un booléen.
+
+`target` est un chemin que la cible accepte :
+
+| Cible | Chemins |
+| --- | --- |
+| `auth0` | `given_name`, `family_name`, `name`, `nickname`, `picture`, `user_metadata.<key>`, `app_metadata.<key>` |
+| `kratos` | `traits.<key>` (sauf `email`, `username` ou `phone`, qu'iamigrate définit à partir des identifiants de l'utilisateur), `metadata_public.<key>`, `metadata_admin.<key>` |
+| `keycloak` | `firstName`, `lastName`, `attributes.<key>` (une liste à un élément ; une valeur non textuelle en JSON) |
+| `cognito` | Les attributs standard (`name`, `given_name`, `family_name`, `birthdate`, `locale`, ...) par leur nom, et `custom:<name>` (l'attribut doit figurer dans le schéma du pool) |
+| `firebase` | `displayName`, `photoUrl`, `custom_claims.<key>` (pas un nom de claim réservé ; fusionnés avec les claims d'`app_metadata`, dans la limite des 1 000 octets de Firebase) |
+| `sap-cdc` | `data.<key>`, `profile.<key>`, `preferences.<key>` |
+| Applications | `columns.<name>`, une colonne de la table des utilisateurs de l'application autre que sa clé |
+
+Un fournisseur SCIM n'accepte aucun `target_fields`.
+
+`validate --mapping` rejette un chemin que la cible n'accepte pas.
+
+## `metadata`
+
+Déplace une clé de métadonnées hors de l'emplacement où le connecteur cible la met par défaut, vers un chemin de champ cible (comme ci-dessus), ou `drop` pour l'écarter :
+
+```yaml
+metadata:
+  - {key: email, from: user_metadata, destination: metadata_admin.legacy_email}
+  - {key: internal_notes, from: app_metadata, destination: drop}
+```
+
+Utilisez-la pour une clé qui entrerait en collision avec ce que le connecteur définit : le connecteur Kratos copie `user_metadata` dans les traits de l'identité, un `user_metadata.email` entre donc en collision avec le trait e-mail de l'utilisateur. L'identifiant propre à l'utilisateur l'emporte et la clé ne reste que dans `metadata_public`, et `validate` signale la collision.
+
+Les routes sont les mêmes pour tous les utilisateurs. Pour placer les clés différemment selon l'utilisateur, confiez la décision à un gestionnaire avec [`metadata.place`](/fr/docs/iamigrate/reference/hooks/strategies/#metadataplace) : les clés qu'il place sont prises avant les routes, qui s'appliquent ensuite au reste.
+
+## `conflict`
+
+Ce que fait un import d'un utilisateur que la cible a déjà :
+
+| `on_duplicate` | Effet |
+| --- | --- |
+| `fail` (par défaut) | L'utilisateur est signalé en échec, comme sans la section |
+| `skip` | L'utilisateur est signalé sous `skipped` dans le rapport au lieu de `failed`, et reste vérifié |
+| `upsert` | L'utilisateur est **remplacé** : l'utilisateur de la cible est mis à jour pour correspondre au nouveau, comme avec `--upsert`. Auth0, Firebase, Cognito, Kratos, Keycloak, SCIM, SAP Customer Data Cloud et les applications le peuvent ; `validate` le rejette pour une cible qui ne le peut pas |
+| `merge` | L'utilisateur est **fusionné** : l'utilisateur de la cible est mis à jour avec ce qu'apporte le nouveau, et garde le reste. Kratos et Keycloak le peuvent ; `validate` le rejette pour les autres |
+
+Les deux sont signalés sous `upserted` ou `merged` dans le rapport (et `succeeded`), et dans [`import.user.result`](/fr/docs/iamigrate/reference/hooks/events/#importuserresult-notify) avec le résultat `upserted` ou `merged`. Pour décider utilisateur par utilisateur plutôt que pour tous, utilisez la stratégie [`import.conflict`](/fr/docs/iamigrate/reference/hooks/strategies/#importconflict).
+
+### Ce que font `upsert` et `merge`
+
+| | `upsert` (remplacement) | `merge` |
+| --- | --- | --- |
+| Champs de profil (noms, état, `enabled`, `blocked`) | Ceux du nouvel utilisateur | Ceux du nouvel utilisateur lorsqu'il les définit, sinon ceux de la cible |
+| Traits, métadonnées et attributs | Ceux du nouvel utilisateur : ce qui lui manque disparaît | Superposés à ceux de la cible : une clé que définit le nouvel utilisateur l'emporte (les objets sont fusionnés clé par clé, une liste ou un scalaire remplace), une clé qu'il ne mentionne pas est conservée |
+| Mot de passe et MFA | Ceux du nouvel utilisateur, lorsqu'il en a | Ceux de la cible sont conservés. Les nouveaux ne servent qu'à compléter un credential qui manque entièrement à la cible |
+| Statut de vérification de l'e-mail ou du téléphone | Non modifié sur Kratos (sa mise à jour l'ignore) | Non modifié sur Kratos |
+
+Le détail par cible :
+
+- **Kratos** : l'identité est trouvée par l'e-mail, le nom d'utilisateur ou le téléphone du nouvel utilisateur (un trait identifiant désignant deux identités différentes est une erreur), puis mise à jour avec `PUT /admin/identities/{id}`. Le remplacement définit ses traits, son état et ses métadonnées, et son hachage de mot de passe lorsque le nouvel utilisateur en a un ; une identité mise à jour sans credentials garde les siens. La fusion fusionne en profondeur les traits et les métadonnées. Seuls les credentials `password` sont mis à jour, car la mise à jour de Kratos n'en accepte pas d'autres en v1.3.
+- **Keycloak** : l'utilisateur est trouvé par nom d'utilisateur, puis par e-mail. Le remplacement passe par `partialImport` avec `OVERWRITE`, qui conserve l'identifiant de l'utilisateur mais remplace tout le reste, credentials compris (une simple mise à jour ne touche pas aux credentials, elle ne peut donc pas définir un hachage). La fusion met à jour le profil et les attributs par une simple mise à jour et laisse les credentials ; seul un utilisateur sans aucun credential reçoit les nouveaux, par un écrasement de l'utilisateur fusionné.
+- **Auth0, Firebase, Cognito** : `upsert` uniquement, comme avant ; `merge` n'est pas disponible.
+
+## `strategies`
+
+Les stratégies confiées à des gestionnaires, par leur nom, et les alternatives intégrées de `verify.lookup` et `identity.primary` (`email_first`, `username_first`, `phone_first`). Voir [Stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) pour chacune : `export.record`, `id.source`, `hash.detect`, `export.user`, `validate.user`, `validate.dedup_key`, `import.user`, `identity.primary`, `hash.translate`, `mfa.translate`, `metadata.place`, `import.payload`, `org.resolve`, `role.resolve`, `verify.lookup`, `verify.compare`, `import.conflict`, `identity.linked`, `identity.secondary`.
+
+`identity.linked` (`primary_password`, `split` ou `lazy`) et `identity.secondary` (`identifier`, `metadata` ou `drop`) n'ont pas de valeur par défaut : voir [Identités liées et identifiants multiples](/fr/docs/iamigrate/guides/linked-identities/). `hash.translate: {strategy: lazy}` [conserve les mots de passe que la cible ne peut pas importer](/fr/docs/iamigrate/guides/lazy-passwords/).
+
+```yaml
+strategies:
+  export.user: {handler: audit}
+  verify.lookup: {strategy: target_id}
+```
+
+Une étape n'a besoin que des gestionnaires des stratégies qu'elle exécute : `validate` n'a pas besoin de `--hooks` pour un mapping dont le seul gestionnaire est celui d'`import.payload`.
+
+## `app_metadata`, `user_metadata`, `manual_steps`
+
+Écrites par `export` et `map` pour relecture : les clés de métadonnées trouvées dans l'export, et les décisions laissées à une personne. Elles ne changent pas ce qui est importé ; utilisez `metadata` et `target_fields` pour cela.

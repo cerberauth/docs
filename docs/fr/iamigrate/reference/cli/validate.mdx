@@ -1,0 +1,49 @@
+---
+title: validate
+description: Testez à blanc un fichier CMF par rapport aux Capabilities et aux règles de champs d'une cible, sans appel réseau.
+---
+
+Vérifie chaque utilisateur d'un fichier CMF par rapport à la cible avant tout appel d'API :
+
+- les `Capabilities()` de la cible : les algorithmes de mot de passe et types de MFA qu'elle accepte (pour Auth0 : `webauthn` et `recovery_codes` ne sont jamais portables ; pour Kratos : seuls les hachages `bcrypt`/`argon2` et la MFA `totp`/`recovery_codes` sont pris en charge ; pour Keycloak : seuls les hachages `pbkdf2`/`argon2` et la MFA `totp` ; pour Firebase : seuls les hachages `bcrypt`/`scrypt` et la MFA `sms`)
+- les règles de champs `ValidateUser()` de la cible : pour Auth0, un e-mail obligatoire, la longueur et les caractères du nom d'utilisateur et `requires_username`, un e-mail RFC 5322, un numéro de téléphone ITU-T E.164, des secrets TOTP en Base32 RFC 4648, les limites de taille de `user_id` et des métadonnées ; pour Keycloak, les noms de clés `user_metadata`/`app_metadata` de plus de 255 caractères, ou nommées `username`, `email`, `firstName` ou `lastName` (Keycloak échoue sur les premières et abandonne les autres sans avertissement) ; pour Firebase, un `source_id` de plus de 128 caractères (la limite de l'uid), l'absence d'e-mail et de numéro de téléphone, un e-mail qui n'est pas une adresse RFC 5322 ou un numéro qui n'est pas ITU-T E.164, des clés `app_metadata` qui sont des noms de claims réservés ou dépassent 1 000 caractères sérialisés, et un hachage de mot de passe non convertible ; pour Kratos, un nom d'utilisateur de plus de 255 caractères ou composé uniquement d'espaces (Kratos échoue avec une erreur HTTP 500), une clé `user_metadata` nommée `email`, `username` ou `phone` (le connecteur copie `user_metadata` dans les traits, où l'identifiant propre à l'utilisateur l'emporte et la valeur de la clé n'est conservée que dans `metadata_public` ; déplacez-la ou abandonnez-la avec une route [`metadata`](/fr/docs/iamigrate/reference/mapping/#metadata)), et les traits vérifiés par rapport à un schéma d'identité (champs obligatoires, formats, `additionalProperties` ; comme Kratos, les formats sont toujours appliqués, et `"format": "tel"` est vérifié par rapport aux plans de numérotation de libphonenumber) ainsi qu'une valeur pour chaque utilisateur de tout trait que le schéma marque comme identifiant, lorsque `--schema-file`/`--connection-config` est fourni
+- les e-mails, noms d'utilisateur ou téléphones en double dans le fichier, qui rompent l'unicité sur toute cible
+- les appartenances désignant une organisation ou un rôle absent de `organizations.cmf.jsonl` et `roles.cmf.jsonl`, deux organisations de même nom, et les appartenances ou rôles envoyés vers une cible sans organisations ni rôles (seuls Auth0 et SCIM en ont)
+- l'entrée `target_ids` de chaque utilisateur pour la cible : celle que la cible ne peut pas accepter (Kratos et Keycloak génèrent leurs propres identifiants), celle qui manque alors que le `--mapping` a un `ids.target`, ou celle que deux utilisateurs partagent
+- avec `--mapping`, ses destinations `target_fields` et `metadata` par rapport aux chemins que la cible accepte, ses transformations, stratégies et `conflict` (un `upsert` ou `merge` que la cible ne sait pas faire, un `import.conflict` pour une cible qui ne peut pas montrer l'utilisateur qu'elle a)
+
+Un mot de passe qu'aucune cible ne peut recevoir (`portable: false`, comme un hachage dans un format que la source ne peut pas transporter) n'est pas un problème : il compte les utilisateurs concernés, et `import` les crée sans lui et les liste dans `requires_password_reset`.
+
+Lorsque des utilisateurs ont des [identités liées `local`](/fr/docs/iamigrate/guides/linked-identities/) ou plusieurs e-mails ou téléphones que la cible ne peut pas contenir, `validate` s'arrête tant que la stratégie `identity.linked` ou `identity.secondary` du mapping n'indique pas ce qu'ils deviennent.
+
+Chaque problème affiché montre le `source_id` de l'utilisateur, le champ, la règle qui a échoué et la valeur en cause. Les détecter tôt évite un échec en cours d'import, souvent à l'intérieur d'un job Auth0 asynchrone.
+
+Avec `--hooks`, les gestionnaires `validate.user` et `validate.dedup_key` du `--mapping` ajoutent leurs problèmes, et un hook `validate.after` peut rétrograder des problèmes en avertissements, affichés à part, ou décider du résultat. Voir [Hooks](/fr/docs/iamigrate/reference/hooks/).
+
+## Usage
+
+```sh
+iamigrate validate --in users.cmf.jsonl.gz --mapping mapping.yaml --target auth0 --connection-config connection.json
+# or
+iamigrate validate --in users.cmf.jsonl.gz --target kratos --schema-file identity.schema.json
+# or
+iamigrate validate --in users.cmf.jsonl.gz --target keycloak
+# or
+iamigrate validate --in users.cmf.jsonl.gz --target firebase
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--mapping` | Chemin du `mapping.yaml` (facultatif) |
+| `--target` | Nom du connecteur cible (obligatoire) : `auth0`, `kratos`, `keycloak`, `firebase`, `cognito`, `scim`, `sap-cdc`, `aspnet-identity`, `better-auth`, `devise`, `django`, `laravel` ou `spring-security` |
+| `--schema-file` | Chemin du JSON du schéma d'identité Kratos, pour vérifier les traits (uniquement avec `--target kratos`) |
+| `--connection-config` | Chemin du JSON de la connexion Auth0 (une réponse de `GET /connections/{id}`, ou seulement son objet `options`), pour resserrer les règles de nom d'utilisateur/identifiant (uniquement avec `--target auth0`) |
+| `--hooks` | Chemin du `hooks.yaml` : l'[événement](/fr/docs/iamigrate/reference/hooks/events/) `validate.after` et les gestionnaires de `validate.user` et `validate.dedup_key` (facultatif) |
+| `--identity` | Fichier d'identité age, ou une [référence de secret](/fr/docs/iamigrate/reference/secrets/) vers celui-ci, pour lire des fichiers chiffrés, répétable |
+
+Sans `--schema-file`/`--connection-config`, les contrôles `ValidateUser` d'Auth0 et de Kratos se rabattent sur des valeurs par défaut documentées (ou, pour Kratos, sautent les contrôles de traits faute de schéma ; les règles de nom d'utilisateur s'appliquent quand même). `validate` n'effectue aucun appel réseau dans les deux cas.
+
+Sort avec un code non nul et liste tous les problèmes trouvés si la validation échoue.

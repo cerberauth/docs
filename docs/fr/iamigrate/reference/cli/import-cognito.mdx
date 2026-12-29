@@ -1,0 +1,61 @@
+---
+title: import cognito
+description: Créez des utilisateurs de user pool AWS Cognito à partir d'un fichier CMF via l'API d'administration.
+---
+
+import { Aside } from '@/components/docs';
+
+Lit un fichier CMF en flux et crée un utilisateur par utilisateur CMF avec `AdminCreateUser`, sans le message d'invitation de Cognito. Cognito n'accepte aucun hachage de mot de passe, les utilisateurs arrivent donc **sans leur mot de passe** : chacun reçoit un mot de passe permanent aléatoire que personne ne connaît, ce qui le rend `CONFIRMED` et lui permet d'utiliser « mot de passe oublié » pour en définir un nouveau. Un utilisateur qui avait un mot de passe dans le fichier CMF est listé sous `requires_password_reset` dans le rapport. Un utilisateur bloqué est désactivé.
+
+Un utilisateur en échec est consigné dans `import-report.json` sans arrêter l'exécution, et une requête limitée en débit est réessayée jusqu'à six fois avec un délai doublé. `target_ids` du rapport associe le `source_id` de chaque utilisateur importé à son `sub` Cognito.
+
+Avec un `--mapping`, l'import applique ses `target_fields`, routes `metadata`, `conflict` et [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) d'import. Les utilisateurs ignorés volontairement, par un hook `import.user` ou `conflict: {on_duplicate: skip}`, sont listés sous `skipped` dans le rapport plutôt que sous `failed`.
+
+Pour un parcours pas à pas, voir [Importer des utilisateurs dans AWS Cognito](/fr/docs/iamigrate/guides/import/cognito/).
+
+Les connexions sociales parmi les [identités liées](/fr/docs/iamigrate/guides/linked-identities/) d'un utilisateur sont rattachées pour les fournisseurs que nomme `providers` dans le mapping ; les autres sont listées dans `pending_links` du rapport.
+
+## Usage
+
+```sh
+iamigrate import cognito --in users.cmf.jsonl.gz --user-pool-id eu-west-1_AbCdEfGhI
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--user-pool-id` | ID du user pool Cognito (ou `$COGNITO_USER_POOL_ID`) (obligatoire) |
+| `--region` | Région AWS (ou `$AWS_REGION` ; par défaut : celle de l'ID du user pool) |
+| `--access-key-id` | ID de clé d'accès AWS (ou `$AWS_ACCESS_KEY_ID`) |
+| `--secret-access-key` | Clé d'accès secrète AWS (ou `$AWS_SECRET_ACCESS_KEY`) |
+| `--session-token` | Token de session AWS, pour des identifiants temporaires (ou `$AWS_SESSION_TOKEN`) |
+| `--endpoint-url` | URL de l'API Cognito, pour joindre un émulateur (ou `$AWS_ENDPOINT_URL_COGNITO_IDP`, `$AWS_ENDPOINT_URL`) |
+| `--upsert` | Mettre à jour les utilisateurs que le pool a déjà au lieu de les mettre en échec |
+| `--report` | Chemin de sortie de `import-report.json` (par défaut : à côté de `--in`) |
+| `--verifiers` | Chemin de sortie de `verifiers.jsonl` pour les stratégies [`lazy`](/fr/docs/iamigrate/guides/lazy-passwords/) (par défaut : à côté de `--in`) |
+| `--mapping` | Chemin du `mapping.yaml` : ses `target_fields`, `metadata`, `conflict`, `transforms` et stratégies d'import (facultatif ; voir [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |
+
+Une clé d'accès et son secret sont obligatoires, et l'identité a besoin de `cognito-idp:AdminCreateUser`, `AdminSetUserPassword`, `AdminGetUser`, `AdminUpdateUserAttributes`, `AdminEnableUser`, `AdminDisableUser` et `ListUsers` sur le pool. Pour utiliser un profil de l'AWS CLI, exportez d'abord ses identifiants : `eval "$(aws configure export-credentials --format env)"`.
+
+## Comment un utilisateur est converti
+
+Un utilisateur est créé sous un identifiant. Par défaut c'est le premier e-mail, sinon le nom d'utilisateur, sinon le premier numéro de téléphone ; la stratégie `identity.primary` (`email_first`, `username_first` ou `phone_first`) en choisit un autre. Utilisez-la pour correspondre à la façon dont le pool connecte les utilisateurs : un pool configuré avec l'e-mail ou le numéro de téléphone comme nom d'utilisateur a besoin de cet identifiant, un pool de noms d'utilisateur a besoin de `username_first`.
+
+| CMF | Attribut Cognito |
+| --- | --- |
+| premier e-mail | `email`, `email_verified` |
+| premier numéro de téléphone | `phone_number`, `phone_number_verified` |
+| `username`, lorsque l'utilisateur est créé sous un autre identifiant | `preferred_username` |
+| `profile.given_name`, `family_name`, `name`, `nickname`, `picture`, `locale` | `given_name`, `family_name`, `name`, `nickname`, `picture`, `locale` |
+| `blocked: true` | l'utilisateur est désactivé |
+
+Avec `--upsert`, un utilisateur que le pool a déjà n'a que les attributs différents mis à jour, et reçoit un mot de passe s'il n'en a pas encore (un utilisateur laissé en `FORCE_CHANGE_PASSWORD` par une exécution interrompue). Un utilisateur qui a déjà un mot de passe le conserve.
+
+`target_fields` peut définir les attributs standard `name`, `given_name`, `family_name`, `middle_name`, `nickname`, `preferred_username`, `profile`, `picture`, `website`, `gender`, `birthdate`, `zoneinfo`, `locale`, `address` et `updated_at`, et des attributs personnalisés sous la forme `custom:<name>`. Un attribut personnalisé doit figurer dans le schéma du pool ; sinon Cognito rejette l'utilisateur.
+
+<Aside type="caution">
+  Non importés : les e-mails et numéros de téléphone supplémentaires (voir [`identity.secondary`](/fr/docs/iamigrate/guides/linked-identities/#plusieurs-e-mails-et-téléphones)), `user_metadata` et `app_metadata` (définissez-les avec des routes `target_fields` ou `metadata` vers des attributs `custom:<name>`), les organisations et les rôles, et tous les facteurs MFA (l'utilisateur est listé sous `requires_reenrollment`). Cognito ne peut pas recevoir d'identifiant d'utilisateur, `ids assign` ne s'applique donc pas : le `sub` est toujours généré. Un utilisateur sans e-mail, nom d'utilisateur ni numéro de téléphone échoue avec `TRANSLATION_ERROR` ; les autres échecs portent comme code le nom de l'exception Cognito, comme `UsernameExistsException` ou `AliasExistsException` (l'e-mail ou le numéro de téléphone est l'alias d'un autre utilisateur). Lancez d'abord `iamigrate validate --target cognito` pour détecter ce qui peut l'être hors ligne.
+</Aside>

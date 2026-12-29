@@ -1,0 +1,62 @@
+---
+title: Référence de la CLI
+description: Toutes les commandes et options d'iamigrate.
+---
+
+| Commande | Rôle |
+| --- | --- |
+| [`testdata generate`](/fr/docs/iamigrate/reference/cli/testdata/) | Générer un jeu de test CMF synthétique et `answer-key.json` |
+| [`prepare`](/fr/docs/iamigrate/reference/cli/prepare/) | Réécrire un fichier CSV ou JSON aux noms de colonnes quelconques avec les colonnes que lit l'export de fichier plat |
+| [`export`](/fr/docs/iamigrate/reference/cli/export/) | Exporter au format CMF les identités d'une source (`flatfile`, `sql`, `kratos`, `keycloak`, `firebase`, `auth0`, `azure-ad-b2c`, `ldap`, `activedirectory`, `scim`, `sap-cdc` et applications) |
+| [`map`](/fr/docs/iamigrate/reference/cli/map/) | Générer ou mettre à jour le mapping de champs CMF → cible |
+| [`validate`](/fr/docs/iamigrate/reference/cli/validate/) | Tester à blanc un fichier CMF par rapport aux capacités d'une cible (aucun appel réseau) |
+| [`ids assign`](/fr/docs/iamigrate/reference/cli/ids/) | Attribuer les identifiants qu'une cible doit donner aux utilisateurs, selon `ids.target` du mapping |
+| [`set-passwords`](/fr/docs/iamigrate/reference/cli/set-passwords/) | Donner aux utilisateurs un mot de passe aléatoire unique dans un fichier CMF, lorsque leurs vrais mots de passe sont inconnus |
+| [`import auth0`](/fr/docs/iamigrate/reference/cli/import-auth0/) | Découper, soumettre, suivre et importer un fichier CMF dans un tenant Auth0 |
+| [`import kratos`](/fr/docs/iamigrate/reference/cli/import-kratos/) | Créer des identités Ory Kratos à partir d'un fichier CMF via l'Admin API |
+| [`import keycloak`](/fr/docs/iamigrate/reference/cli/import-keycloak/) | Créer des utilisateurs Keycloak à partir d'un fichier CMF via l'Admin API |
+| [`import firebase`](/fr/docs/iamigrate/reference/cli/import-firebase/) | Créer des utilisateurs Firebase Authentication à partir d'un fichier CMF via l'API Identity Toolkit |
+| [`import cognito`](/fr/docs/iamigrate/reference/cli/import-cognito/) | Créer des utilisateurs de user pool AWS Cognito à partir d'un fichier CMF via l'API d'administration |
+| [`import scim`](/fr/docs/iamigrate/reference/cli/import-scim/) | Créer des utilisateurs et des groupes chez un fournisseur SCIM 2.0 |
+| [`import sap-cdc`](/fr/docs/iamigrate/reference/cli/import-sap-cdc/) | Importer un fichier CMF dans un site SAP Customer Data Cloud |
+| [`import devise`, `laravel`, `django`, ...](/fr/docs/iamigrate/reference/cli/import-application/) | Écrire des utilisateurs dans la base d'une application |
+| [`verifier`](/fr/docs/iamigrate/reference/cli/verifier/) | Vérifier, à la connexion, les mots de passe qu'un import n'a pas pu transférer |
+| [`diff auth0`](/fr/docs/iamigrate/reference/cli/diff-auth0/) | Rapprocher un fichier CMF d'un tenant Auth0 en service |
+| [`diff kratos`](/fr/docs/iamigrate/reference/cli/diff-kratos/) | Rapprocher un fichier CMF d'une instance Ory Kratos en service |
+| [`diff keycloak`](/fr/docs/iamigrate/reference/cli/diff-keycloak/) | Rapprocher un fichier CMF d'un realm Keycloak en service |
+| [`diff firebase`](/fr/docs/iamigrate/reference/cli/diff-firebase/) | Rapprocher un fichier CMF d'un projet Firebase en service |
+| [`diff cognito`](/fr/docs/iamigrate/reference/cli/diff-cognito/) | Rapprocher un fichier CMF d'un user pool AWS Cognito en service |
+| [`diff scim`](/fr/docs/iamigrate/reference/cli/diff-scim/) | Rapprocher un fichier CMF d'un fournisseur SCIM 2.0 |
+| [`diff sap-cdc`](/fr/docs/iamigrate/reference/cli/diff-sap-cdc/) | Rapprocher un fichier CMF d'un site SAP Customer Data Cloud |
+| [`diff devise`, `laravel`, `django`, ...](/fr/docs/iamigrate/reference/cli/diff-application/) | Rapprocher un fichier CMF de la base d'une application |
+| [`rollback auth0`](/fr/docs/iamigrate/reference/cli/rollback-auth0/) | Supprimer d'un tenant Auth0 les utilisateurs d'un fichier CMF |
+| [`rollback kratos`](/fr/docs/iamigrate/reference/cli/rollback-kratos/) | Supprimer d'une instance Ory Kratos les utilisateurs d'un fichier CMF |
+| [`rollback sap-cdc`](/fr/docs/iamigrate/reference/cli/rollback-sap-cdc/) | Supprimer d'un site SAP Customer Data Cloud les utilisateurs d'un fichier CMF |
+| [`rollback devise`, `laravel`, `django`, ...](/fr/docs/iamigrate/reference/cli/rollback-application/) | Supprimer de la base d'une application les utilisateurs qu'un import a créés |
+| [`job`](/fr/docs/iamigrate/reference/cli/job/) | Exécuter export, validation, import et vérification comme un seul job qui reprend après un plantage ou un redémarrage |
+| [`serve`](/fr/docs/iamigrate/reference/cli/serve/) | Servir ces jobs sur une API REST, que `job --api-url` pilote, et les démarrer pour les nouveaux objets d'un bucket |
+
+## Fichiers et identifiants d'accès
+
+Tout chemin de fichier accepte une [URI](/fr/docs/iamigrate/reference/files/) (`s3://`, `gs://`, `azblob://`, `sftp://`, `https://`), et tout identifiant d'accès une [référence de secret](/fr/docs/iamigrate/reference/secrets/).
+
+## Options globales
+
+| Option | Description |
+| --- | --- |
+| `--encrypt` | Chiffrer pour ce destinataire chaque fichier CMF, fichier de mots de passe, corrigé et rapport écrit, répétable : `age:<recipient>` ou une clé KMS (voir [Fichiers chiffrés](/fr/docs/iamigrate/reference/encryption/)) |
+| `--identity` | Fichier d'identité age, ou une [référence de secret](/fr/docs/iamigrate/reference/secrets/) vers son contenu, pour déchiffrer les fichiers chiffrés lus, répétable |
+| `--allow-plaintext` | Autoriser l'écriture de mots de passe en clair ou du corrigé vers une [URI distante](/fr/docs/iamigrate/reference/files/) sans `--encrypt` |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que la commande déclenche |
+| `--verifiers` | Sur les commandes `import` : chemin de sortie de `verifiers.jsonl` pour les stratégies [`lazy`](/fr/docs/iamigrate/guides/lazy-passwords/), que seuls Ory Kratos, Auth0 et Cognito acceptent (par défaut : à côté de `--in`) |
+| `--sqa-opt-out` | Refuser les statistiques d'usage anonymes et les rapports de plantage (également respecté : `DO_NOT_TRACK=1`) |
+
+## Flux de bout en bout
+
+```
+testdata generate ─┐
+                    ├─▶ validate ─▶ import auth0/kratos/keycloak/firebase/cognito ─▶ diff auth0/kratos/keycloak/firebase/cognito
+export ─▶ map ──────┘
+```
+
+`testdata generate` alimente le même chemin `validate` → `import` → `diff` qu'un export réel : c'est donc une vraie répétition plutôt qu'un parcours factice à part.

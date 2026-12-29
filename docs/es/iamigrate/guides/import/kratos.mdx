@@ -136,8 +136,8 @@ iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target kratos
 
 `validate` comprueba cada usuario contra lo que Kratos puede importar:
 
-- **Algoritmos de contraseña:** solo se admiten `bcrypt` y `argon2`. Todos los demás se notifican, por ejemplo `unsupported password algorithm "pbkdf2"`.
-- **MFA:** se notifica un factor portable que Kratos no pueda importar. `sms`, `email` y `push` fallan con `unsupported MFA type "sms"` y similares. Esos usuarios se importan igualmente, sin el factor.
+- **Algoritmos de contraseña:** solo se admiten `bcrypt` y `argon2`. Todos los demás se notifican, por ejemplo `password.algorithm unsupported by target (value="pbkdf2")`.
+- **MFA:** se notifica un factor portable que Kratos no pueda importar. `sms`, `email` y `push` fallan con `mfa_factors.type unsupported by target (value="sms")` y similares. Esos usuarios se importan igualmente, sin el factor.
 
 Con los datos de prueba anteriores, espera problemas en los usuarios `sms` y `email`. Aquí son previsibles, ya que te ocuparás de esos usuarios en el paso 7.
 

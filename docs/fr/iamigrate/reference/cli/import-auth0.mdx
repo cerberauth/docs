@@ -1,0 +1,52 @@
+---
+title: import auth0
+description: Découpez, soumettez, suivez et importez un fichier CMF dans un tenant Auth0.
+---
+
+import { Aside } from '@/components/docs';
+
+Lit un fichier CMF en flux, le découpe selon la limite de 500 Ko du job Bulk User Import d'Auth0, soumet et interroge chaque lot, et fusionne les résultats par utilisateur dans `import-report.json`. Si `organizations.cmf.jsonl` et/ou `roles.cmf.jsonl` se trouvent à côté du fichier des utilisateurs, la phase organisations/rôles/appartenances s'exécute automatiquement ensuite, avec un pool de workers borné et respectant les limites de débit.
+
+Le `user_id` d'un utilisateur est son `target_ids.auth0` lorsque le fichier des utilisateurs en a un (voir [`ids assign`](/fr/docs/iamigrate/reference/cli/ids/)), sinon son `source_id`, derrière le préfixe `auth0|` qu'ajoute Auth0. `target_ids` du rapport associe le `source_id` de chaque utilisateur importé à son `user_id` complet, que la phase organisations/rôles utilise aussi.
+
+Avec un `--mapping`, l'import applique ses `target_fields`, routes `metadata`, `conflict` et [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) d'import. Les utilisateurs ignorés volontairement, par un hook `import.user` ou `conflict: {on_duplicate: skip}`, sont listés sous `skipped` dans le rapport plutôt que sous `failed`.
+
+Chaque [identité liée](/fr/docs/iamigrate/guides/linked-identities/) `local` est importée comme un utilisateur de base de données à part entière et liée au compte. Les `federated` sont listées dans `pending_links` du rapport.
+
+## Usage
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_TOKEN=...
+# or let iamigrate get (and renew) the token from a Machine-to-Machine application:
+# export AUTH0_CLIENT_ID=... AUTH0_CLIENT_SECRET=...
+
+iamigrate import auth0 --in users.cmf.jsonl.gz --connection-id con_xxx
+# or, with a token that has read:connections:
+iamigrate import auth0 --in users.cmf.jsonl.gz --connection my-database
+```
+
+La connexion de base de données cible est choisie dans cet ordre : `--connection-id`, puis `--connection` (recherchée par son nom), puis `connection_id` de `--mapping`. Si aucun n'est fourni, l'unique connexion de base de données du tenant est utilisée. La recherche d'une connexion, par son nom ou automatique, nécessite le scope `read:connections`. Sans ce scope, passez `--connection-id`.
+
+Authentifiez-vous avec un token de la Management API (`--token`) ou avec le client ID et le secret d'une application Machine-to-Machine (`--client-id`/`--client-secret`). Les options sont prioritaires sur les variables d'environnement ; si `$AUTH0_TOKEN` et `$AUTH0_CLIENT_ID`/`$AUTH0_CLIENT_SECRET` sont toutes définies, le token est utilisé.
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--mapping` | Chemin du `mapping.yaml` (facultatif) : son `connection_id` (ou utilisez `--connection-id`), et ses `target_fields`, `metadata`, `conflict`, `transforms` et stratégies d'import ; voir [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/) |
+| `--connection-id` | ID de la connexion de base de données Auth0 |
+| `--connection` | Nom de la connexion de base de données Auth0, résolu en son ID (nécessite `read:connections`). Ne se combine pas avec `--connection-id`. Si les deux sont omis et que `--mapping` n'a pas de `connection_id`, l'unique connexion de base de données du tenant est utilisée. |
+| `--upsert` | Autoriser une nouvelle exécution de cet import sur des utilisateurs existants. Force le convertisseur de mots de passe à toujours utiliser `custom_password_hash` (modifiable) au lieu du champ `password_hash`, plus simple mais à écriture unique. |
+| `--domain` | Domaine du tenant Auth0 (ou `$AUTH0_DOMAIN`) |
+| `--token` | Token de la Management API Auth0 (ou `$AUTH0_TOKEN`) |
+| `--client-id` | Client ID de l'application Machine-to-Machine (ou `$AUTH0_CLIENT_ID`). Avec `--client-secret`, iamigrate obtient lui-même le token de la Management API via le grant `client_credentials` et le renouvelle avant son expiration. Ne se combine pas avec `--token`. |
+| `--client-secret` | Secret client de l'application Machine-to-Machine (ou `$AUTH0_CLIENT_SECRET`) |
+| `--report` | Chemin de sortie de `import-report.json` (par défaut : à côté de `--in`) |
+| `--verifiers` | Chemin de sortie de `verifiers.jsonl` pour les stratégies [`lazy`](/fr/docs/iamigrate/guides/lazy-passwords/) (par défaut : à côté de `--in`) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |
+
+<Aside type="caution">
+  Les hachages de mots de passe marqués `portable: false`, les facteurs `webauthn` et les `recovery_codes` ne sont jamais importés ; le rapport signale les utilisateurs concernés respectivement sous `requires_password_reset`, `requires_reenrollment` et `requires_recovery_code_regen`.
+</Aside>

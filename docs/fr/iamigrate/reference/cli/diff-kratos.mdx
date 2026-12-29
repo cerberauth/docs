@@ -1,0 +1,22 @@
+---
+title: diff kratos
+description: Rapprochez un fichier CMF d'une instance Ory Kratos en service.
+---
+
+Recherche chaque utilisateur CMF dans l'instance en service par e-mail, sinon nom d'utilisateur, sinon numéro de téléphone (via le filtre `credentials_identifier` de l'Admin API, qui correspond à tout trait que le schéma d'identité marque comme identifiant de mot de passe) et signale les absents, ainsi que tout écart sur l'état `blocked`/`inactive`. Les utilisateurs n'ayant aucun des trois ne peuvent pas être recherchés et sont listés comme `no identifier`.
+
+## Usage
+
+```sh
+iamigrate diff kratos --in users.cmf.jsonl.gz --admin-url http://127.0.0.1:4434
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--admin-url` | URL de base de l'Admin API de Kratos (ou `$KRATOS_ADMIN_URL`) |
+| `--mapping` | Chemin du `mapping.yaml` : ses [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) `verify.lookup` et `verify.compare` (facultatif) |
+| `--report` | `import-report.json` de l'import vérifié : ses identifiants cibles, pour `verify.lookup: {strategy: target_id}`, et les utilisateurs qu'il a ignorés volontairement, qui ne sont pas recherchés (facultatif) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |

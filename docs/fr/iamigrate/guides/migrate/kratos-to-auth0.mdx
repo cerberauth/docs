@@ -1,0 +1,141 @@
+---
+title: Migrer d'Ory Kratos vers Auth0
+description: Transférez les utilisateurs d'Ory Kratos vers Auth0 avec iamigrate, avec ce qui est transféré, le traitement des hachages de mots de passe et des seconds facteurs, et les étapes pour exporter, valider, importer et vérifier.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide couvre le transfert d'utilisateurs d'Ory Kratos vers Auth0 : ce qui est transféré ou non, comment leurs mots de passe et seconds facteurs sont traités, et les commandes à exécuter. Il s'en tient à ce qui est propre à cette paire. Le [guide d'export d'Ory Kratos](/fr/docs/iamigrate/guides/export/kratos/) et le [guide d'import d'Auth0](/fr/docs/iamigrate/guides/import/auth0/) couvrent chaque côté en entier, avec une répétition avec des utilisateurs synthétiques.
+
+## Ce qui est transféré
+
+| | Ory Kratos vers Auth0 |
+| --- | --- |
+| **Mots de passe** | Conservés. Auth0 accepte bcrypt et Argon2. |
+| **Seconds facteurs** | Non exportés : les utilisateurs s'enrôlent à nouveau sur Auth0. |
+| **Identifiants d'utilisateur** | L'UUID de l'identité Kratos est conservé comme `source_id`, et Auth0 lui ajoute le préfixe de sa connexion. |
+
+L'export Ory Kratos laisse de côté :
+
+- Tous les traits sauf `email`, `username` et `phone` : les noms et les traits personnalisés, `profile` est donc vide
+- La MFA (TOTP, codes de récupération et WebAuthn)
+- Les liens vers les fournisseurs de connexion sociale : Auth0 ne les crée qu'à la première connexion sociale d'un utilisateur, et le rapport d'import les liste dans `pending_links` (voir [Identités liées](/fr/docs/iamigrate/guides/linked-identities/))
+- Les adresses de récupération et les horodatages
+
+## Avant de commencer
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Une instance auto-hébergée dont vous pouvez joindre l'**Admin API**, généralement sur le port `4434`. iamigrate l'appelle sans identifiants, les projets Ory Network ne sont donc pas encore pris en charge.
+- **Auth0.** Un tenant Auth0 (**utilisez un tenant de développement pour la répétition**), une connexion de base de données dans laquelle importer, les facteurs MFA que vous comptez importer activés sous **Security → Multi-factor Auth**, et des identifiants de la Management API. Le [guide d'import](/fr/docs/iamigrate/guides/import/auth0/#1-préparer-le-tenant-auth0) le détaille.
+
+<Aside type="caution">
+  L'export contient des hachages de mots de passe et des données personnelles. Écrivez-le dans un emplacement à accès contrôlé, ne le commitez jamais, et supprimez-le une fois la migration terminée.
+</Aside>
+
+## 1. Exporter depuis Ory Kratos
+
+```sh
+export KRATOS_ADMIN_URL=http://127.0.0.1:4434
+
+iamigrate export --source kratos --out ./export/
+```
+
+Les identités sans hachage de mot de passe sont ignorées et listées dans `manifest.json`.
+
+L'export est un instantané : les utilisateurs créés et les mots de passe modifiés ensuite n'y figurent pas, prévoyez donc un gel ou un dernier réexport avant la bascule. Vérifiez dans `export/manifest.json` les `skipped_records`, car la commande se termine avec le code `0` même lorsque des utilisateurs sont ignorés, ainsi que les comptes par algorithme.
+
+## 2. Gérer les mots de passe
+
+Les utilisateurs gardent leur mot de passe : Auth0 accepte tous les algorithmes de hachage qu'Ory Kratos stocke.
+
+| Hachage dans l'export | Auth0 |
+| --- | --- |
+| bcrypt | Importé. Un hachage bcrypt de coût 10 va dans `password_hash`, tout autre dans `custom_password_hash`. |
+| Argon2 | Importé comme `custom_password_hash`, à partir de la chaîne PHC complète. |
+
+Consultez `hash_algorithm_counts` dans `manifest.json` pour voir lesquels vos utilisateurs Ory Kratos ont réellement.
+
+Déterminez si vous relancerez l'import avant la première exécution. Sans `--upsert`, les hachages bcrypt de coût 10 vont dans le champ `password_hash` à écriture unique d'Auth0. Si vous prévoyez de réimporter les mêmes utilisateurs, passez `--upsert` à chaque exécution, pour que chaque hachage aille dans `custom_password_hash`, qui peut être mis à jour (voir le [guide d'import d'Auth0](/fr/docs/iamigrate/guides/import/auth0/#6-lancer-limport)).
+
+## 3. Adapter les données à Auth0
+
+- **L'e-mail est obligatoire.** L'import en masse d'Auth0 exige un e-mail, un utilisateur sans e-mail n'est donc pas envoyé et est signalé en `TRANSLATION_ERROR`. Une identité qui se connecte uniquement avec un nom d'utilisateur ou un numéro de téléphone n'a pas d'e-mail.
+- **Métadonnées.** `metadata_admin` devient `app_metadata` et `metadata_public` devient `user_metadata`. Auth0 prend `app_metadata` et `user_metadata` tels quels, et `validate` signale une clé `app_metadata` de premier niveau qu'Auth0 réserve, comme `email` ou `blocked`.
+
+## 4. Valider par rapport à Auth0
+
+Définissez la cible dans le mapping généré, puis vérifiez l'export par rapport à ce que la cible peut importer. `validate` n'effectue aucun appel réseau :
+
+```sh
+iamigrate map --target auth0 --mapping ./export/mapping.yaml --connection-id con_XXXXXXXXXXXXXXXX
+iamigrate validate --in ./export/users.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target auth0
+```
+
+Ajoutez `--connection-config connection.json` (une réponse de `GET /connections/{id}`) pour vérifier les noms d'utilisateur par rapport aux règles propres à la connexion.
+
+Corrigez chaque problème signalé à la source, ou dans les enregistrements CMF, et relancez jusqu'à un résultat sans erreur. Relisez aussi `mapping.yaml` : les clés de métadonnées personnalisées sont signalées sous `manual_steps` pour que vous les placiez, au lieu d'être devinées.
+
+## 5. Répéter, puis importer
+
+Faites d'abord une répétition. Suivez le [guide d'import d'Auth0](/fr/docs/iamigrate/guides/import/auth0/) avec un jeu de test contenant les mêmes algorithmes de hachage que vos utilisateurs, sur une cible jetable, et connectez-vous avec quelques-uns des utilisateurs (voir [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Pour l'exécution réelle, pointez iamigrate vers Auth0 :
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_CLIENT_ID=...       # a Machine-to-Machine application with the scopes the import guide lists
+export AUTH0_CLIENT_SECRET=...
+```
+
+Prélevez un petit lot pilote, importez-le et vérifiez le résultat avant d'importer le reste :
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import auth0 \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --connection-id con_XXXXXXXXXXXXXXXX \
+  --report ./export/canary-report.json
+```
+
+Connectez-vous avec quelques utilisateurs pilotes, puis importez le reste :
+
+```sh
+iamigrate import auth0 \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --connection-id con_XXXXXXXXXXXXXXXX \
+  --report ./export/rest-report.json
+```
+
+La commande se termine avec le code `0` même lorsque des utilisateurs échouent. Lisez toujours les rapports : chaque utilisateur en échec est listé sous `failed` avec un code, et les listes de suivi (`requires_password_reset`, `requires_reenrollment`, etc.) indiquent qui doit avoir de vos nouvelles. Le [guide d'import](/fr/docs/iamigrate/guides/import/auth0/) explique chaque code.
+
+## 6. Vérifier
+
+Rapprochez le fichier avec la cible en service. La commande signale les utilisateurs qui y manquent et les écarts sur les champs qu'elle peut relire :
+
+```sh
+iamigrate diff auth0 --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+La présence d'un utilisateur ne prouve pas que le hachage de son mot de passe a été converti correctement. Avant l'export, créez dans Ory Kratos quelques utilisateurs de test avec des mots de passe que vous connaissez, un pour chaque algorithme de hachage de `manifest.json`, et connectez-vous avec chacun sur Auth0 après l'import : **Authentication → Database → your connection → Try Connection** dans le Dashboard, ou toute application sur laquelle la connexion est activée.
+
+Auth0 construit le `user_id` sous la forme `auth0|<source_id>`, l'ID d'identité Kratos `3f2b9c1e-…` devient donc `auth0|3f2b9c1e-…`. Si vos applications référencent les utilisateurs par l'ancien identifiant, conservez cette correspondance.
+
+## Bascule
+
+- Gelez les modifications dans Ory Kratos, réexportez et importez le fichier final.
+- Reconnectez ce que l'export ne transporte pas : les fournisseurs de connexion sociale, et tout ce qui se trouvait dans des traits autres que `email`, `username` et `phone`. Kratos n'a pas d'organisations ni de rôles en propre, mais si vous les conservez ailleurs, Auth0 peut les prendre depuis des fichiers que vous écrivez (voir [Organisations, rôles et groupes](/fr/docs/iamigrate/guides/migrate/#organisations-rôles-et-groupes)). Pointez ensuite toutes les applications vers Auth0.
+- Prévenez les utilisateurs de ce qui les attend. Leurs mots de passe continuent de fonctionner, hormis pour tout utilisateur que le rapport liste sous `requires_password_reset`, qui doit le réinitialiser. Les seconds facteurs ne sont pas exportés, les utilisateurs les enrôlent donc à nouveau.
+- Nettoyez la répétition. Supprimez les utilisateurs de répétition depuis **User Management → Users**, ou supprimez la connexion et recréez-la, avant d'importer les vrais. Des utilisateurs supprimés autrement peuvent subsister dans le magasin d'utilisateurs d'Auth0 et provoquer plus tard `DUPLICATED_USER`.
+
+## Voir aussi
+
+- [Exporter les utilisateurs d'Ory Kratos](/fr/docs/iamigrate/guides/export/kratos/)
+- [Importer des utilisateurs dans Auth0](/fr/docs/iamigrate/guides/import/auth0/)
+- Références de [`export`](/fr/docs/iamigrate/reference/cli/export/), [`validate`](/fr/docs/iamigrate/reference/cli/validate/) et [`map`](/fr/docs/iamigrate/reference/cli/map/)
+- [`import auth0`](/fr/docs/iamigrate/reference/cli/import-auth0/) et [`diff auth0`](/fr/docs/iamigrate/reference/cli/diff-auth0/)
+- [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)

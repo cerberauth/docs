@@ -145,8 +145,8 @@ cat fixtures/manifest.json
     "sha256": 22
   },
   "non_portable_mfa_counts": {
-    "recovery_codes": 48,
-    "webauthn": 14
+    "recovery_codes": 38,
+    "webauthn": 6
   }
 }
 ```
@@ -166,7 +166,7 @@ checked 200 users against auth0: 0 problem(s)
 `validate` comprueba cada usuario contra lo que Auth0 puede importar:
 
 - **Algoritmos de contraseña:** se admiten los once algoritmos de `custom_password_hash`: `bcrypt`, `scrypt`, `pbkdf2`, `argon2`, `md4`, `md5`, `sha1`, `sha256`, `sha512`, `hmac` y `ldap`. Cualquier otro se notifica como problema.
-- **MFA:** se notifica un factor portable que Auth0 no pueda importar. Por ejemplo, las inscripciones `push` fallan con `unsupported MFA type "push"`. También se notifican un secreto TOTP que no sea Base32 sin relleno, un valor de factor de teléfono o correo con formato incorrecto o más de 10 factores importables.
+- **MFA:** se notifica un factor portable que Auth0 no pueda importar. Por ejemplo, las inscripciones `push` fallan con `mfa_factors.type unsupported by target (value="push")`. También se notifican un secreto TOTP que no sea Base32 sin relleno, un valor de factor de teléfono o correo con formato incorrecto o más de 10 factores importables.
 - **`app_metadata`:** se notifica una clave de primer nivel que Auth0 reserve, como `email` o `blocked`.
 
 Los factores marcados como no portables en CMF (`webauthn`, `recovery_codes`) no son errores de validación. Por definición no se pueden trasladar a ningún proveedor, así que la importación los omite y enumera en el informe los usuarios afectados (consulta el [paso 7](#7-ocúpate-de-los-usuarios-que-necesitan-seguimiento)).
@@ -224,13 +224,10 @@ iamigrate import auth0 \
 ```
 
 ```
-imported: 173 succeeded, 27 failed -> report fixtures/import-report.json
-  27 failed: MFA_FACTORS_FAILED
+imported: 200 succeeded, 0 failed -> report fixtures/import-report.json
 ```
 
 Los usuarios que ya existen en la conexión no se cuentan como fallos. Se indican en una línea aparte, por ejemplo `12 already exist: not updated; re-run with --upsert to update them`.
-
-El generador de datos de prueba escribe actualmente los números de teléfono de SMS sin el prefijo `+<country code>` que exige Auth0, así que cuenta con que los 27 usuarios con un factor `sms` fallen con `MFA_FACTORS_FAILED`. Es un buen ensayo del problema de formato descrito en el [paso 4](#4-valida-contra-auth0-sin-llamadas-de-red). Para una ejecución limpia, omite `--mfa sms:rate=0.1` al generar los datos de prueba.
 
 iamigrate ejecuta hasta dos bloques a la vez, que es el límite de Auth0 de trabajos de importación simultáneos por tenant, y consulta cada trabajo hasta que termina. Esto consume todo el cupo del tenant, así que no lances otro trabajo de importación contra el mismo tenant (una segunda importación con iamigrate, o una importación o exportación desde el Dashboard de Auth0) mientras haya uno en curso: Auth0 rechaza el trabajo adicional con un error de límite de tasa, e iamigrate espera y reintenta unas cuantas veces antes de desistir.
 

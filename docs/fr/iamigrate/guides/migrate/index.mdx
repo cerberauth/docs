@@ -1,0 +1,112 @@
+---
+title: Migrer entre fournisseurs
+description: Un guide pour chaque paire de fournisseurs pris en charge, couvrant ce qui est transféré, le traitement des hachages de mots de passe et des seconds facteurs, et les étapes à exécuter.
+---
+
+iamigrate déplace les utilisateurs en trois étapes : il exporte une source au Canonical Migration Format (CMF), vérifie le fichier par rapport à ce que la cible peut importer, puis l'importe. Ce qui change d'un fournisseur à l'autre, c'est ce qui survit au voyage. La plus grande différence concerne les mots de passe : chaque fournisseur les hache avec ses propres algorithmes, et la plupart ne peuvent en importer que certains. Les seconds facteurs et les champs de profil varient aussi.
+
+Chaque guide ci-dessous couvre une paire, avec les commandes à exécuter et les réserves qui lui sont propres. Il s'appuie sur les [guides d'export](/fr/docs/iamigrate/guides/export/auth0/) et les [guides d'import](/fr/docs/iamigrate/guides/import/auth0/), qui décrivent chaque fournisseur séparément.
+
+## Fournisseurs
+
+| Fournisseur | Comme source | Comme cible |
+| --- | --- | --- |
+| Auth0 | Oui | Oui |
+| Azure AD B2C | Oui | Non |
+| Firebase | Oui | Oui |
+| Keycloak | Oui | Oui |
+| Ory Kratos | Oui | Oui |
+| AWS Cognito | Non | Oui |
+
+Azure AD B2C ne fait qu'exporter, et AWS Cognito ne fait qu'importer. Un transfert entre deux instances du même fournisseur, comme deux realms Keycloak, ne nécessite pas de guide par paire : suivez le guide d'export de ce fournisseur, puis son guide d'import. Un fichier CSV ou JSON peut aussi servir de source, voir [`export`](/fr/docs/iamigrate/reference/cli/export/).
+
+## Compatibilité des hachages de mots de passe
+
+Lorsqu'une cible ne peut pas importer le hachage d'un utilisateur, elle ne crée pas l'utilisateur, sauf si vous retirez d'abord son mot de passe, ce que chaque guide montre comment faire. Cognito n'accepte aucun hachage, il crée donc tous les utilisateurs sans mot de passe. Trouvez les algorithmes de vos utilisateurs dans `manifest.json` après l'export.
+
+| Algorithme | Auth0 | AWS Cognito | Firebase | Keycloak | Ory Kratos |
+| --- | --- | --- | --- | --- | --- |
+| bcrypt | Oui | Non | Oui | Non | Oui |
+| Argon2 | Oui | Non | Non | Oui | Oui |
+| PBKDF2 | Oui | Non | Non | Oui | Non |
+| scrypt | Oui | Non | Oui | Non | Non |
+
+Kratos n'accepte qu'`argon2id`. La variante de scrypt propre à Firebase, que contient un export Firebase, n'est comprise que par Firebase, la ligne `scrypt` n'aide donc pas une source Firebase. Auth0 accepte aussi les hachages MD4, MD5, SHA-1, SHA-256, SHA-512, HMAC et LDAP. Auth0 et Azure AD B2C ne renvoient jamais de hachages, leurs exports n'en contiennent donc aucun à comparer.
+
+## Organisations, rôles et groupes
+
+Un export ne lit les organisations, rôles ou groupes que si vous le demandez : `--with-organizations` pour Auth0, Keycloak et Firebase, `--groups-as` pour LDAP, Active Directory et SCIM, et les fichiers ou requêtes des sources fichier plat et SQL. Parmi les cibles de ces guides, seul Auth0 les reçoit (les fournisseurs [SCIM](/fr/docs/iamigrate/guides/import/scim/) aussi, sous forme de groupes). Cognito, Firebase, Keycloak et Ory Kratos ignorent ces fichiers, et `validate` signale les appartenances de leurs utilisateurs comme des problèmes : recréez vous-même les groupes et les rôles sur la cible (Kratos n'en a pas en propre, ils relèvent d'Ory Permissions).
+
+Pour créer des organisations et des rôles dans Auth0, construisez les fichiers à partir de l'API ou de la base de la source, et placez-les dans le répertoire du fichier des utilisateurs :
+
+```jsonl
+{"source_id":"org-acme","name":"acme","display_name":"Acme Inc."}
+```
+
+dans `organizations.cmf.jsonl`, et
+
+```jsonl
+{"source_id":"role-admin","name":"admin","description":"Full access"}
+```
+
+dans `roles.cmf.jsonl`. Donnez ensuite à chaque enregistrement d'utilisateur sa place dans ceux-ci, avec ces valeurs de `source_id` :
+
+```json
+{"memberships":[{"organization":"org-acme","roles":["role-admin"]}],"global_roles":["role-admin"]}
+```
+
+`memberships` ajoute l'utilisateur à une organisation avec les rôles qu'il y détient, et `global_roles` sont les rôles qui s'appliquent en dehors de toute organisation. `import auth0` crée d'abord les rôles et les organisations, en réutilisant ceux qui existent déjà sous le même nom, puis ajoute les membres. Un échec de cette seconde phase est signalé en `ROLE_ORG_PHASE_ERROR`, et les identifiants de la Management API ont besoin des scopes d'organisation listés dans le [guide d'import d'Auth0](/fr/docs/iamigrate/guides/import/auth0/#créer-un-token-de-la-management-api).
+
+## Choisissez votre migration
+
+### Depuis Auth0
+
+| Vers | Mots de passe | Seconds facteurs |
+| --- | --- | --- |
+| [AWS Cognito](/fr/docs/iamigrate/guides/migrate/auth0-to-cognito/) | Réinitialisation, ou trigger Lambda | Non exportés |
+| [Firebase](/fr/docs/iamigrate/guides/migrate/auth0-to-firebase/) | Réinitialisation, ou fusion d'un fichier de hachages | Non exportés |
+| [Keycloak](/fr/docs/iamigrate/guides/migrate/auth0-to-keycloak/) | Réinitialisation | Non exportés |
+| [Ory Kratos](/fr/docs/iamigrate/guides/migrate/auth0-to-kratos/) | Réinitialisation, ou fusion d'un fichier de hachages | Non exportés |
+
+### Depuis Azure AD B2C
+
+| Vers | Mots de passe | Seconds facteurs |
+| --- | --- | --- |
+| [Auth0](/fr/docs/iamigrate/guides/migrate/azure-ad-b2c-to-auth0/) | Réinitialisation, ou vérification à la connexion | Non exportés |
+| [AWS Cognito](/fr/docs/iamigrate/guides/migrate/azure-ad-b2c-to-cognito/) | Réinitialisation, ou vérification à la connexion | Non exportés |
+| [Firebase](/fr/docs/iamigrate/guides/migrate/azure-ad-b2c-to-firebase/) | Réinitialisation | Non exportés |
+| [Keycloak](/fr/docs/iamigrate/guides/migrate/azure-ad-b2c-to-keycloak/) | Réinitialisation, ou vérification à la connexion | Non exportés |
+| [Ory Kratos](/fr/docs/iamigrate/guides/migrate/azure-ad-b2c-to-kratos/) | Réinitialisation | Non exportés |
+
+### Depuis Firebase
+
+| Vers | Mots de passe | Seconds facteurs |
+| --- | --- | --- |
+| [Auth0](/fr/docs/iamigrate/guides/migrate/firebase-to-auth0/) | Réinitialisation, ou vérification à la première connexion | SMS transférés |
+| [AWS Cognito](/fr/docs/iamigrate/guides/migrate/firebase-to-cognito/) | Réinitialisation, ou trigger Lambda | Nouvel enrôlement |
+| [Keycloak](/fr/docs/iamigrate/guides/migrate/firebase-to-keycloak/) | Réinitialisation | Nouvel enrôlement |
+| [Ory Kratos](/fr/docs/iamigrate/guides/migrate/firebase-to-kratos/) | Réinitialisation, ou vérification à la première connexion | Nouvel enrôlement |
+
+### Depuis Keycloak
+
+| Vers | Mots de passe | Seconds facteurs |
+| --- | --- | --- |
+| [Auth0](/fr/docs/iamigrate/guides/migrate/keycloak-to-auth0/) | Conservés | TOTP transféré |
+| [AWS Cognito](/fr/docs/iamigrate/guides/migrate/keycloak-to-cognito/) | Réinitialisation, ou trigger Lambda | Nouvel enrôlement |
+| [Firebase](/fr/docs/iamigrate/guides/migrate/keycloak-to-firebase/) | Réinitialisation | Nouvel enrôlement |
+| [Ory Kratos](/fr/docs/iamigrate/guides/migrate/keycloak-to-kratos/) | Argon2 conservé, le reste vérifié à la première connexion ou réinitialisé | TOTP bloque l'import, nouvel enrôlement |
+
+### Depuis Ory Kratos
+
+| Vers | Mots de passe | Seconds facteurs |
+| --- | --- | --- |
+| [Auth0](/fr/docs/iamigrate/guides/migrate/kratos-to-auth0/) | Conservés | Non exportés |
+| [AWS Cognito](/fr/docs/iamigrate/guides/migrate/kratos-to-cognito/) | Réinitialisation, ou trigger Lambda | Non exportés |
+| [Firebase](/fr/docs/iamigrate/guides/migrate/kratos-to-firebase/) | Conservés en partie (bcrypt uniquement) | Non exportés |
+| [Keycloak](/fr/docs/iamigrate/guides/migrate/kratos-to-keycloak/) | Conservés en partie (Argon2 uniquement) | Non exportés |
+
+## Voir aussi
+
+- [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/), pour répéter une migration avec des utilisateurs synthétiques
+- [Préparer des hachages de mots de passe](/fr/docs/iamigrate/guides/prepare-password-hashes/), pour un fichier plat dont iamigrate ne peut pas lire les hachages tels quels
+- [Référence de la CLI](/fr/docs/iamigrate/reference/cli/)

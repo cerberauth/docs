@@ -99,7 +99,7 @@ The user ID each user gets in the target, assigned once into the users file's `t
 - Item: the user, plus `"target": "<connector>"`.
 - Result: `{"id": "..."}`.
 
-Only Auth0 and Firebase accept a chosen user ID. Ory Kratos, Keycloak and Cognito generate their own, so `validate` rejects an `ids.target` for them; their import records the generated IDs instead (`target_ids` in the import report). An ID already assigned is kept. `on_failure: ignore` isn't accepted: some users would get the handler's ID and others their source ID, with no way to tell which.
+Only Auth0, Firebase, SAP Customer Data Cloud, ASP.NET Core Identity and Better Auth accept a chosen user ID. Ory Kratos, Keycloak and Cognito generate their own, so `validate` rejects an `ids.target` for them; their import records the generated IDs instead (`target_ids` in the import report). An ID already assigned is kept. `on_failure: ignore` isn't accepted: some users would get the handler's ID and others their source ID, with no way to tell which.
 
 ## Validate
 

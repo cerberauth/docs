@@ -82,7 +82,7 @@ iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target firebase
 
 `validate` checks every user against what Firebase can import:
 
-- **Password algorithms:** only `bcrypt` and `scrypt` are supported, and the hash must be translatable. A scrypt hash needs its salt and cost parameters; a Firebase-variant scrypt hash needs the project's signer key, salt separator, rounds and memory cost. Other algorithms are reported, for example `unsupported password algorithm "md5"`.
+- **Password algorithms:** only `bcrypt` and `scrypt` are supported, and the hash must be translatable. A scrypt hash needs its salt and cost parameters; a Firebase-variant scrypt hash needs the project's signer key, salt separator, rounds and memory cost. Other algorithms are reported, for example `password.algorithm unsupported by target (value="md5")`.
 - **MFA:** a portable factor other than `sms` is reported. Those users are still imported, without the factor.
 - **Sign-in identifier:** a user needs an email or a phone number. Emails must be valid addresses, and phone numbers, including `sms` factors, must be E.164 (`+14155550123`).
 - **Uid:** `source_id` becomes the Firebase uid, which is limited to 128 characters.

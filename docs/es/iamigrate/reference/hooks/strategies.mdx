@@ -99,7 +99,7 @@ El ID de usuario que recibe cada usuario en el destino, asignado una sola vez en
 - Elemento: el usuario, más `"target": "<connector>"`.
 - Resultado: `{"id": "..."}`.
 
-Solo Auth0 y Firebase aceptan un ID de usuario elegido. Ory Kratos, Keycloak y Cognito generan el suyo, así que `validate` rechaza un `ids.target` para ellos; su importación registra en su lugar los ID generados (`target_ids` en el informe de importación). Un ID ya asignado se conserva. No se admite `on_failure: ignore`: algunos usuarios recibirían el ID del handler y otros su ID de origen, sin forma de saber cuáles.
+Solo Auth0, Firebase, SAP Customer Data Cloud, ASP.NET Core Identity y Better Auth aceptan un ID de usuario elegido. Ory Kratos, Keycloak y Cognito generan el suyo, así que `validate` rechaza un `ids.target` para ellos; su importación registra en su lugar los ID generados (`target_ids` en el informe de importación). Un ID ya asignado se conserva. No se admite `on_failure: ignore`: algunos usuarios recibirían el ID del handler y otros su ID de origen, sin forma de saber cuáles.
 
 ## Validación
 

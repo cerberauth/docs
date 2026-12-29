@@ -1,0 +1,48 @@
+---
+title: testdata generate
+description: Générez un jeu de test CMF synthétique et answer-key.json.
+---
+
+Génère des utilisateurs synthétiques directement au Canonical Migration Format (CMF) : c'est un `SourceConnector` comme un autre, le même chemin `validate`/`import`/`diff` qu'emprunte un export réel est donc exercé dès le premier jour.
+
+Pour un parcours détaillé de chaque algorithme de hachage, type de facteur MFA et paramètre, voir [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/).
+
+Il écrit aussi `answer-key.json`, qui associe le `source_id` de chaque utilisateur généré à ses identifiants de connexion et au mot de passe en clair (et au secret TOTP, le cas échéant) utilisés pour produire son enregistrement. Ce fichier est ignoré par git par défaut et c'est lui qui permet au test d'intégration réel de prouver qu'un hachage converti se vérifie bien.
+
+## Usage
+
+```sh
+iamigrate testdata generate \
+  --count 5000 \
+  --hash bcrypt:cost=10 \
+  --hash scrypt:cost=16384,blockSize=8,parallelization=1,keylen=32 \
+  --hash pbkdf2:digest=sha256,iterations=100000,keylen=32 \
+  --hash argon2:memory=65536,time=2,parallelism=1 \
+  --mfa totp:rate=0.3 --mfa sms:rate=0.1 --mfa recovery_codes:rate=0.2 \
+  --locale en --seed 42 --out ./fixtures/
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--count` | Nombre d'utilisateurs synthétiques à générer (par défaut `100`) |
+| `--hash` | Répétable : `<algo>:<params>`, par exemple `bcrypt:cost=10`. Les algorithmes sont répartis uniformément entre les utilisateurs générés. Au moins un est obligatoire. |
+| `--linked` | Donner aux utilisateurs des [identités liées](/fr/docs/iamigrate/guides/linked-identities/), répétable : `<kind>:rate=<0-1>`, kind valant `local` ou `federated`, par exemple `local:rate=0.2` |
+| `--mfa` | Répétable : `<type>:rate=<0-1>`, par exemple `totp:rate=0.3`. Plusieurs facteurs peuvent coexister sur un utilisateur. |
+| `--identifier` | Répétable : les identifiants de connexion d'un utilisateur, `<kind>[+<kind>...]` avec kind valant `email`, `username` ou `phone`, par exemple `username` ou `email+phone`. Répartis à tour de rôle entre les utilisateurs, comme `--hash`. Par défaut `email`. |
+| `--locale` | Transmise au générateur de fausses données (par défaut `en`) |
+| `--seed` | Graine pour une sortie déterministe (par défaut `1`) |
+| `--out` | Répertoire de sortie (par défaut `./fixtures/`) |
+| `--no-answer-key` | Ne pas écrire `answer-key.json` |
+| `--no-gzip` | Écrire `users.cmf.jsonl` non compressé au lieu de `users.cmf.jsonl.gz`. Convient aux petits jeux de test ; toutes les commandes qui lisent `--in` acceptent les deux. |
+| `--encrypt` | Chiffrer les fichiers écrits pour ce destinataire, répétable (voir [Fichiers chiffrés](/fr/docs/iamigrate/reference/encryption/)) |
+| `--allow-plaintext` | Autoriser l'écriture de mots de passe en clair ou du corrigé vers une URI distante sans `--encrypt` |
+
+## Sortie
+
+| Fichier | Contenu |
+| --- | --- |
+| `users.cmf.jsonl.gz` | Les enregistrements CMF générés (`users.cmf.jsonl` avec `--no-gzip`) |
+| `manifest.json` | Nombres d'enregistrements, nombres de hachages par algorithme, nombres de MFA non portables |
+| `answer-key.json` | Identifiants de connexion, mot de passe en clair et secret TOTP par `source_id` (ignoré par git) |

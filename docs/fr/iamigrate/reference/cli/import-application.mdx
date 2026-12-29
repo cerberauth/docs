@@ -1,0 +1,27 @@
+---
+title: import dans une application
+description: Écrivez les utilisateurs d'un fichier CMF dans la base d'une application Devise, Laravel, Spring Security, ASP.NET Core Identity, Django ou Better Auth.
+---
+
+`import devise`, `import laravel`, `import spring-security`, `import aspnet-identity`, `import django` et `import better-auth` écrivent les utilisateurs dans les tables propres à l'application. Voir [Importer des utilisateurs dans la base d'une application](/fr/docs/iamigrate/guides/import/applications/).
+
+## Usage
+
+```sh
+export TARGET_SQL_DSN='postgres://user:password@db/app'
+iamigrate import devise --driver postgres --in users.cmf.jsonl.gz
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--driver` | Moteur de base de données : `mysql`, `postgres`, `sqlite` ou `sqlserver` (obligatoire) |
+| `--dsn` | DSN de la base de l'application, ou une [référence de secret](/fr/docs/iamigrate/reference/secrets/) vers celui-ci (ou `$TARGET_SQL_DSN`, ou `--dsn-file`) |
+| `--dsn-file` | Fichier contenant le DSN, par exemple un secret monté |
+| `--table` | Une table que l'application a sous un autre nom, sous la forme `name=renamed` (répétable) |
+| `--table-prefix` | Préfixe des noms de tables de l'application |
+| `--upsert` | Mettre à jour les utilisateurs que l'application a déjà, mot de passe compris, au lieu de les mettre en échec |
+| `--mapping` | Chemin du `mapping.yaml` : `target_fields`, transformations et `providers` (facultatif) |
+| `--report` | Chemin de sortie de `import-report.json` (par défaut : à côté de `--in`) |

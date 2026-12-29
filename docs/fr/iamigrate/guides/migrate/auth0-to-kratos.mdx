@@ -1,0 +1,142 @@
+---
+title: Migrer d'Auth0 vers Ory Kratos
+description: Exportez les utilisateurs d'Auth0 sans mots de passe, vérifiez ce qu'Ory Kratos peut prendre, importez-les avec iamigrate et vérifiez le résultat.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide couvre le transfert d'utilisateurs d'Auth0 vers Ory Kratos : ce qui est transféré ou non, comment leurs mots de passe et seconds facteurs sont traités, et les commandes à exécuter. Il s'en tient à ce qui est propre à cette paire. Le [guide d'export d'Auth0](/fr/docs/iamigrate/guides/export/auth0/) et le [guide d'import d'Ory Kratos](/fr/docs/iamigrate/guides/import/kratos/) couvrent chaque côté en entier, avec une répétition avec des utilisateurs synthétiques.
+
+## Ce qui est transféré
+
+| | Auth0 vers Ory Kratos |
+| --- | --- |
+| **Mots de passe** | Absents de l'export. Avec un fichier de hachages du support Auth0 fusionné (bcrypt dans l'exemple du guide), les utilisateurs gardent leur mot de passe ; sinon ils le réinitialisent. |
+| **Seconds facteurs** | Non exportés : les utilisateurs s'enrôlent à nouveau sur Ory Kratos. |
+| **Identifiants d'utilisateur** | Ory Kratos génère de nouveaux identifiants. `target_ids` du rapport associe chaque `source_id` au nouveau. |
+
+L'export Auth0 laisse de côté :
+
+- Les hachages de mots de passe (Auth0 ne les renvoie jamais par son API)
+- Les enrôlements MFA
+- Les liens vers les fournisseurs d'identité sociaux et d'entreprise, sauf si vous nommez le fournisseur de la cible pour chacun dans la section `providers` de `mapping.yaml` (voir [Identités liées](/fr/docs/iamigrate/guides/linked-identities/))
+- Les rôles, permissions, organisations et appartenances
+- Les horodatages
+
+## Avant de commencer
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Un plan Auth0 payant (Auth0 ne propose pas de jobs d'export d'utilisateurs avec le plan Free).
+- Une application Machine-to-Machine autorisée pour la Management API, avec le scope `read:users`. Si l'attente du job d'export échoue avec un `403`, accordez aussi `create:users`, qu'Auth0 exige pour lire l'état d'un job.
+- **Ory Kratos.** Une instance Kratos auto-hébergée dont vous pouvez joindre l'**Admin API**, avec un schéma d'identité acceptant les traits qu'iamigrate écrit et la méthode `password` activée (**utilisez une instance jetable pour la répétition**). Le [guide d'import](/fr/docs/iamigrate/guides/import/kratos/#1-préparer-linstance-kratos) le détaille.
+
+<Aside type="caution">
+  L'export contient des données personnelles. Écrivez-le dans un emplacement à accès contrôlé, et supprimez-le une fois la migration terminée.
+</Aside>
+
+## 1. Exporter depuis Auth0
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_CLIENT_ID=...       # the Machine-to-Machine application's Client ID
+export AUTH0_CLIENT_SECRET=...   # and its Client Secret
+
+iamigrate export --source auth0 --out ./export/
+```
+
+Tous les utilisateurs du tenant sont exportés, quelle que soit la connexion : utilisateurs de base de données, sociaux, passwordless et d'entreprise. Passez `--connection-id` pour exporter une connexion, et `--limit` pour essayer d'abord l'export sur un échantillon.
+
+L'export est un instantané : les utilisateurs créés et les mots de passe modifiés ensuite n'y figurent pas, prévoyez donc un gel ou un dernier réexport avant la bascule. Vérifiez `skipped_records` dans `export/manifest.json`, car la commande se termine avec le code `0` même lorsque des utilisateurs sont ignorés.
+
+## 2. Gérer les mots de passe
+
+Par défaut, les utilisateurs arrivent dans Ory Kratos sans mot de passe, car Auth0 ne renvoie jamais les hachages par son API. Ils doivent en définir un nouveau. Laissez-les utiliser le flux de récupération de Kratos. Le schéma d'identité minimal du guide d'import active la récupération par e-mail.
+
+Les utilisateurs sociaux et d'entreprise n'ont jamais eu de mot de passe Auth0. Le préfixe de leur `source_id` (`google-oauth2|…`, `windowslive|…`) les distingue des utilisateurs de base de données, dont les identifiants commencent par `auth0|`, vous n'avez donc à contacter que ces derniers.
+
+Pour conserver les mots de passe, demandez au support Auth0 un **export des hachages de mots de passe** et fusionnez les hachages dans le fichier CMF, comme le décrit le [guide d'export d'Auth0](/fr/docs/iamigrate/guides/export/auth0/#conserver-les-mots-de-passe-de-vos-utilisateurs). Cela nécessite un plan payant et l'approbation d'Auth0, demandez-le donc tôt. L'exemple du guide d'export est un hachage bcrypt, qu'Ory Kratos accepte. Vérifiez l'algorithme dans votre propre fichier : `validate` nomme tous ceux qu'Ory Kratos ne peut pas prendre.
+
+## 3. Adapter les données à Ory Kratos
+
+- **Le schéma d'identité décide de ce qui est importé.** Kratos rejette toute identité qui n'y correspond pas. Le schéma a besoin d'un trait `email` marqué comme identifiant de mot de passe (ou `username`/`phone`, si vos utilisateurs se connectent ainsi) et ne doit pas exiger de traits qu'iamigrate ne remplit pas. Lancez `validate` avec `--schema-file` pour trouver les écarts avant l'import.
+- **Les métadonnées deviennent des traits.** `app_metadata` et `user_metadata` sont exportés en entier. Chaque clé de `user_metadata` est aussi copiée dans `traits`, le schéma doit donc la déclarer ou définir `"additionalProperties": true`. Une clé nommée `email`, `username` ou `phone` entre en collision avec un identifiant, et `validate` le signale.
+- **`app_metadata`** va dans `metadata_admin`, où l'utilisateur ne le voit pas.
+- **Numéros de téléphone.** Le premier devient le trait `phone`, déclarez-le donc dans le schéma, avec `"format": "tel"` si vous voulez qu'il soit vérifié. Kratos le valide comme un E.164.
+- **Les noms ne sont pas importés.** Kratos ne reçoit ni `given_name`, ni `family_name`, ni `name`. Pour les conserver, ajoutez-les à `user_metadata` sous les noms de traits qu'attend votre schéma, avec une [route `metadata` dans `mapping.yaml`](/fr/docs/iamigrate/reference/mapping/#metadata) ou en modifiant les enregistrements CMF.
+- **Nom d'utilisateur.** Il devient `traits.username`, qui doit être déclaré dans le schéma et faire 255 caractères au plus.
+
+## 4. Valider par rapport à Ory Kratos
+
+Définissez la cible dans le mapping généré, puis vérifiez l'export par rapport à ce que la cible peut importer. `validate` n'effectue aucun appel réseau :
+
+```sh
+iamigrate map --target kratos --mapping ./export/mapping.yaml
+iamigrate validate --in ./export/users.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target kratos --schema-file identity.schema.json
+```
+
+`--schema-file` vérifie les traits de chaque utilisateur par rapport à votre schéma d'identité, les problèmes de schéma apparaissent ainsi avant l'import.
+
+Corrigez chaque problème signalé à la source, ou dans les enregistrements CMF, et relancez jusqu'à un résultat sans erreur. Relisez aussi `mapping.yaml` : les clés de métadonnées personnalisées sont signalées sous `manual_steps` pour que vous les placiez, au lieu d'être devinées.
+
+## 5. Répéter, puis importer
+
+Faites d'abord une répétition. Suivez le [guide d'import d'Ory Kratos](/fr/docs/iamigrate/guides/import/kratos/) avec un petit jeu de test, sur une cible jetable, et connectez-vous avec quelques-uns des utilisateurs (voir [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Pour l'exécution réelle, pointez iamigrate vers Ory Kratos :
+
+```sh
+export KRATOS_ADMIN_URL=http://127.0.0.1:4434
+```
+
+Prélevez un petit lot pilote, importez-le et vérifiez le résultat avant d'importer le reste :
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import kratos \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --schema-id default \
+  --report ./export/canary-report.json
+```
+
+Connectez-vous avec quelques utilisateurs pilotes, puis importez le reste :
+
+```sh
+iamigrate import kratos \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --schema-id default \
+  --report ./export/rest-report.json
+```
+
+La commande se termine avec le code `0` même lorsque des utilisateurs échouent. Lisez toujours les rapports : chaque utilisateur en échec est listé sous `failed` avec un code, et les listes de suivi (`requires_password_reset`, `requires_reenrollment`, etc.) indiquent qui doit avoir de vos nouvelles. Le [guide d'import](/fr/docs/iamigrate/guides/import/kratos/) explique chaque code.
+
+## 6. Vérifier
+
+Rapprochez le fichier avec la cible en service. La commande signale les utilisateurs qui y manquent et les écarts sur les champs qu'elle peut relire :
+
+```sh
+iamigrate diff kratos --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Si vous avez fusionné un fichier de hachages du support Auth0, la présence d'un utilisateur ne prouve pas que son hachage a été converti correctement. Avant l'export, créez dans Auth0 quelques utilisateurs de test avec des mots de passe que vous connaissez, et connectez-vous avec chacun sur Ory Kratos après l'import : le flux de connexion de Kratos, ou toute application construite dessus. Les utilisateurs dont vous n'avez pas obtenu le hachage n'ont pas de mot de passe à prouver : vérifiez qu'un utilisateur de test peut en définir un nouveau sur Ory Kratos et se connecter.
+
+Kratos génère l'UUID de chaque identité et rejette un identifiant choisi. `target_ids` du rapport associe chaque `source_id` à celui-ci. Si vos applications référencent les utilisateurs par l'ancien identifiant, conservez cette correspondance.
+
+## Bascule
+
+- Gelez les modifications dans Auth0, réexportez et importez le fichier final.
+- Reconnectez ce que l'export ne transporte pas : les fournisseurs d'identité sociaux et d'entreprise auxquels les utilisateurs étaient liés (nommez chacun dans `providers` pour transférer les liens), ainsi que les rôles et les organisations. Pointez ensuite toutes les applications vers Ory Kratos.
+- Prévenez les utilisateurs de ce qui les attend. Leurs mots de passe continuent de fonctionner si vous avez fusionné les hachages d'Auth0. Sinon ils doivent les réinitialiser. Les seconds facteurs ne sont pas exportés, les utilisateurs les enrôlent donc à nouveau.
+- Nettoyez la répétition. Supprimez les identités de répétition avec [`rollback kratos`](/fr/docs/iamigrate/reference/cli/rollback-kratos/), ou jetez l'instance jetable.
+
+## Voir aussi
+
+- [Exporter les utilisateurs d'Auth0](/fr/docs/iamigrate/guides/export/auth0/)
+- [Importer des utilisateurs dans Ory Kratos](/fr/docs/iamigrate/guides/import/kratos/)
+- Références de [`export`](/fr/docs/iamigrate/reference/cli/export/), [`validate`](/fr/docs/iamigrate/reference/cli/validate/) et [`map`](/fr/docs/iamigrate/reference/cli/map/)
+- [`import kratos`](/fr/docs/iamigrate/reference/cli/import-kratos/) et [`diff kratos`](/fr/docs/iamigrate/reference/cli/diff-kratos/)
+- [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)
