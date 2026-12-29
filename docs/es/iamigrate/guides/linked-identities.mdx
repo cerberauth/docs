@@ -1,0 +1,80 @@
+---
+title: Identidades vinculadas y varios identificadores
+description: Traslada al destino los inicios de sesión sociales, las segundas credenciales y los correos y teléfonos adicionales.
+---
+
+Los campos propios de un usuario CMF son su identidad principal. `linked_identities` (CMF 1.1; los archivos 1.0 se siguen leyendo) lista las otras formas con las que inicia sesión en la misma cuenta: las `local`, con sus propios identificadores y contraseña, y las `federated`, que indican un `provider` y el `subject` de la persona en él.
+
+```json
+"linked_identities": [
+  {"kind": "local", "source_id": "auth0|abc", "emails": [{"value": "b@example.com", "verified": true}], "password": {"algorithm": "bcrypt", "hash": {"value": "$2b$10$...", "encoding": "utf8"}, "portable": true}},
+  {"kind": "federated", "provider": "google-oauth2", "subject": "1234567890"}
+]
+```
+
+Para ensayar con usuarios así, `testdata generate --linked local:rate=0.2 --linked federated:rate=0.3` da identidades vinculadas a algunos usuarios de los datos de prueba.
+
+## Qué exportaciones las producen
+
+| Origen | Identidades vinculadas |
+| --- | --- |
+| Auth0 | Las cuentas de base de datos y sin contraseña vinculadas como `local`, los inicios de sesión sociales y corporativos como `federated`, con el nombre de la conexión como `provider` |
+| Azure AD B2C | Los demás nombres de usuario como `local`, las identidades federadas como `federated`, con el emisor como `provider` |
+| Ory Kratos, archivos de realm de Keycloak, Firebase | Los inicios de sesión sociales como `federated` |
+| [Aplicaciones](/es/docs/iamigrate/guides/export/applications/) `gitlab`, `gitea`, `forgejo`, `xenforo`, `medusa`, `aspnet-identity`, `authjs` | Los inicios de sesión externos como `federated` |
+
+## Inicios de sesión sociales y corporativos
+
+Sin su vínculo, el primer inicio de sesión social de un usuario en el destino crea una segunda cuenta. Indica en `mapping.yaml` el proveedor de identidad del destino para cada uno de los del origen:
+
+```yaml
+# mapping.yaml
+providers:
+  google-oauth2: google   # the source's name: the target's ID or alias
+```
+
+Entonces `import kratos`, `keycloak`, `cognito`, `firebase`, `better-auth`, `devise` y `aspnet-identity` asocian cada identidad `federated` a su usuario. `import django`, `laravel` y `spring-security` no vinculan inicios de sesión: los listan en `pending_links`.
+
+Un proveedor nunca se adivina: una identidad cuyo proveedor no figure se indica en `pending_links` del informe de importación. En Keycloak y Cognito se comprueba que los proveedores existan antes de importar ningún usuario, Firebase solo admite proveedores OAuth, y Cognito vincula como máximo cinco a un usuario.
+
+## Segundas credenciales
+
+### Auth0
+
+Auth0 mantiene varias credenciales de base de datos en una cuenta vinculando usuarios. `import auth0` importa cada identidad vinculada `local` como un usuario de base de datos propio (necesita un correo), con un `user_id` derivado del de la cuenta, y después lo vincula a ella, de modo que cualquiera de las dos contraseñas inicia sesión en el mismo perfil. Volver a ejecutar la importación no vincula dos veces, `diff auth0` comprueba los vínculos, y `rollback auth0` los desvincula y elimina.
+
+Una identidad `federated` no se puede crear en Auth0, que solo crea ese usuario en su primer inicio de sesión social. El informe las lista en `pending_links`, y cada cuenta nombra las suyas en `app_metadata.iamigrate_pending_links`. Una Action posterior al inicio de sesión puede entonces, en un inicio de sesión social o corporativo, buscar el usuario de base de datos cuya indicación nombre esa conexión y el ID de la persona en ella, y vincular ambos con `POST /api/v2/users/{id}/identities`.
+
+### Otros destinos
+
+Ory Kratos, Keycloak, Cognito y Firebase no pueden asociar una segunda contraseña a una cuenta. Cuando el archivo tiene identidades vinculadas `local`, indica qué pasa con ellas: no se presupone nada, y tanto `validate` como `import` se detienen hasta que lo hagas, nombrando a los usuarios. Auth0 ignora la estrategia, ya que las vincula.
+
+```yaml
+# mapping.yaml
+strategies:
+  identity.linked: {strategy: primary_password}
+```
+
+| Estrategia | Efecto |
+| --- | --- |
+| `primary_password` | La cuenta conserva su contraseña y toma el nombre de usuario, correo o teléfono de la identidad vinculada donde no tenga uno. Con [`identity.secondary`](#varios-correos-y-teléfonos) definida, toma todos los correos y teléfonos, que esa estrategia conserva como inicios de sesión, mueve o descarta. Los demás figuran en `dropped_identifiers` del informe, y los usuarios cuya contraseña vinculada deja de funcionar en `requires_password_reset` y `linked_password_resets` |
+| `split` | Cada identidad vinculada se importa como un usuario propio, con su contraseña, un ID de destino derivado del de la cuenta y `app_metadata.linked_to` nombrando la cuenta, para fusionarlos más adelante. `rollback` con el informe de importación elimina también estos usuarios |
+| `lazy` | La contraseña vinculada se comprueba en el primer inicio de sesión del usuario: consulta [Conservar las contraseñas que el destino no puede importar](/es/docs/iamigrate/guides/lazy-passwords/) |
+
+## Varios correos y teléfonos
+
+Auth0, Cognito, Keycloak y Firebase permiten iniciar sesión a un usuario con un correo y un teléfono como máximo. Cuando un usuario tiene más, `validate` pregunta qué pasa con los demás, sin valor predeterminado:
+
+```yaml
+# mapping.yaml
+strategies:
+  identity.secondary: {strategy: metadata}
+```
+
+| Estrategia | Efecto |
+| --- | --- |
+| `identifier` | Se conservan como inicios de sesión. Ory Kratos puede, con un esquema de identidad que marque los elementos de un trait de tipo array como identificadores de contraseña. A un proveedor SCIM se le envían todos, y él decide cuáles sirven para iniciar sesión. SAP Customer Data Cloud inicia sesión con todos los correos y un teléfono |
+| `metadata` | Se conservan los principales como identificadores, y los demás en `app_metadata.secondary_emails` y `secondary_phones`, con los que nadie puede iniciar sesión |
+| `drop` | Solo se conservan los principales |
+
+`dropped_identifiers` del informe de importación lista todos los identificadores con los que un usuario importado no puede iniciar sesión: los movidos o descartados, y los que el destino guarda en otro sitio (un teléfono como atributo de Keycloak) o no tiene dónde poner (un nombre de usuario en Firebase). `validate` señala también estos dos últimos casos, salvo que la estrategia sea `metadata` o `drop`.

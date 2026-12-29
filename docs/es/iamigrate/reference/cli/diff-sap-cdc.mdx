@@ -1,0 +1,21 @@
+---
+title: diff sap-cdc
+description: Contrasta un archivo CMF con un sitio de SAP Customer Data Cloud.
+---
+
+Comprueba que los usuarios de un archivo CMF están en el sitio, con los mismos atributos.
+
+## Uso
+
+```sh
+iamigrate diff sap-cdc --in users.cmf.jsonl.gz
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta de `users.cmf.jsonl.gz` o `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--api-key`, `--data-center`, `--user-key`, `--secret` | Credenciales, como en [`import sap-cdc`](/es/docs/iamigrate/reference/cli/import-sap-cdc/) |
+| `--mapping` | Ruta de `mapping.yaml`: sus [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) `verify.lookup` y `verify.compare` (opcional) |
+| `--report` | `import-report.json` de la importación que se verifica: sus ID de destino, para `verify.lookup: {strategy: target_id}` (opcional) |

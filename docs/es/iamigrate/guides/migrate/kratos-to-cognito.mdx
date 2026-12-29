@@ -11,7 +11,7 @@ Esta guía trata el traslado de usuarios de Ory Kratos a AWS Cognito: qué se tr
 
 | | De Ory Kratos a AWS Cognito |
 | --- | --- |
-| **Contraseñas** | No se trasladan: Cognito no puede importar un hash. Los usuarios restablecen su contraseña, o un trigger de Lambda la comprueba en el primer inicio de sesión. |
+| **Contraseñas** | No se trasladan: Cognito no puede importar un hash. Los usuarios restablecen su contraseña, o un trigger de Lambda la comprueba en el primer inicio de sesión con [`iamigrate verifier`](/es/docs/iamigrate/guides/lazy-passwords/). |
 | **Segundos factores** | No se exportan: los usuarios vuelven a registrarse en AWS Cognito. |
 | **ID de usuario** | AWS Cognito genera ID nuevos. `target_ids` del informe asocia cada `source_id` con su nuevo ID. |
 
@@ -19,7 +19,7 @@ La exportación de Ory Kratos deja fuera:
 
 - Todos los traits salvo `email`, `username` y `phone`: nombres y traits personalizados, así que `profile` queda vacío
 - MFA (TOTP, códigos de recuperación y WebAuthn)
-- Vínculos de inicio de sesión social
+- Los vínculos con proveedores de inicio de sesión social, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Direcciones de recuperación y marcas de tiempo
 
 ## Antes de empezar
@@ -50,7 +50,7 @@ Cognito no tiene ninguna API que admita un hash de contraseña, así que los has
 
 Diles que usen **Forgot password**, o inicia tú el restablecimiento con `AdminResetUserPassword`, que envía un código a un correo o número de teléfono verificado.
 
-Para que la contraseña antigua siga funcionando, usa el trigger de Lambda **Migrate user** de Cognito, que comprueba contra el sistema antiguo la contraseña que escribe el usuario en su primer inicio de sesión. iamigrate no lo crea: consulta [Conservar las contraseñas con un trigger de Lambda](/es/docs/iamigrate/guides/import/cognito/#conservar-las-contraseñas-con-un-trigger-de-lambda).
+Para que la contraseña antigua siga funcionando, usa el trigger de Lambda **Migrate user** de Cognito, que comprueba contra el sistema antiguo la contraseña que escribe el usuario en su primer inicio de sesión. iamigrate no lo despliega, pero con `hash.translate: {strategy: lazy}` la importación escribe las cuentas que hay que comprobar, y `iamigrate verifier serve` responde al trigger: consulta [Conservar las contraseñas que el destino no puede importar](/es/docs/iamigrate/guides/lazy-passwords/).
 
 ## 3. Adapta los datos a AWS Cognito
 
@@ -121,7 +121,7 @@ Cognito genera el `sub` de cada usuario. `target_ids` del informe asocia cada `s
 ## Cambio definitivo
 
 - Congela los cambios en Ory Kratos, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los vínculos de inicio de sesión social y lo que hubiera en traits distintos de `email`, `username` y `phone`. Después apunta todas las aplicaciones a AWS Cognito.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión social (indica cada uno en `providers` para trasladar los vínculos) y lo que hubiera en traits distintos de `email`, `username` y `phone`. Después apunta todas las aplicaciones a AWS Cognito.
 - Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
 - Limpia el ensayo. Elimina del user pool los usuarios de prueba, o usa un pool desechable.
 

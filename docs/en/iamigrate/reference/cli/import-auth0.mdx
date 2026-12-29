@@ -11,6 +11,8 @@ A user's `user_id` is its `target_ids.auth0` when the users file has one (see [`
 
 With a `--mapping`, the import applies its `target_fields`, `metadata` routes, `conflict` and import [strategies](/docs/iamigrate/reference/hooks/strategies/). Users skipped on purpose, by an `import.user` hook or `conflict: {on_duplicate: skip}`, are listed under the report's `skipped` rather than `failed`.
 
+Each `local` [linked identity](/docs/iamigrate/guides/linked-identities/) is imported as a database user of its own and linked into the account. `federated` ones are listed in the report's `pending_links`.
+
 ## Usage
 
 ```sh
@@ -42,6 +44,7 @@ Authenticate with either a Management API token (`--token`) or a Machine-to-Mach
 | `--client-id` | Machine-to-Machine application client ID (or `$AUTH0_CLIENT_ID`). With `--client-secret`, iamigrate gets the Management API token itself through the `client_credentials` grant and renews it before it expires. Can't be combined with `--token`. |
 | `--client-secret` | Machine-to-Machine application client secret (or `$AUTH0_CLIENT_SECRET`) |
 | `--report` | `import-report.json` output path (default: alongside `--in`) |
+| `--verifiers` | `verifiers.jsonl` output path for the [`lazy`](/docs/iamigrate/guides/lazy-passwords/) strategies (default: alongside `--in`) |
 | `--hooks` | `hooks.yaml` path: the [hooks](/docs/iamigrate/reference/hooks/) this command fires (optional) |
 
 <Aside type="caution">

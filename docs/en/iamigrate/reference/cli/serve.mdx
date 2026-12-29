@@ -37,7 +37,7 @@ curl -X POST http://127.0.0.1:8080/jobs -d '{
 }'
 ```
 
-The keys are `target`, `users`, `source`, `mapping`, `connection_id`, `upsert`, `in`, `format`, `source_mapping`, `admin_url`, `schema_id`, `schema_file`, `connection`, `connection_config`, `export_connection_id`, `export_fields`, `export_limit`, `tenant`, `filter`, `extension_attributes`, `hash_rounds` and `hash_mem_cost`, each matching the `job create` flag of the same name. The params are checked as `job create` checks them, and a mistake is a `400`. Poll `GET /jobs/{id}` until `state` is `done` or `failed`.
+The keys are `target`, `users`, `source`, `mapping`, `connection_id`, `upsert`, `in`, `format`, `source_mapping`, `admin_url`, `schema_id`, `schema_file`, `connection`, `connection_config`, `export_connection_id`, `export_fields`, `export_limit`, `tenant`, `filter`, `extension_attributes`, `hash_rounds`, `hash_mem_cost`, `organizations`, `roles`, `memberships`, `driver`, `dsn_file`, `query`, `organizations_query`, `roles_query`, `memberships_query`, `user_pool_id`, `region`, `endpoint_url`, `url`, `base_dn`, `bind_dn`, `starttls`, `insecure`, `ca_file`, `groups_as`, `group_base_dn`, `group_filter`, `token_url`, `api_key`, `data_center`, `user_key`, `table_prefix`, `target_driver`, `target_dsn_file`, `target_table_prefix`, `target_tables`, `export_organizations`, `export_groups_as_organizations`, `export_client_roles`, `publish` and `encrypt`, each matching the `job create` flag of the same name. The params are checked as `job create` checks them, and a mistake is a `400`. Poll `GET /jobs/{id}` until `state` is `done` or `failed`.
 
 Errors are `{"error": "..."}` with the matching status: `400` for a bad request, `401` for a missing or wrong token, `404` for an unknown job, `409` for a request the job's state doesn't allow.
 
@@ -141,3 +141,7 @@ With a remote `--store`, such as `gs://bucket/prefix`, `s3://bucket/prefix` or `
 ## Hooks
 
 A server fires the hooks of the `hooks.yaml` it was started with, for every job. They come only from `--hooks`: a request can't add a hook or change where one points. A job's params have no hook key, and the mapping a job's `mapping` param names can only select handlers that file declares, by name, never hold a URL. See [Hooks](/docs/iamigrate/reference/hooks/) for what fires when, and how to verify a request's signature.
+
+## Telemetry
+
+`serve` is reported in the anonymous usage statistics as a long-running process: a start, a heartbeat every 15 minutes with its uptime and memory and CPU use, and a stop with why it stopped. It also reports the settings it runs with (job store kind, whether a token, hooks, watchers and rescan are on, each as a fixed value), how many jobs it is running, how the jobs it ran ended, and the API requests it serves by route (`GET /jobs/{id}`, never an ID) with their duration. Opt out with `--sqa-opt-out` or `DO_NOT_TRACK=1`.

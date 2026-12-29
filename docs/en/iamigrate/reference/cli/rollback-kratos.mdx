@@ -5,7 +5,7 @@ description: Delete the users of a CMF file from an Ory Kratos instance.
 
 Deletes from the instance the identities of a CMF file's users: each one by the identity ID in `--report`'s `target_ids`, else the one its email, username or phone number finds (via the Admin API's `credentials_identifier` filter). An identifier matching several identities deletes none of them and is listed as `failed`. A user with no identifier to look it up by is listed as `no identifier`. Nothing else is deleted.
 
-Use it to clear out a rehearsal or a failed migration. With `--report`, only the identities that import created are deleted.
+Use it to clear out a rehearsal or a failed migration. With `--report`, only the identities that import created are deleted. Users the import only updated (`upserted` or `merged` in the report) are kept: they were there before it.
 
 ## Usage
 

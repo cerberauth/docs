@@ -1,0 +1,33 @@
+---
+title: Export users from SAP Customer Data Cloud
+description: Export accounts from SAP Customer Data Cloud (Gigya) into CMF with iamigrate.
+---
+
+import { Aside } from '@/components/docs';
+
+`export --source sap-cdc` pages through the registered accounts of an SAP Customer Data Cloud (Gigya) site.
+
+<Aside type="caution">
+  The connector follows SAP's REST reference and hasn't been run against a live site yet. Check on yours first the digest behind plain `pbkdf2` (read as HMAC-SHA1).
+</Aside>
+
+## Credentials
+
+Requests are signed with an application's userKey and secret. The application needs permission for `accounts.search` and `accounts.getAccountInfo`, and `accounts.tfa.getProviders` for `--count-tfa`.
+
+```sh
+export SAP_CDC_API_KEY=... SAP_CDC_DATA_CENTER=eu1 SAP_CDC_USER_KEY=... SAP_CDC_SECRET=...
+iamigrate export --source sap-cdc --out ./export/
+```
+
+## What is exported
+
+- `--query` takes a `WHERE` clause, and `--limit` caps a trial run.
+- `data.*` and `preferences` land in `app_metadata`, the other profile attributes in `user_metadata`.
+- PBKDF2, bcrypt, Argon2 and salted digests are carried over. Other hashes are marked non-portable.
+- Unregistered and lite accounts are listed as skipped, accounts without a usable password in the manifest's `requires_password_reset`, and social identities counted in `non_portable_identities`.
+
+## Next steps
+
+- [Import users into SAP Customer Data Cloud](/docs/iamigrate/guides/import/sap-cdc/)
+- [`export` reference](/docs/iamigrate/reference/cli/export/) for every flag.

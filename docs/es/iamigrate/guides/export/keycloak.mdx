@@ -119,10 +119,19 @@ Los usuarios omitidos no se migran. Si los necesitas en el destino, vuelve a cre
 
 El UUID de usuario de Keycloak pasa a ser `source_id`, y es al que hacen referencia los informes de importación. Algunos destinos lo reutilizan como ID de usuario; por ejemplo, Auth0 lo convierte en `auth0|<uuid>`.
 
+### Organizaciones y roles
+
+Con `--with-organizations`, la exportación escribe además las organizaciones y los roles de realm en `organizations.cmf.jsonl` y `roles.cmf.jsonl`, y las pertenencias y los roles globales de cada usuario, para un destino con organizaciones y roles.
+
+- `--groups-as-organizations` toma las organizaciones de los grupos de primer nivel, y los roles de un grupo pasan a ser los de sus miembros en esa organización.
+- `--client-roles` añade los roles de tus propios clientes, con el nombre `<client>:<role>`.
+
+Un job usa `--export-organizations true`, `--export-groups-as-organizations true` y `--export-client-roles true`.
+
 ### No se exporta
 
-- **Pertenencias a grupos y roles.** No se leen los roles de realm ni de cliente, ni la pertenencia a grupos; este conector aún no admite organizaciones ni roles.
-- **Identidades federadas o sociales** (`federatedIdentities`, por ejemplo, una cuenta de Google vinculada).
+- **Las pertenencias a grupos y los roles**, sin `--with-organizations`. Los roles integrados de Keycloak siempre se dejan fuera.
+- **La configuración del proveedor de identidad** de las [identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/). Los inicios de sesión sociales y corporativos se exportan como identidades `federated`, pero el destino necesita el proveedor configurado.
 - **Credenciales HOTP.** Solo las credenciales OTP de tipo TOTP se convierten en un factor de MFA; una basada en contador (`subType: hotp`) se omite sin avisar, ya que CMF no tiene un tipo HOTP.
 - **Acciones obligatorias**, **consentimientos** y **marcas de tiempo** como la fecha de creación.
 
@@ -175,7 +184,7 @@ Esto es lo que además puede exportar usuarios de un realm, quién lo mantiene y
 | [`kc.sh export`](https://www.keycloak.org/server/importExport) | Keycloak (oficial) | Exporta un realm y sus usuarios, credenciales incluidas, de forma predeterminada en archivos separados de 50 usuarios. | La documentación de Keycloak pide detener antes el servidor, porque si no la exportación no es coherente. Ejecutado junto a un servidor en marcha (26.7.4 sobre Postgres), escribió los archivos completos pero terminó con 1 y "Address already in use" en el puerto de administración. La salida tiene el formato propio de Keycloak. |
 | Exportación parcial de la Admin Console | Keycloak (oficial) | Exporta la configuración del realm con el servidor en marcha. | Nunca incluye usuarios y enmascara las credenciales y los secretos. |
 | Admin REST API | Keycloak (oficial) | Lista los usuarios y sus atributos. | Nunca devuelve el hash de una credencial, así que no puede leer contraseñas. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Lee un `kc.sh export` y escribe CMF, sin contactar con el servidor. | Solo hashes `pbkdf2` y `argon2` (se omiten las credenciales de un proveedor de hash personalizado), y sin roles, grupos ni identidades federadas. Se omiten las credenciales HOTP. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Lee un `kc.sh export` y escribe CMF, sin contactar con el servidor. | Solo hashes `pbkdf2` y `argon2` (se omiten las credenciales de un proveedor de hash personalizado), y se omiten las credenciales HOTP. |
 
 La exportación del propio Keycloak contiene todo lo que hay en un realm, así que úsala para pasar de un servidor Keycloak a otro. iamigrate lee esa misma exportación y convierte los usuarios en un archivo que puede recibir cualquier destino.
 

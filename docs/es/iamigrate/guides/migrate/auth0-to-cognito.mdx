@@ -19,7 +19,7 @@ La exportación de Auth0 deja fuera:
 
 - Hashes de contraseñas (Auth0 nunca los devuelve a través de su API)
 - Inscripciones de MFA
-- Identidades vinculadas: un usuario social o corporativo conserva su `user_id`, su correo y su perfil, pero no se traslada el vínculo con el proveedor de identidad
+- Los vínculos con proveedores de identidad sociales y corporativos, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Roles, permisos, organizaciones y pertenencias
 - Marcas de tiempo
 
@@ -124,7 +124,7 @@ Cognito genera el `sub` de cada usuario. `target_ids` del informe asocia cada `s
 ## Cambio definitivo
 
 - Congela los cambios en Auth0, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad sociales y corporativos a los que estaban vinculados los usuarios, y los roles y organizaciones. Después apunta todas las aplicaciones a AWS Cognito.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad sociales y corporativos a los que estaban vinculados los usuarios (indica cada uno en `providers` para trasladar los vínculos), y los roles y organizaciones. Después apunta todas las aplicaciones a AWS Cognito.
 - Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
 - Limpia el ensayo. Elimina del user pool los usuarios de prueba, o usa un pool desechable.
 

@@ -20,7 +20,7 @@ El ensayo usa `iamigrate testdata generate`, así que puedes ejecutar todo el fl
 
 Una solicitud solo puede declarar un algoritmo de hash y un conjunto de parámetros, así que iamigrate agrupa a los usuarios por los suyos y envía cada grupo en sus propios lotes. Firebase limita las importaciones de cuentas; una solicitud limitada (`429`) o no disponible (`503`) se reintenta hasta cinco veces, duplicando la espera, antes de notificar sus usuarios como fallidos.
 
-Firebase no tiene organizaciones ni roles, así que `organizations.cmf.jsonl` y `roles.cmf.jsonl` se ignoran.
+Firebase no tiene organizaciones ni roles, así que `organizations.cmf.jsonl` y `roles.cmf.jsonl` se ignoran, y `validate` señala como problemas las pertenencias de los usuarios.
 
 ## Requisitos previos
 
@@ -215,6 +215,10 @@ Cuando el ensayo salga bien, repite los pasos 3 a 8 con tus datos reales:
 5. Importa primero un pequeño lote canario y verifica sus inicios de sesión.
 6. Importa el resto, ejecuta `diff firebase` y ocúpate de las listas de seguimiento.
 
+## Identidades vinculadas y varios identificadores
+
+Los inicios de sesión sociales de un usuario se asocian para los proveedores OAuth nombrados en `providers` del mapping. Las segundas contraseñas y los correos y teléfonos adicionales necesitan una estrategia: consulta [Identidades vinculadas y varios identificadores](/es/docs/iamigrate/guides/linked-identities/).
+
 ## Resolución de problemas
 
 | Código de error / síntoma | Causa | Solución |
@@ -238,7 +242,7 @@ Las herramientas propias de Firebase llaman a la misma API de importación de Id
 | [`firebase auth:import`](https://firebase.google.com/docs/cli/auth) | Google (oficial) | Importa un archivo JSON o CSV. Algoritmos de hash: BCRYPT, SCRYPT, STANDARD_SCRYPT y variantes de HMAC, SHA, MD5 y PBKDF. El JSON puede incluir custom claims, segundos factores y proveedores de inicio de sesión vinculados de una lista fija de diez. | Un solo algoritmo de hash y conjunto de parámetros por ejecución, así que un origen con varios algoritmos se divide a mano. Sin `--hash-algo` solo avisa de que no se pueden importar usuarios con contraseña. Preparas tú el archivo. |
 | [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/import-users) `importUsers` | Google (oficial) | La misma API desde tu propio código: hasta 1000 usuarios por llamada, custom claims, segundos factores por teléfono y datos de proveedores. | Según la documentación de Google, omite las comprobaciones de duplicados: un uid coincidente sustituye al usuario existente, y un correo o número de teléfono duplicado crea otro. El SDK rechaza más de 1000 usuarios por llamada. Los lotes, reintentos e informes los escribes tú. |
 | [Guía de migración de Identity Platform](https://docs.cloud.google.com/identity-platform/docs/migrating-users) | Google (oficial) | Documenta la misma importación para la edición del servicio en Google Cloud. | Solo documentación. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Traduce CMF de cualquier origen, agrupa a los usuarios por algoritmo de hash y parámetros, reintenta las solicitudes limitadas y conserva el `source_id` de CMF como uid. `validate` comprueba el archivo sin conexión, duplicados incluidos, y `diff` comprueba el proyecto después. | Solo hashes `bcrypt` y `scrypt`, solo segundos factores por SMS y sin proveedores de inicio de sesión vinculados. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Traduce CMF de cualquier origen, agrupa a los usuarios por algoritmo de hash y parámetros, reintenta las solicitudes limitadas y conserva el `source_id` de CMF como uid. `validate` comprueba el archivo sin conexión, duplicados incluidos, y `diff` comprueba el proyecto después. | Solo hashes `bcrypt` y `scrypt`, solo segundos factores por SMS y proveedores de inicio de sesión vinculados solo para los proveedores OAuth que indiques. |
 
 Si tu origen calcula los hashes con `md5`, `sha256` o `pbkdf2`, las herramientas de Firebase pueden importar esos hashes donde iamigrate no puede. Usa iamigrate cuando los usuarios vengan de otro proveedor, mezclen varios algoritmos o necesiten una comprobación antes y después.
 

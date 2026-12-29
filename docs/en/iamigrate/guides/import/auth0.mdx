@@ -320,6 +320,10 @@ Once the rehearsal passes, repeat steps 3–8 with your real data:
 4. Import a small canary batch first, and verify logins for it.
 5. Import the rest, then run `diff auth0` and handle the follow-up lists.
 
+## Linked identities
+
+`import auth0` imports each `local` linked identity as a database user of its own and links it into the account, so either password signs in to the same profile. `federated` identities can't be created: the report lists them in `pending_links`. See [Linked identities](/docs/iamigrate/guides/linked-identities/).
+
 ## Troubleshooting
 
 | Error code / symptom | Cause | Fix |

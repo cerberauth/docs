@@ -1,0 +1,30 @@
+---
+title: rollback sap-cdc
+description: Delete the users of a CMF file from an SAP Customer Data Cloud site.
+---
+
+Deletes the accounts of a CMF file's users from the site, by UID.
+
+## Usage
+
+```sh
+# list what would be deleted
+iamigrate rollback sap-cdc --in users.cmf.jsonl.gz --report import-report.json --dry-run
+# delete
+iamigrate rollback sap-cdc --in users.cmf.jsonl.gz --report import-report.json
+```
+
+With `--report`, users the import only updated (`upserted` or `merged` in the report) are kept: they were there before it.
+
+A real delete asks for confirmation. When not run interactively, pass `--yes`.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--in` | CMF `users.cmf.jsonl.gz` or uncompressed `users.cmf.jsonl` path; gzip is detected automatically (required) |
+| `--report` | `import-report.json` of the import to undo: only its `succeeded` users are deleted, by the target IDs it recorded (optional) |
+| `--out` | `rollback-report.json` output path (default: alongside `--in`) |
+| `--dry-run` | List the users that would be deleted, without deleting them |
+| `--yes`, `-y` | Delete without asking for confirmation (required when not run interactively) |
+| `--api-key`, `--data-center`, `--user-key`, `--secret` | Credentials, as for [`import sap-cdc`](/docs/iamigrate/reference/cli/import-sap-cdc/) |

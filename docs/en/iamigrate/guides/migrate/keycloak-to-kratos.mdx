@@ -11,14 +11,14 @@ This guide covers moving users from Keycloak to Ory Kratos: what carries over an
 
 | | Keycloak to Ory Kratos |
 | --- | --- |
-| **Passwords** | Partly kept: Argon2 hashes are imported. PBKDF2 users must reset their password. |
+| **Passwords** | Partly imported: Argon2 hashes are. PBKDF2 passwords are [checked at first sign-in](/docs/iamigrate/guides/lazy-passwords/) with `iamigrate verifier`, or those users reset them. |
 | **Second factors** | TOTP can't be imported and makes the user fail: remove it first. Users enroll again. |
 | **User IDs** | Ory Kratos generates new IDs. The report's `target_ids` maps each `source_id` to its new one. |
 
 The Keycloak export leaves behind:
 
 - Group and role memberships
-- Federated (social) identities
+- Links to social identity providers, unless you name the target's provider for each in the `providers` section of `mapping.yaml` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - HOTP credentials, which CMF has no type for
 - Required actions, consents and timestamps
 
@@ -66,6 +66,8 @@ gunzip -c export/users.cmf.jsonl.gz \
 Those users then need to set a new password. Let them use Kratos' recovery flow. The minimal identity schema in the import guide enables recovery by email.
 
 Read the later steps from `export/users.ready.cmf.jsonl.gz`.
+
+To keep the old passwords instead, set `hash.translate: {strategy: lazy}` and point Kratos' password migration web hook at `iamigrate verifier serve`: see [Keep passwords the target can't import](/docs/iamigrate/guides/lazy-passwords/).
 
 ## 3. Deal with second factors
 
@@ -155,7 +157,7 @@ Kratos generates each identity's UUID and rejects a chosen one. The report's `ta
 ## Cutover
 
 - Freeze changes in Keycloak, re-export, and import the final file.
-- Reconnect what the export doesn't carry: federated (social) identities, and group and role memberships. Then point every application at Ory Kratos.
+- Reconnect what the export doesn't carry: social identity providers (name each in `providers` to carry the links), and group and role memberships. Then point every application at Ory Kratos.
 - Tell users what to expect. Users whose hash was imported keep their password. The others need a reset. A second factor that didn't move has to be enrolled again.
 - Clean up the rehearsal. Delete the rehearsal identities with [`rollback kratos`](/docs/iamigrate/reference/cli/rollback-kratos/), or throw the disposable instance away.
 

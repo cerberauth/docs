@@ -1,0 +1,21 @@
+---
+title: Exportar usuarios mediante SCIM 2.0
+description: Exporta a CMF con iamigrate usuarios y grupos de cualquier proveedor SCIM 2.0.
+---
+
+Muchos proveedores de identidad y CIAM aprovisionan usuarios mediante SCIM 2.0 (RFC 7643, RFC 7644), que iamigrate lee y [escribe](/es/docs/iamigrate/guides/import/scim/). Se prueba con [scimply](https://github.com/cerberauth/scimply).
+
+```sh
+export SCIM_TOKEN=...   # or --token-url with --client-id and --client-secret
+iamigrate export --source scim --url https://example.com/scim/v2 --groups-as organizations --out ./export/
+```
+
+- SCIM nunca devuelve contraseñas, así que los usuarios exportados no tienen.
+- Los atributos básicos y de empresa se asignan a CMF. Los demás, extensiones incluidas, se conservan en `app_metadata`, y `externalId` como `app_metadata.external_id`.
+- `active: false` es `blocked`.
+- `--groups-as organizations|roles|none` indica en qué se convierten los grupos. No se siguen los grupos anidados.
+
+## Siguientes pasos
+
+- [Importar usuarios mediante SCIM 2.0](/es/docs/iamigrate/guides/import/scim/)
+- [Referencia de `export`](/es/docs/iamigrate/reference/cli/export/) para ver todas las opciones.

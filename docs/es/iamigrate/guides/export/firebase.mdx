@@ -132,11 +132,15 @@ cat export/manifest.json
 
 El uid de Firebase pasa a ser `source_id`, y es al que hacen referencia los informes de importación.
 
+### Tenants
+
+Con `--with-organizations`, la exportación escribe además los tenants de Identity Platform en `organizations.cmf.jsonl`, y exporta los usuarios de cada tenant como miembros suyos, con el ID de origen `<tenant>:<localId>`. Cada tenant cifra las contraseñas con sus propios parámetros, que se leen del tenant cuando quien llama tiene `firebaseauth.configs.getHashConfig`. Sin ese permiso, los hashes de sus usuarios se exportan como no portables. Un job usa `--export-organizations true`.
+
 ### No se exporta
 
-- **Proveedores de inicio de sesión vinculados** (`providerUserInfo`, por ejemplo, una cuenta de Google vinculada). Solo se conservan el correo y el teléfono que aportan.
+- **La configuración del proveedor** de las [identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/). Los proveedores de inicio de sesión vinculados (`providerUserInfo`) se exportan como identidades `federated`, pero el destino necesita el proveedor configurado.
 - **Marcas de tiempo**, como las fechas de creación y del último inicio de sesión y la última actualización de la contraseña.
-- **Tenants.** No se admite la multitenencia de Identity Platform; solo se lee el tenant predeterminado del proyecto.
+- **Tenants**, sin `--with-organizations`: solo se lee el tenant predeterminado.
 - **Usuarios anónimos y de custom token**, que se omiten como se ha indicado.
 
 ## 6. Prepara la importación
@@ -172,9 +176,9 @@ Esto es lo que además puede exportar usuarios de un proyecto, quién lo mantien
 | [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/import-users) `listUsers` | Google (oficial) | Los mismos datos desde tu propio código, con todos los proveedores vinculados y segundos factores. | Escribes tú la paginación y el archivo. El hash y el salt solo se devuelven en las cuentas cuyo hash usa el scrypt de Firebase, y quedan vacíos en las demás. No se devuelven los parámetros de hash del proyecto. |
 | [`firebase-to-supabase`](https://github.com/supabase-community/firebase-to-supabase/tree/main/auth) | Supabase (comunidad) | Exporta usuarios a JSON y después los importa en Supabase. | Una sola dirección: Supabase es el único destino. |
 | [Exportación de Firebase de Skycloak](https://skycloak.io/blog/migrate-firebase-auth-to-keycloak/) | Skycloak (tercero) | Un script de exportación en Node.js escrito para una migración a Keycloak. | Escrito para ese único destino. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Exporta a CMF y guarda con cada hash los parámetros de hash del proyecto para que otro proveedor pueda verificarlo. Sin la clave de firma, todos los hashes se marcan como no portables. | No exporta los proveedores vinculados ni las marcas de tiempo. Las inscripciones TOTP se marcan como no portables, ya que Firebase nunca devuelve el secreto. Solo el tenant predeterminado. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Exporta a CMF y guarda con cada hash los parámetros de hash del proyecto para que otro proveedor pueda verificarlo. Sin la clave de firma, todos los hashes se marcan como no portables. | No exporta las marcas de tiempo. Las inscripciones TOTP se marcan como no portables, ya que Firebase nunca devuelve el secreto. |
 
-Las herramientas propias de Firebase abarcan más datos de la cuenta, como los proveedores vinculados y las marcas de tiempo. iamigrate es la que lleva los parámetros de hash junto con el hash, de modo que la exportación se puede trasladar a cualquier proveedor que admita el algoritmo.
+Las herramientas propias de Firebase abarcan más datos de la cuenta, como las marcas de tiempo. iamigrate es la que lleva los parámetros de hash junto con el hash, de modo que la exportación se puede trasladar a cualquier proveedor que admita el algoritmo.
 
 ## Ver también
 

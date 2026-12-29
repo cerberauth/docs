@@ -1,0 +1,34 @@
+---
+title: verifier
+description: Comprueba, al iniciar sesión, las contraseñas que una importación no pudo trasladar.
+---
+
+Sirve las cuentas que una importación con la estrategia `lazy` escribió en `verifiers.jsonl`, para que el destino pueda comprobar una contraseña en el primer inicio de sesión del usuario. Consulta [Conservar las contraseñas que el destino no puede importar](/es/docs/iamigrate/guides/lazy-passwords/).
+
+## Uso
+
+```sh
+export IAMIGRATE_VERIFIER_TOKEN=$(openssl rand -hex 32)
+iamigrate verifier serve --table ./export/verifiers.jsonl --migrated ./migrated.jsonl
+
+iamigrate verifier pending --table ./export/verifiers.jsonl --migrated ./migrated.jsonl
+```
+
+## Comandos
+
+| Comando | Qué hace |
+| --- | --- |
+| `verifier serve` | Responde al hook de inicio de sesión del destino: `POST /kratos`, `POST /auth0` y `POST /cognito`. Las solicitudes llevan `Authorization: Bearer <token>` |
+| `verifier pending` | Lista las cuentas que aún no han iniciado sesión |
+
+`verifier serve` sirve HTTP sin cifrar: ponlo detrás de TLS.
+
+## Opciones
+
+| Opción | Comando | Descripción |
+| --- | --- | --- |
+| `--table` | ambos | El `verifiers.jsonl` que escribió una importación (obligatoria) |
+| `--migrated` | ambos | Archivo al que se añade cada inicio de sesión correcto (predeterminado `migrated.jsonl`) |
+| `--listen` | `serve` | Dirección en la que escuchar (predeterminada `127.0.0.1:8090`) |
+| `--token-file` | `serve` | Archivo con el token que envían los hooks de inicio de sesión (o `$IAMIGRATE_VERIFIER_TOKEN`, o una [referencia a un secreto](/es/docs/iamigrate/reference/secrets/)) |
+| `--identity` | ambos | Archivo de identidad de age, para leer una tabla [cifrada](/es/docs/iamigrate/reference/encryption/) |

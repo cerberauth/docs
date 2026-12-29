@@ -19,7 +19,7 @@ La exportación de Ory Kratos deja fuera:
 
 - Todos los traits salvo `email`, `username` y `phone`: nombres y traits personalizados, así que `profile` queda vacío
 - MFA (TOTP, códigos de recuperación y WebAuthn)
-- Vínculos de inicio de sesión social
+- Los vínculos con proveedores de inicio de sesión social, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Direcciones de recuperación y marcas de tiempo
 
 ## Antes de empezar
@@ -134,7 +134,7 @@ Firebase conserva el `source_id` como `uid` del usuario, que Firebase limita a 1
 ## Cambio definitivo
 
 - Congela los cambios en Ory Kratos, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los vínculos de inicio de sesión social y lo que hubiera en traits distintos de `email`, `username` y `phone`. Después apunta todas las aplicaciones a Firebase.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión social (indica cada uno en `providers` para trasladar los vínculos) y lo que hubiera en traits distintos de `email`, `username` y `phone`. Después apunta todas las aplicaciones a Firebase.
 - Explica a los usuarios qué pueden esperar. Los usuarios cuyo hash se haya importado conservan su contraseña. Los demás necesitan restablecerla. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
 - Limpia el ensayo. Elimina el proyecto de pruebas, o borra sus usuarios en **Authentication → Users**.
 

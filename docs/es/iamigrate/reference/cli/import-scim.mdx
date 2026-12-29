@@ -1,0 +1,28 @@
+---
+title: import scim
+description: Crea usuarios y grupos en un proveedor SCIM 2.0 a partir de un archivo CMF.
+---
+
+Crea los usuarios de un archivo CMF en un proveedor SCIM 2.0. No se envían contraseñas: los usuarios tienen que restablecer la suya. Consulta [Importar usuarios mediante SCIM 2.0](/es/docs/iamigrate/guides/import/scim/).
+
+## Uso
+
+```sh
+export SCIM_TOKEN=...
+iamigrate import scim --url https://example.com/scim/v2 --in users.cmf.jsonl.gz
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta de `users.cmf.jsonl.gz` o `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--url` | URL base de SCIM, por ejemplo `https://example.com/scim/v2` (o `$SCIM_URL`) |
+| `--token` | Token bearer, o una [referencia a un secreto](/es/docs/iamigrate/reference/secrets/) (o `$SCIM_TOKEN`) |
+| `--token-url` | Endpoint de tokens OAuth, para obtener tokens con las credenciales del cliente (o `$SCIM_TOKEN_URL`) |
+| `--client-id` | ID de cliente OAuth (o `$SCIM_CLIENT_ID`) |
+| `--client-secret` | Secreto de cliente OAuth, o una referencia a un secreto (o `$SCIM_CLIENT_SECRET`) |
+| `--scope` | Scopes de OAuth que se piden, separados por comas |
+| `--upsert` | Sustituye los usuarios que el proveedor ya tiene en lugar de darlos por fallidos |
+| `--mapping` | Ruta de `mapping.yaml` (opcional) |
+| `--report` | Ruta de salida de `import-report.json` (predeterminada: junto a `--in`) |

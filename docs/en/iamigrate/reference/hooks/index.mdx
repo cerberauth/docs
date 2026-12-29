@@ -22,7 +22,7 @@ handlers:
   audit:
     webhook:
       url: https://hooks.example.com/iamigrate   # required: there is no default
-      secret_env: IAMIGRATE_HOOK_SECRET          # or secret_file: /run/secrets/hook
+      secret_env: IAMIGRATE_HOOK_SECRET          # or secret_file, or secret_ref: a scheme://... reference
       timeout: 10s                               # per try (default 10s)
       retries: 3                                 # on a 5xx, a 429 or a network error (default 3, 0 for none)
       batch_size: 100                            # users per request, for per-user hooks (default 100)

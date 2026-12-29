@@ -11,7 +11,7 @@ This guide covers moving users from Ory Kratos to AWS Cognito: what carries over
 
 | | Ory Kratos to AWS Cognito |
 | --- | --- |
-| **Passwords** | Not carried over: Cognito can't import a hash. Users reset their password, or a Lambda trigger checks it at first sign-in. |
+| **Passwords** | Not carried over: Cognito can't import a hash. Users reset their password, or a Lambda trigger checks it at first sign-in with [`iamigrate verifier`](/docs/iamigrate/guides/lazy-passwords/). |
 | **Second factors** | Not exported: users enroll again on AWS Cognito. |
 | **User IDs** | AWS Cognito generates new IDs. The report's `target_ids` maps each `source_id` to its new one. |
 
@@ -19,7 +19,7 @@ The Ory Kratos export leaves behind:
 
 - Every trait except `email`, `username` and `phone`: names and custom traits, so `profile` is empty
 - MFA (TOTP, recovery codes and WebAuthn)
-- Social sign-in links
+- Links to social sign-in providers, unless you name the target's provider for each in the `providers` section of `mapping.yaml` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - Recovery addresses and timestamps
 
 ## Before you start
@@ -50,7 +50,7 @@ Cognito has no API that takes a password hash, so Kratos' bcrypt and Argon2 hash
 
 Tell them to use **Forgot password**, or trigger the reset yourself with `AdminResetUserPassword`, which sends a code to a verified email or phone number.
 
-To keep the old password working instead, use Cognito's **Migrate user** Lambda trigger, which checks the password the user types against the old system on their first sign-in. iamigrate doesn't create it: see [Keep passwords with a Lambda trigger](/docs/iamigrate/guides/import/cognito/#keep-passwords-with-a-lambda-trigger).
+To keep the old password working instead, use Cognito's **Migrate user** Lambda trigger, which checks the password the user types against the old system on their first sign-in. iamigrate doesn't deploy it, but with `hash.translate: {strategy: lazy}` the import writes the accounts to check, and `iamigrate verifier serve` answers the trigger: see [Keep passwords the target can't import](/docs/iamigrate/guides/lazy-passwords/).
 
 ## 3. Fit the data to AWS Cognito
 
@@ -121,7 +121,7 @@ Cognito generates each user's `sub`. The report's `target_ids` maps every `sourc
 ## Cutover
 
 - Freeze changes in Ory Kratos, re-export, and import the final file.
-- Reconnect what the export doesn't carry: social sign-in links, and whatever lived in traits other than `email`, `username` and `phone`. Then point every application at AWS Cognito.
+- Reconnect what the export doesn't carry: social sign-in providers (name each in `providers` to carry the links), and whatever lived in traits other than `email`, `username` and `phone`. Then point every application at AWS Cognito.
 - Tell users what to expect. They need to set a new password. Second factors aren't exported, so users enroll them again.
 - Clean up the rehearsal. Delete the rehearsal users from the user pool, or use a disposable pool.
 

@@ -11,15 +11,15 @@ This guide covers moving users from Firebase to Auth0: what carries over and wha
 
 | | Firebase to Auth0 |
 | --- | --- |
-| **Passwords** | Not carried over: only Firebase can verify its modified scrypt. Users reset their password. |
+| **Passwords** | Not imported: Auth0 can't verify Firebase's modified scrypt. They are [checked at first sign-in](/docs/iamigrate/guides/lazy-passwords/) with `iamigrate verifier`, or users reset their password. |
 | **Second factors** | SMS enrollments carry over. The rest need re-enrollment. |
 | **User IDs** | The Firebase `uid` is kept as `source_id`, and Auth0 adds its connection prefix to it. |
 
 The Firebase export leaves behind:
 
-- Linked sign-in providers (only the email and phone number they carry are kept)
+- Links to sign-in providers such as Google or Apple: Auth0 only creates them at a user's first social login, and the import report lists them in `pending_links` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - Timestamps
-- Tenants (only the project's default tenant is read)
+- Tenants, unless you export with `--with-organizations`, which reads each tenant's users as members of an organization
 - Anonymous and custom-token users, which the export skips
 
 ## Before you start
@@ -56,6 +56,8 @@ gunzip -c export/users.cmf.jsonl.gz \
 ```
 
 Users who only sign in with Google, Apple or a phone number have no password to lose. The others need to set a new password. Send them a password reset email, or let them use **Forgot password** at first login.
+
+To keep the old passwords instead, set `hash.translate: {strategy: lazy}` and connect Auth0's custom database to `iamigrate verifier serve`: see [Keep passwords the target can't import](/docs/iamigrate/guides/lazy-passwords/).
 
 Read the later steps from `export/users.ready.cmf.jsonl.gz`.
 
@@ -139,7 +141,7 @@ Auth0 builds the `user_id` as `auth0|<source_id>`, so a Firebase uid `abc123` be
 ## Cutover
 
 - Freeze changes in Firebase, re-export, and import the final file.
-- Reconnect what the export doesn't carry: the linked sign-in providers such as Google or Apple, which users have to link again. Firebase has no organizations or roles, but if you keep them elsewhere, Auth0 can take them from files you write (see [Organizations, roles and groups](/docs/iamigrate/guides/migrate/#organizations-roles-and-groups)). Then point every application at Auth0.
+- Reconnect what the export doesn't carry: the sign-in providers such as Google or Apple (users link them again, or a post-login Action does it). Firebase has no organizations or roles, but if you keep them elsewhere, Auth0 can take them from files you write (see [Organizations, roles and groups](/docs/iamigrate/guides/migrate/#organizations-roles-and-groups)). Then point every application at Auth0.
 - Tell users what to expect. They need to set a new password. A second factor that didn't move has to be enrolled again.
 - Clean up the rehearsal. Delete the rehearsal users from **User Management → Users**, or delete the connection and recreate it, before you import real ones. Users deleted any other way can linger in Auth0's user store and cause `DUPLICATED_USER` later.
 

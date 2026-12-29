@@ -119,10 +119,19 @@ Skipped users aren't migrated at all. If you need them on the target, recreate t
 
 The Keycloak user UUID becomes `source_id`, and is what import reports refer to. Some targets reuse it as the user ID; for example, Auth0 turns it into `auth0|<uuid>`.
 
+### Organizations and roles
+
+With `--with-organizations`, the export also writes the realm's organizations and realm roles to `organizations.cmf.jsonl` and `roles.cmf.jsonl`, and each user's memberships and global roles, for a target with organizations and roles.
+
+- `--groups-as-organizations` takes the organizations from the top-level groups instead, a group's roles becoming its members' roles there.
+- `--client-roles` adds the roles of your own clients, named `<client>:<role>`.
+
+A job takes `--export-organizations true`, `--export-groups-as-organizations true` and `--export-client-roles true`.
+
 ### Not exported
 
-- **Group and role memberships.** Neither realm nor client roles, nor group membership, are read; organizations and roles aren't supported by this connector yet.
-- **Federated/social identities** (`federatedIdentities`, e.g. a linked Google account).
+- **Group and role memberships**, without `--with-organizations`. Keycloak's built-in roles are always left out.
+- **The identity provider configuration** behind [linked identities](/docs/iamigrate/guides/linked-identities/). Social and enterprise logins are exported as `federated` identities, but the target needs the provider set up.
 - **HOTP credentials.** Only TOTP OTP credentials become an MFA factor; a counter-based (`subType: hotp`) one is silently skipped, since CMF has no HOTP type.
 - **Required actions**, **consents**, and **timestamps** such as creation date.
 
@@ -175,7 +184,7 @@ Here is what else can export users from a realm, who maintains it, and where it 
 | [`kc.sh export`](https://www.keycloak.org/server/importExport) | Keycloak (official) | Exports a realm and its users, credentials included, in separate files of 50 users by default. | Keycloak's docs say to stop the server first, because the export isn't consistent otherwise. Run next to a live server (26.7.4 on Postgres), it wrote complete files but exited 1 with "Address already in use" on the management port. The output is Keycloak's own format. |
 | Admin Console partial export | Keycloak (official) | Exports realm configuration while the server runs. | Never includes users, and masks credentials and secrets. |
 | Admin REST API | Keycloak (official) | Lists users and their attributes. | Never returns a credential's hash, so it can't read passwords. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Reads a `kc.sh export` and writes CMF, without contacting the server. | Only `pbkdf2` and `argon2` hashes (credentials from a custom hash provider are skipped), and no roles, groups or federated identities. HOTP credentials are skipped. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Reads a `kc.sh export` and writes CMF, without contacting the server. | Only `pbkdf2` and `argon2` hashes (credentials from a custom hash provider are skipped), and HOTP credentials are skipped. |
 
 Keycloak's own export carries everything a realm holds, so use it for a move between two Keycloak servers. iamigrate reads that same export and converts the users into a file any target can take.
 

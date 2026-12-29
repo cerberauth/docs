@@ -11,6 +11,8 @@ Every finding is keyed by the CMF `source_id`:
 - **Missing**: users not found in the tenant.
 - **Attribute drift**: for users found, each field whose value differs from the CMF file: `blocked`, `email_verified`, `username`, `given_name`, `family_name`, `name`, `nickname` and `picture`. Profile fields the CMF user has no value for are skipped, since Auth0 fills in its own defaults. When an email matches users in several connections, the one `import auth0` created is compared.
 
+It also checks the links of the accounts that have [linked identities](/docs/iamigrate/guides/linked-identities/).
+
 ## Usage
 
 ```sh

@@ -19,7 +19,7 @@ import { Card, CardGrid, LinkCard } from '@/components/docs';
 
 <CardGrid stagger>
   <Card title="Exportar" icon="magnifier">
-    Exporta al Canonical Migration Format (CMF) identidades desde un conjunto de datos sintéticos, un archivo plano CSV/JSON, una instancia de Ory Kratos en funcionamiento, una exportación de realm de Keycloak, un proyecto de Firebase, un tenant de Auth0 o un tenant de Azure AD B2C (estos dos sin contraseñas).
+    Exporta al Canonical Migration Format (CMF) identidades desde un conjunto de datos sintéticos, un archivo plano CSV/JSON, una instancia de Ory Kratos en funcionamiento, una exportación de realm de Keycloak, un proyecto de Firebase, un tenant de Auth0 o un tenant de Azure AD B2C (estos dos sin contraseñas), LDAP y Active Directory, SCIM 2.0, SAP Customer Data Cloud o la base de datos de una aplicación.
   </Card>
   <Card title="Mapear" icon="pencil">
     Genera un mapping.yaml desde los campos de origen a CMF, con los metadatos personalizados señalados para su revisión en lugar de adivinarlos.
@@ -75,5 +75,10 @@ iamigrate import keycloak --in ./fixtures/users.cmf.jsonl.gz \
   <LinkCard title="Exportar usuarios de Auth0" description="Exporta usuarios sin contraseñas, elige los atributos y obtén los hashes del soporte de Auth0." href="/es/docs/iamigrate/guides/export/auth0/" />
   <LinkCard title="Exportar usuarios de Azure AD B2C" description="Exporta usuarios sin contraseñas a través de Microsoft Graph y elige los usuarios y atributos personalizados." href="/es/docs/iamigrate/guides/export/azure-ad-b2c/" />
   <LinkCard title="Generar datos de prueba" description="Usuarios sintéticos con todos los algoritmos de hash y tipos de factor de MFA, además de una hoja de respuestas." href="/es/docs/iamigrate/guides/generate-test-fixtures/" />
+  <LinkCard title="Exportar desde LDAP y Active Directory" description="Usuarios y grupos de un servidor de directorio." href="/es/docs/iamigrate/guides/export/ldap/" />
+  <LinkCard title="Exportar desde la base de datos de una aplicación" description="Drupal, Django, Devise, Laravel, GitLab y otras, sin escribir ningún mapping." href="/es/docs/iamigrate/guides/export/applications/" />
+  <LinkCard title="Identidades vinculadas" description="Inicios de sesión sociales, segundas contraseñas y correos y teléfonos adicionales." href="/es/docs/iamigrate/guides/linked-identities/" />
+  <LinkCard title="Conservar las contraseñas que el destino no puede importar" description="Compruébalas en el primer inicio de sesión del usuario." href="/es/docs/iamigrate/guides/lazy-passwords/" />
+  <LinkCard title="Archivos, secretos y cifrado" description="Almacenamiento de objetos y SFTP, gestores de secretos y archivos cifrados." href="/es/docs/iamigrate/reference/files/" />
   <LinkCard title="Referencia de la CLI" description="Todos los comandos y opciones." href="/es/docs/iamigrate/reference/cli/" />
 </CardGrid>

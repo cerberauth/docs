@@ -1,0 +1,40 @@
+---
+title: Import users into SAP Customer Data Cloud
+description: Create SAP Customer Data Cloud (Gigya) accounts from a CMF file with iamigrate.
+---
+
+import { Aside } from '@/components/docs';
+
+`import sap-cdc` creates one account per user of a CMF file, with the user's source ID (or assigned target ID) as `uid`.
+
+<Aside type="caution">
+  The connector follows SAP's REST reference and hasn't been run against a live site yet. Check on yours first where the salt goes for an imported digest with no `format` (read as after the password).
+</Aside>
+
+## Credentials
+
+Requests are signed with an application's userKey and secret. The application needs permission for `accounts.importFullAccount`, `accounts.search`, `accounts.getAccountInfo` and `accounts.deleteAccount`.
+
+```sh
+export SAP_CDC_API_KEY=... SAP_CDC_DATA_CENTER=eu1 SAP_CDC_USER_KEY=... SAP_CDC_SECRET=...
+iamigrate validate --in ./export/users.cmf.jsonl.gz --target sap-cdc
+iamigrate import sap-cdc --in ./export/users.cmf.jsonl.gz
+iamigrate diff sap-cdc --in ./export/users.cmf.jsonl.gz
+```
+
+## What is imported
+
+- `app_metadata` is written to `data`, `user_metadata` to `profile`.
+- [`target_fields`](/docs/iamigrate/reference/mapping/#target_fields) can set `data.*`, `profile.*` or `preferences.*`.
+- `--upsert` overwrites existing accounts.
+
+## Roll back
+
+```sh
+iamigrate rollback sap-cdc --in ./export/users.cmf.jsonl.gz --report ./export/import-report.json
+```
+
+## Next steps
+
+- [`import sap-cdc` reference](/docs/iamigrate/reference/cli/import-sap-cdc/)
+- [`rollback sap-cdc` reference](/docs/iamigrate/reference/cli/rollback-sap-cdc/)

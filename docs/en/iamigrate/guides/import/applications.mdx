@@ -1,0 +1,58 @@
+---
+title: Import users into an application's database
+description: Write users into the tables of a Devise, Laravel, Spring Security, ASP.NET Core Identity, Django or Better Auth application.
+---
+
+import { Aside } from '@/components/docs';
+
+Some applications are targets too: `import <app>` writes the users into the application's own tables, with SQL. `diff` and `validate --target` work as for the other targets, and `rollback` needs the import's `--report`, deleting only the users that import created.
+
+<Aside type="caution">
+  Try the import on a copy of the database first, after creating the application's tables with its own migrations.
+</Aside>
+
+```sh
+export TARGET_SQL_DSN='postgres://user:password@db/app'
+iamigrate validate --in ./export/users.cmf.jsonl.gz --target devise
+iamigrate import devise --driver postgres --in ./export/users.cmf.jsonl.gz
+iamigrate diff devise --driver postgres --in ./export/users.cmf.jsonl.gz
+iamigrate rollback devise --driver postgres --in ./export/users.cmf.jsonl.gz --report ./export/import-report.json
+```
+
+The DSN is read from `$TARGET_SQL_DSN`, not `$SQL_DSN`: an import never writes to the database an export just read. `--driver` is `mysql`, `postgres`, `sqlite` or `sqlserver`.
+
+## How users are written
+
+- `--table users=members` (repeatable) and `--table-prefix` give the names of renamed tables.
+- Each user is written in a transaction of its own. One the application already has is reported as `USER_EXISTS`, or updated with `--upsert`.
+- `--upsert` replaces what the file has, the password included, and keeps the rest. It never unlocks, unbans or restores a user the application blocked or deleted, and doesn't mark an email verified while the user keeps a password the file doesn't have: whoever signed up with it may not own the email.
+- Each run writes its own report: keep them all to be able to roll back. An import that stops halfway leaves its users in, listed in `import-report.partial-<time>.json`. Run it again to import the others.
+- When the users table has a text key, users keep their source ID, and so do they with a UUID key if it is one. Otherwise they get a new ID, recorded in the report's `target_ids`. A source ID that is only a number never matches a user the application has.
+- A column the application added is set with `target_fields` in `mapping.yaml`, a required one included:
+
+  ```yaml
+  target_fields:
+    - {cmf: app_metadata.plan, target: columns.plan, default: free}
+  ```
+
+- Devise, ASP.NET Core Identity and Better Auth link federated logins for the providers named in the mapping's [`providers`](/docs/iamigrate/guides/linked-identities/). The others, and every login on Django, Laravel and Spring Security, are listed in `pending_links`.
+- Metadata is only imported where the mapping sends it.
+- A blocked user fails to import when the application has no column to say so, rather than being able to sign in.
+
+## Targets
+
+| Target | Passwords carried | Notes |
+| --- | --- | --- |
+| `devise` | bcrypt | `config.pepper` must not be set: hashes from elsewhere don't have it. `confirmed_at`, `locked_at`, `provider` and `uid` are set when the table has them. Index `provider, uid` before a large import that links logins |
+| `laravel` | bcrypt, Argon2i and Argon2id | bcrypt hashes are written with the `$2y$` prefix Laravel requires. Argon2 needs `hashing.driver` set to it, or `HASH_VERIFY=false`. Emails are stored in lower case, and a blocked user is soft deleted (`deleted_at`) |
+| `spring-security` | bcrypt, Argon2, scrypt with a 32-byte hash, PBKDF2 with an encoder's own parameters | For the `DelegatingPasswordEncoder`, Spring Security's default. Users need `app_metadata.authorities` (`ROLE_USER,ROLE_ADMIN`), and have no email: the username, else the email, is the login. Authorities are added to those a user has, never removed |
+| `aspnet-identity` | PBKDF2 with a salt of 16 bytes or more | Users sign in with their username, else their email. A blocked user is locked out. An email another user has is refused, as Identity fails to look up either of them by it |
+| `django` | PBKDF2 (SHA-256 or SHA-1) and scrypt with a text salt, Argon2, bcrypt, within the 128 characters of the column | bcrypt needs `BCryptPasswordHasher` in `PASSWORD_HASHERS`. A custom user model is `--table auth_user=accounts_user`, and needs a `username` column |
+| `better-auth` | bcrypt, Argon2, its own scrypt | bcrypt and Argon2 need `emailAndPassword.password.verify` configured for them, or signing in fails. The username, phone number and admin (`banned`) plugins' columns are filled when there. Index `providerId, accountId` of `account` before a large import that links accounts |
+
+To move from Auth.js to Better Auth, export `authjs`, then import with `providers: {github: github}` and so on in the mapping.
+
+## Next steps
+
+- [`import` reference for applications](/docs/iamigrate/reference/cli/import-application/)
+- [Export users from an application's database](/docs/iamigrate/guides/export/applications/)

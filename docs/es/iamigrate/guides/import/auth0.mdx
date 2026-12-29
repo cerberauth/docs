@@ -320,6 +320,10 @@ Cuando el ensayo salga bien, repite los pasos 3 a 8 con tus datos reales:
 4. Importa primero un pequeño lote canario y verifica sus inicios de sesión.
 5. Importa el resto, ejecuta `diff auth0` y ocúpate de las listas de seguimiento.
 
+## Identidades vinculadas
+
+`import auth0` importa cada identidad vinculada `local` como un usuario de base de datos propio y lo vincula a la cuenta, de modo que cualquiera de las dos contraseñas inicia sesión en el mismo perfil. Las identidades `federated` no se pueden crear: el informe las lista en `pending_links`. Consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/).
+
 ## Resolución de problemas
 
 | Código de error / síntoma | Causa | Solución |

@@ -19,7 +19,7 @@ The Azure AD B2C export leaves behind:
 
 - Password hashes (Microsoft Graph never returns them)
 - MFA enrollments
-- Links to federated identity providers (the issuer and ID are kept in `app_metadata.federated_identities`, nothing more)
+- Links to federated identity providers, unless you name the target's provider for each in the `providers` section of `mapping.yaml` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - Groups, directory roles and application role assignments
 - Custom policies and user flows
 - Timestamps
@@ -130,7 +130,7 @@ Kratos generates each identity's UUID and rejects a chosen one. The report's `ta
 ## Cutover
 
 - Freeze changes in Azure AD B2C, re-export, and import the final file.
-- Reconnect what the export doesn't carry: the federated identity providers (the issuer and ID of each are in `app_metadata.federated_identities`), groups and roles. Then point every application at Ory Kratos.
+- Reconnect what the export doesn't carry: the federated identity providers (name each in `providers` to carry the links), groups and roles. Then point every application at Ory Kratos.
 - Tell users what to expect. They need to set a new password, unless you check passwords against B2C as they sign in. Second factors aren't exported, so users enroll them again.
 - Clean up the rehearsal. Delete the rehearsal identities with [`rollback kratos`](/docs/iamigrate/reference/cli/rollback-kratos/), or throw the disposable instance away.
 

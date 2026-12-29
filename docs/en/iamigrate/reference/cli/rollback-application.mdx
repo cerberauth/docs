@@ -1,0 +1,30 @@
+---
+title: rollback from an application
+description: Delete the users an import created in an application's database.
+---
+
+`rollback devise`, `rollback laravel`, `rollback spring-security`, `rollback aspnet-identity`, `rollback django` and `rollback better-auth` delete the users an import created, which the import's report lists.
+
+## Usage
+
+```sh
+# list what would be deleted
+iamigrate rollback devise --driver postgres --in users.cmf.jsonl.gz --report import-report.json --dry-run
+# delete
+iamigrate rollback devise --driver postgres --in users.cmf.jsonl.gz --report import-report.json
+```
+
+With `--report`, users the import only updated (`upserted` or `merged` in the report) are kept: they were there before it.
+
+A real delete asks for confirmation. When not run interactively, pass `--yes`.
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--in` | CMF `users.cmf.jsonl.gz` or uncompressed `users.cmf.jsonl` path; gzip is detected automatically (required) |
+| `--report` | `import-report.json` of the import to undo: only the users it created are deleted |
+| `--driver`, `--dsn`, `--dsn-file`, `--table`, `--table-prefix` | The application's database, as for [`import`](/docs/iamigrate/reference/cli/import-application/) |
+| `--out` | `rollback-report.json` output path (default: alongside `--in`) |
+| `--dry-run` | List the users that would be deleted, without deleting them |
+| `--yes`, `-y` | Delete without asking for confirmation (required when not run interactively) |

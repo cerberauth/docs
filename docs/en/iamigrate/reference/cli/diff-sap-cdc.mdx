@@ -1,0 +1,21 @@
+---
+title: diff sap-cdc
+description: Reconcile a CMF file against an SAP Customer Data Cloud site.
+---
+
+Checks that the users of a CMF file are in the site, with the same attributes.
+
+## Usage
+
+```sh
+iamigrate diff sap-cdc --in users.cmf.jsonl.gz
+```
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--in` | CMF `users.cmf.jsonl.gz` or uncompressed `users.cmf.jsonl` path; gzip is detected automatically (required) |
+| `--api-key`, `--data-center`, `--user-key`, `--secret` | Credentials, as for [`import sap-cdc`](/docs/iamigrate/reference/cli/import-sap-cdc/) |
+| `--mapping` | `mapping.yaml` path: its `verify.lookup` and `verify.compare` [strategies](/docs/iamigrate/reference/hooks/strategies/) (optional) |
+| `--report` | `import-report.json` of the import to verify: its target IDs, for `verify.lookup: {strategy: target_id}` (optional) |

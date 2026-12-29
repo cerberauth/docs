@@ -1,0 +1,51 @@
+---
+title: Archivos cifrados
+description: Cifra los archivos CMF, las contraseñas, las claves de respuestas y los informes con age o con una clave KMS en la nube.
+---
+
+Los archivos CMF contienen hashes de contraseñas y factores de MFA, y `set-passwords` y `testdata generate` escriben contraseñas en texto plano y un archivo de respuestas. Todos los comandos que los escriben admiten `--encrypt age:<recipient>`, repetible, donde el destinatario es una clave `age1...` o poscuántica `age1pq1...`, o una clave pública SSH. Se aplica a los archivos CMF, al archivo de contraseñas, al archivo de respuestas y a los informes. El cifrado es en flujo, después de gzip.
+
+```sh
+age-keygen -o key.txt            # prints the public key: age1...
+iamigrate export --source flatfile --in users.csv --out s3://bucket/exports/ --encrypt age:age1...
+iamigrate validate --target auth0 --in s3://bucket/exports/users.cmf.jsonl.gz --identity key.txt
+```
+
+## Leer archivos cifrados
+
+Si un archivo está cifrado se sabe por su cabecera, igual que con gzip. Los comandos que leen archivos admiten `--identity <file>`, repetible, con líneas `AGE-SECRET-KEY-1...` o una clave privada SSH, y descifran sobre la marcha. Un archivo cifrado para varios destinatarios lo puede leer cualquiera de ellos. La identidad puede ser una [referencia a un secreto](/es/docs/iamigrate/reference/secrets/).
+
+## Secretos en texto plano en almacenamiento remoto
+
+Escribir `passwords.csv` o el archivo de respuestas en una [URI remota](/es/docs/iamigrate/reference/files/) sin `--encrypt` se rechaza, salvo que se indique `--allow-plaintext`.
+
+## Jobs
+
+`job create --encrypt` guarda con el job los destinatarios, nunca una clave privada, de modo que cada paso cifra sus salidas igual. `job run --identity` aporta la clave para leerlas.
+
+`manifest.json` registra el SHA-256 de cada archivo tal como era antes del cifrado, y no se cifra.
+
+## Claves KMS en la nube
+
+Una clave KMS en la nube también puede ser destinatario, junto a las de age (una clave de emergencia, por ejemplo). El archivo recibe una clave de datos aleatoria, que el KMS envuelve y la cabecera del archivo guarda, así que el material de la clave nunca sale del KMS, y la rotación, las políticas de acceso y los registros de auditoría permanecen allí. Para leer no hace falta ninguna opción, solo acceso a la clave. La clave envuelta queda ligada a la función del archivo (`users`, `passwords`, `report`, ...) y al job que lo escribió.
+
+| `--encrypt` | Credenciales | Permisos |
+| --- | --- | --- |
+| `awskms://<ID de clave, alias o ARN>[?region=eu-west-1]` | La cadena predeterminada del SDK de AWS (`$AWS_ENDPOINT_URL_KMS` apunta a un emulador) | `kms:Encrypt` para escribir, `kms:Decrypt` para leer |
+| `gcpkms://projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>` | Application Default Credentials | `roles/cloudkms.cryptoKeyEncrypter` para escribir, `roles/cloudkms.cryptoKeyDecrypter` para leer |
+| `azurekeyvault://<vault>/<key>[/<version>]` | `DefaultAzureCredential` | Una clave RSA que permita `wrapKey` y `unwrapKey` |
+
+Comprueba una clave antes de depender de ella: escribe con ella unos datos de prueba pequeños y vuelve a leerlos.
+
+```sh
+iamigrate testdata generate --count 5 --hash bcrypt:cost=4 --out ./kms-check --encrypt awskms://alias/<your alias>
+iamigrate validate --target kratos --in ./kms-check/users.cmf.jsonl.gz
+```
+
+## Rotar los destinatarios
+
+Para cambiar los destinatarios de un archivo existente, vuelve a cifrarlo con la CLI de [age](https://age-encryption.org) y sustituye el archivo, o expórtalo de nuevo.
+
+```sh
+age -d -i old-key.txt users.cmf.jsonl.gz | age -r <new recipient> -o users.cmf.jsonl.gz.new
+```

@@ -1,0 +1,52 @@
+---
+title: Export users from LDAP and Active Directory
+description: Export users and groups from OpenLDAP, 389 Directory Server, Active Directory and other LDAP directories into CMF.
+---
+
+import { Aside } from '@/components/docs';
+
+`export --source ldap` reads the users of OpenLDAP, 389 Directory Server and other LDAP directories, a page at a time. `export --source activedirectory` is the same source with Active Directory's attributes, and takes the same flags.
+
+## LDAP
+
+```sh
+export LDAP_BIND_PASSWORD=...
+iamigrate export --source ldap --url ldaps://ldap.example.com --base-dn dc=example,dc=com \
+  --bind-dn cn=migration,dc=example,dc=com --groups-as organizations --out ./export/
+```
+
+- The connection must be `ldaps://`, or use `--starttls`. `--insecure` allows neither. `--ca-file` names a private certificate authority.
+- The bind DN needs to read `userPassword`, or users come out without a password. `{SSHA}` and the other RFC 2307 digests, `{PBKDF2...}` (OpenLDAP and 389 DS), `{ARGON2}` and `{CRYPT}` bcrypt are carried over. Other hashes are marked non-portable, and cleartext values are never exported.
+- `--filter` selects the users (default `(objectClass=inetOrgPerson)`).
+- Attributes map as in `inetOrgPerson` (`mail`, `uid`, `givenName`, `sn`, `telephoneNumber`, `mobile`), `entryUUID` or `nsUniqueId` is the source ID, and locked accounts are `blocked`.
+- `--groups-as organizations|roles|none` says what `groupOfNames`, `groupOfUniqueNames` and `posixGroup` entries become. `--group-base-dn` and `--group-filter` choose others. Nested groups aren't followed.
+
+A [`mapping.yaml`](/docs/iamigrate/reference/mapping/) passed with `--mapping` changes any attribute mapping, its source fields being attribute names (`mail.1` for a second value, `dn`):
+
+```yaml
+fields:
+  - {source: employeeNumber, cmf: source_id}
+  - {source: departmentNumber, cmf: app_metadata.department}
+```
+
+## Active Directory
+
+```sh
+export LDAP_BIND_PASSWORD=...
+iamigrate export --source activedirectory --url ldaps://dc.corp.example.com --base-dn DC=corp,DC=example,DC=com \
+  --bind-dn migration@corp.example.com --groups-as roles --out ./export/
+```
+
+<Aside type="caution">
+  Active Directory never gives out passwords over LDAP, so users come out without one, listed in the manifest's `requires_password_reset`. Plan a reset.
+</Aside>
+
+- `objectGUID` is the source ID. `mail` is the email (`userPrincipalName` when there is none, else kept in `app_metadata.user_principal_name`), and `sAMAccountName` the username.
+- Disabled and locked out accounts are `blocked`.
+- Nested groups are followed: a user is in every group they belong to directly or through other groups (their primary group, such as Domain Users, apart).
+- The bind is a simple bind over LDAPS. Kerberos (GSSAPI) isn't supported.
+
+## Next steps
+
+- [`export` reference](/docs/iamigrate/reference/cli/export/) for every flag.
+- [`validate` reference](/docs/iamigrate/reference/cli/validate/) to check the file against your target.

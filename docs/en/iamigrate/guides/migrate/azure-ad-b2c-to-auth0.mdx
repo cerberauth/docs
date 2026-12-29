@@ -19,7 +19,7 @@ The Azure AD B2C export leaves behind:
 
 - Password hashes (Microsoft Graph never returns them)
 - MFA enrollments
-- Links to federated identity providers (the issuer and ID are kept in `app_metadata.federated_identities`, nothing more)
+- Links to federated identity providers: Auth0 only creates them at a user's first social login, and the import report lists them in `pending_links` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - Groups, directory roles and application role assignments
 - Custom policies and user flows
 - Timestamps
@@ -129,7 +129,7 @@ Auth0 builds the `user_id` as `auth0|<source_id>`, so the Azure AD object ID `3f
 ## Cutover
 
 - Freeze changes in Azure AD B2C, re-export, and import the final file.
-- Reconnect what the export doesn't carry: the federated identity providers (the issuer and ID of each are in `app_metadata.federated_identities`), groups and roles (Auth0 can take them from files you write, see [Organizations, roles and groups](/docs/iamigrate/guides/migrate/#organizations-roles-and-groups)). Then point every application at Auth0.
+- Reconnect what the export doesn't carry: the federated identity providers, groups and roles (Auth0 can take them from files you write, see [Organizations, roles and groups](/docs/iamigrate/guides/migrate/#organizations-roles-and-groups)). Then point every application at Auth0.
 - Tell users what to expect. They need to set a new password, unless you check passwords against B2C as they sign in. Second factors aren't exported, so users enroll them again.
 - Clean up the rehearsal. Delete the rehearsal users from **User Management → Users**, or delete the connection and recreate it, before you import real ones. Users deleted any other way can linger in Auth0's user store and cause `DUPLICATED_USER` later.
 

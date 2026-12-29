@@ -5,7 +5,7 @@ description: Elimina de una instancia de Ory Kratos los usuarios de un archivo C
 
 Elimina de la instancia las identidades de los usuarios de un archivo CMF: cada una por el ID de identidad que figure en `target_ids` de `--report` y, si no, por la que encuentren su correo, nombre de usuario o número de teléfono (con el filtro `credentials_identifier` de la Admin API). Un identificador que coincida con varias identidades no elimina ninguna y figura como `failed`. Un usuario sin identificador con el que buscarlo figura como `no identifier`. No se elimina nada más.
 
-Úsalo para limpiar un ensayo o una migración fallida. Con `--report`, solo se eliminan las identidades que creó esa importación.
+Úsalo para limpiar un ensayo o una migración fallida. Con `--report`, solo se eliminan las identidades que creó esa importación. Los usuarios que la importación solo actualizó (`upserted` o `merged` en el informe) se conservan: ya estaban antes.
 
 ## Uso
 

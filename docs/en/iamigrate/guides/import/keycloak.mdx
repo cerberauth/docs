@@ -259,6 +259,10 @@ Once the rehearsal passes, repeat steps 3–8 with your real data:
 5. Import a small canary batch first, and verify logins for it.
 6. Import the rest, then run `diff keycloak` and handle the follow-up lists.
 
+## Linked identities and several identifiers
+
+A user's social logins are attached for the providers named in the mapping's `providers`, which have to exist in the realm. Second passwords and extra emails and phones need a strategy: see [Linked identities and several identifiers](/docs/iamigrate/guides/linked-identities/).
+
 ## Troubleshooting
 
 | Error code / symptom | Cause | Fix |

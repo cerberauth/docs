@@ -259,6 +259,10 @@ Cuando el ensayo salga bien, repite los pasos 3 a 8 con tus datos reales:
 5. Importa primero un pequeño lote canario y verifica sus inicios de sesión.
 6. Importa el resto, ejecuta `diff keycloak` y ocúpate de las listas de seguimiento.
 
+## Identidades vinculadas y varios identificadores
+
+Los inicios de sesión sociales de un usuario se asocian para los proveedores nombrados en `providers` del mapping, que deben existir en el realm. Las segundas contraseñas y los correos y teléfonos adicionales necesitan una estrategia: consulta [Identidades vinculadas y varios identificadores](/es/docs/iamigrate/guides/linked-identities/).
+
 ## Resolución de problemas
 
 | Código de error / síntoma | Causa | Solución |

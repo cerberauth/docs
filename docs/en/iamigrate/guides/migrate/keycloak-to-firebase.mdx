@@ -18,7 +18,7 @@ This guide covers moving users from Keycloak to Firebase: what carries over and 
 The Keycloak export leaves behind:
 
 - Group and role memberships
-- Federated (social) identities
+- Links to social identity providers, unless you name the target's provider for each in the `providers` section of `mapping.yaml` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - HOTP credentials, which CMF has no type for
 - Required actions, consents and timestamps
 
@@ -136,7 +136,7 @@ Firebase keeps the `source_id` as the user's `uid`, which Firebase limits to 128
 ## Cutover
 
 - Freeze changes in Keycloak, re-export, and import the final file.
-- Reconnect what the export doesn't carry: federated (social) identities, and group and role memberships. Then point every application at Firebase.
+- Reconnect what the export doesn't carry: social identity providers (name each in `providers` to carry the links), and group and role memberships. Then point every application at Firebase.
 - Tell users what to expect. They need to set a new password. A second factor that didn't move has to be enrolled again.
 - Clean up the rehearsal. Delete the rehearsal project, or delete its users from **Authentication → Users**.
 

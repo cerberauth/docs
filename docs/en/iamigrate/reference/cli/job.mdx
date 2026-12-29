@@ -110,6 +110,20 @@ iamigrate job --store azblob://migrations/jobs create --target kratos --users /s
 iamigrate job --store azblob://migrations/jobs run "$id"
 ```
 
+## Publishing reports
+
+`job create --publish <uri-prefix>` uploads the job's reports when it finishes or fails, to `<prefix>/<job-id>/`: a path, or an `s3://`, `gs://`, `azblob://` or `sftp://` [URI](/docs/iamigrate/reference/files/).
+
+```sh
+id=$(iamigrate job create --source flatfile --in users.csv --target kratos --users ./work/users.cmf.jsonl.gz \
+  --publish s3://audit-bucket/migrations --encrypt age:age1...)
+```
+
+- It uploads `job.json` (the outcome and counts), `manifest.json` (the export), `validation.json` (problems and warnings, when there are any), `report.json` (the import) and `diff.json` (the verification), as far as the job got, then `index.json` listing each file with its SHA-256. The index only names the files, and stays readable; the reports are encrypted to the `--encrypt` recipients when there are any.
+- `passwords.csv` and `answer-key.json`, when they sit next to the job's `--users` file, are published only encrypted: without a recipient they are left out, and the index says so.
+- Each file is visible only once complete, and running a finished job again (`job run <id>`) uploads them again to the same names. A failed upload is recorded, and doesn't change how the job ended.
+- Where they went is in `job status` and `job status --json` (`published`), in the report of the API, and in the data of the `job.done` and `job.failed` events (`published.location`, `published.files`).
+
 ## Hooks
 
 With `--hooks hooks.yaml`, the jobs run in this process fire [hooks](/docs/iamigrate/reference/hooks/): `job.before_run` and the state events around every step, the export, validate, import and verify events of the steps, and the handlers of the `--mapping`'s [strategies](/docs/iamigrate/reference/hooks/strategies/).
@@ -138,9 +152,9 @@ The server starts a job as soon as it is created, so `job run` only waits for it
 
 | Flag | Description |
 | --- | --- |
-| `--target` | Target connector: `auth0`, `kratos`, `keycloak`, `firebase` or `cognito` (required) |
+| `--target` | Target connector: `auth0`, `kratos`, `keycloak`, `firebase`, `cognito`, `scim`, `sap-cdc` or an [application](/docs/iamigrate/guides/import/applications/) (required) |
 | `--users` | CMF users file, written by the export and read by the other steps; gzipped if it ends in `.gz` (required) |
-| `--source` | Source connector: `flatfile`, `sql`, `kratos`, `keycloak`, `firebase`, `auth0` or `azure-ad-b2c`. Without it there's no export and `--users` must already exist |
+| `--source` | Source connector, as for [`export --source`](/docs/iamigrate/reference/cli/export/). Without it there's no export and `--users` must already exist |
 | `--mapping` | `mapping.yaml` path |
 | `--upsert` | Allow re-running the import against existing users: update them (replace) instead of failing them. For finer control see the mapping's [`conflict`](/docs/iamigrate/reference/mapping/#conflict) (`merge`) and the [`import.conflict`](/docs/iamigrate/reference/hooks/strategies/#importconflict) strategy |
 | `--connection-id`, `--connection` | Auth0 database connection, by ID or name (default: the tenant's only one). Mutually exclusive |
@@ -152,4 +166,11 @@ The server starts a job as soon as it is created, so `job run` only waits for it
 | `--export-connection-id`, `--export-fields`, `--export-limit` | Auth0 source options (`--export-limit` also applies to `azure-ad-b2c`), as for [`export`](/docs/iamigrate/reference/cli/export/) |
 | `--tenant`, `--filter`, `--extension-attributes` | Azure AD B2C source options, as for [`export`](/docs/iamigrate/reference/cli/export/); the client ID and secret come from the environment |
 | `--hash-rounds`, `--hash-mem-cost` | Firebase project's scrypt parameters; the signer key and salt separator come from the environment |
+| `--publish` | When the job finishes or fails, upload its reports under `<prefix>/<job-id>/` (see [Publishing reports](#publishing-reports)) |
+| `--encrypt` | Encrypt every file the job writes to these recipients, repeatable (see [Encrypted files](/docs/iamigrate/reference/encryption/)); `job run --identity` reads them back |
+| `--export-organizations`, `--export-groups-as-organizations`, `--export-client-roles` | `true` to also export organizations, roles and memberships (auth0, keycloak and firebase sources; the last two keycloak only) |
+| `--url`, `--base-dn`, `--bind-dn`, `--groups-as`, `--group-base-dn`, `--group-filter`, `--starttls`, `--insecure`, `--ca-file`, `--token-url` | LDAP and SCIM options, as for [`export`](/docs/iamigrate/reference/cli/export/); the password and tokens come from the environment |
+| `--api-key`, `--data-center`, `--user-key` | SAP Customer Data Cloud options; the secret is read from `$SAP_CDC_SECRET` |
+| `--table-prefix` | Table prefix of an application source |
+| `--target-driver`, `--target-dsn-file`, `--target-tables`, `--target-table-prefix` | Database of an application target; without `--target-dsn-file` the DSN is read from `$TARGET_SQL_DSN` |
 | `--user-pool-id`, `--region`, `--endpoint-url` | Cognito user pool ID (or `$COGNITO_USER_POOL_ID`), AWS region (default: the pool ID's) and API URL for an emulator; the AWS keys come from the environment |

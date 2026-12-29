@@ -99,16 +99,25 @@ El `password` de todos los registros CMF es `null` y no hay `mfa_factors`.
 | `mobilePhone` | `phones[0]`, marcado como principal |
 | `givenName`, `surname`, `displayName`, `preferredLanguage` | `profile.given_name`, `family_name`, `name`, `locale` |
 | `accountEnabled` | `blocked`, invertido |
-| Identidades de inicio de sesión de tipo `federated` | `app_metadata.federated_identities`, una lista de `{issuer, id}` |
+| Identidades de inicio de sesión de tipo `federated` | [`linked_identities`](/es/docs/iamigrate/guides/linked-identities/) de tipo `federated`, con el emisor como `provider` |
 | Atributos personalizados que hayas pedido | `user_metadata` |
 
 Las direcciones de correo y los números de teléfono se exportan todos como **no verificados**, porque Graph no indica si lo estaban.
+
+### Varios identificadores y tipos de inicio de sesión propios
+
+Se conservan todas las identidades locales: los correos de inicio de sesión van primero en `emails`, los teléfonos en `phones`, el primer `userName` es el `username` y los demás son [identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/). Indica qué son tus propios tipos de inicio de sesión en un `mapping.yaml` pasado con `--mapping`. Los demás se dejan fuera y figuran en `dropped_identifiers` del manifiesto.
+
+```yaml
+identities:
+  employeeId: username
+```
 
 ### No se exporta
 
 - **Hashes de contraseñas.** Graph no los devuelve.
 - **Inscripciones de MFA.** Los usuarios tendrán que volver a registrarse.
-- **Vínculos de identidades federadas.** El emisor y el ID de cada identidad social o corporativa se conservan en `app_metadata.federated_identities`, pero nada las vincula a un proveedor de identidad en el destino. Configura allí ese proveedor y vuelve a vincular a los usuarios.
+- **La configuración del proveedor** de las identidades federadas. Se exportan como identidades vinculadas, pero el destino necesita el proveedor configurado y nombrado en [`providers`](/es/docs/iamigrate/guides/linked-identities/).
 - **Grupos, roles de directorio y asignaciones de roles de aplicación.**
 - **Políticas personalizadas** y flujos de usuario.
 - **Marcas de tiempo**, como la de creación y la del último inicio de sesión.

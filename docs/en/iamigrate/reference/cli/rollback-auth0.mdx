@@ -5,7 +5,7 @@ description: Delete the users of a CMF file from an Auth0 tenant.
 
 Deletes from the tenant the users of a CMF file, each one by the `user_id` `import auth0` gave it: the one in `--report`'s `target_ids`, else the one its CMF record leads to (`auth0|` followed by its `target_ids.auth0`, else its `source_id`). Each user is checked to exist first; one that doesn't is listed as `not found`. Nothing else is deleted, never a whole connection.
 
-Use it to clear out a rehearsal or a failed migration. With `--report`, only the users that import created are deleted, not the ones it found already there.
+Use it to clear out a rehearsal or a failed migration. With `--report`, only the users that import created are deleted, not the ones it found already there. Users the import only updated (`upserted` or `merged` in the report) are kept: they were there before it. Accounts linked by the import are unlinked and deleted too.
 
 ## Usage
 

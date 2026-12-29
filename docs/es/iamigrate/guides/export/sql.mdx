@@ -11,11 +11,11 @@ Esta guía explica cómo exportar al Canonical Migration Format (CMF) usuarios g
 
 `iamigrate export --source sql` ejecuta la consulta que le des y convierte cada fila en un registro. Los nombres de las columnas son los campos de origen del registro, así que todo lo que sirve con un [archivo plano](/es/docs/iamigrate/guides/export/flatfile/) sirve con una consulta: [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/) renombra y transforma las columnas, los hashes de contraseñas se detectan o describen igual (consulta [Preparar hashes de contraseñas](/es/docs/iamigrate/guides/prepare-password-hashes/)) y las estrategias de exportación se aplican sin cambios.
 
-- **`--driver`** indica el motor de base de datos. Es obligatorio: no hay valor predeterminado. Hoy está disponible `sqlite`.
+- **`--driver`** indica el motor de base de datos. Es obligatorio: no hay valor predeterminado. Consulta [Drivers](#drivers).
 - **`--query`** es el SQL que selecciona los usuarios, o `@users.sql` para leerlo de un archivo.
 - **`--mapping`** asocia las columnas de la consulta con CMF. Una consulta cuyas columnas ya sigan la convención de iamigrate (`source_id`, `email`, `password`, ...) no lo necesita.
 
-La exportación se ejecuta en una sola transacción de solo lectura, sobre una única foto de la base de datos, y nunca se escribe nada en ella. Las filas se procesan en flujo: los usuarios nunca están todos a la vez en memoria.
+La exportación se ejecuta en una sola transacción que no escribe nada en la base de datos. Las filas se procesan en flujo: los usuarios nunca están todos a la vez en memoria.
 
 <Aside type="caution">
   Usa una cuenta de base de datos que solo pueda leer las tablas que consultas. La transacción también es de solo lectura en el motor, pero una cuenta dedicada con los privilegios mínimos es la opción segura por defecto.
@@ -108,9 +108,18 @@ iamigrate validate --in ./export/users.cmf.jsonl.gz --target auth0
   La exportación contiene datos personales, y hashes de contraseñas si la consulta los selecciona. Escríbela en un lugar con acceso controlado y elimínala cuando termine la migración.
 </Aside>
 
-## SQLite
+## Drivers
 
-`--driver sqlite` usa un driver escrito solo en Go: sin cgo y sin nada que instalar. El DSN es la ruta del archivo de la base de datos, o una URI `file:` con los parámetros de consulta del driver. Abre el archivo en solo lectura con `file:/path/app.db?mode=ro`. La transacción además define `query_only`, así que la conexión rechaza cualquier escritura.
+Sin cgo y sin nada que instalar: todos los drivers vienen incluidos.
+
+| `--driver` | DSN | Transacción |
+| --- | --- | --- |
+| `sqlite` | La ruta del archivo de la base de datos o una URI `file:`, con los parámetros de consulta del driver. Abre el archivo en solo lectura con `file:/path/app.db?mode=ro` | De solo lectura, con `query_only`, así que la conexión rechaza cualquier escritura |
+| `postgres` | Una URL `postgres://` o una cadena de conexión `key=value`, cuyos ajustes `sslmode`, `sslrootcert`, `sslcert` y `sslkey` configuran TLS | De solo lectura y repeatable read: una única foto de la base de datos |
+| `mysql` (MySQL y MariaDB) | `user:password@tcp(host:3306)/database`, cuyo parámetro `tls` configura TLS. Las columnas `BINARY`, `VARBINARY` y `BLOB` se leen como bytes, y las `BIT` como números | De solo lectura, sobre una foto consistente, procesando las filas en flujo |
+| `sqlserver` (SQL Server y Azure SQL) | Una URL `sqlserver://` o un DSN `key=value`, cuyos ajustes `encrypt`, `TrustServerCertificate` y `certificate` configuran TLS, y `fedauth` la autenticación de Microsoft Entra. Las columnas `varbinary` se leen como bytes | Una sola foto cuando la base de datos tiene `ALLOW_SNAPSHOT_ISOLATION` activado. SQL Server no tiene transacciones de solo lectura: la de la exportación se revierte, y un inicio de sesión `db_datareader` le impide escribir |
+
+Para las aplicaciones cuyo esquema iamigrate ya conoce, como Drupal o Django, consulta [Exportar usuarios desde la base de datos de una aplicación](/es/docs/iamigrate/guides/export/applications/).
 
 ## Siguientes pasos
 
