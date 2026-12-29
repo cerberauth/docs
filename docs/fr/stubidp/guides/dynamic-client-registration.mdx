@@ -1,0 +1,161 @@
+---
+title: Enregistrement dynamique de clients
+description: Utilisez StubIdP comme serveur OIDC partagé pour des équipes ou des environnements de test à plusieurs services grâce aux RFC 7591/7592.
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+L'enregistrement dynamique de clients permet à n'importe quel service d'enregistrer son propre client OAuth 2.0 à l'exécution, sans redémarrage du serveur ni fichier de configuration partagé. StubIdP convient ainsi comme serveur OIDC unique et partagé pour une équipe ou un environnement de test à plusieurs services.
+
+StubIdP implémente :
+
+- **[RFC 7591](https://www.rfc-editor.org/rfc/rfc7591)** : OAuth 2.0 Dynamic Client Registration Protocol (`POST /reg`)
+- **[RFC 7592](https://www.rfc-editor.org/rfc/rfc7592)** : OAuth 2.0 Dynamic Client Registration Management Protocol (`GET/PUT/DELETE /reg/:id`)
+
+## Démarrer avec l'enregistrement activé
+
+```bash
+# Open registration — any caller may register a client
+npx @cerberauth/stubidp --enable-registration
+
+# Protected registration — callers must present a bearer token
+npx @cerberauth/stubidp --enable-registration --registration-initial-access-token mysecret
+```
+
+Le tableau de démarrage affiche l'endpoint d'enregistrement :
+
+```
+| Registration URL | http://localhost:8484/reg |
+```
+
+<Aside type="tip">
+  Vous pouvez combiner `--enable-registration` avec `--redirect-uri` pour disposer à la fois d'un client statique
+  préconfiguré et d'un enregistrement dynamique ouvert.
+</Aside>
+
+## Enregistrer un client
+
+<Steps>
+
+1. **Envoyez une requête d'enregistrement**
+
+   ```bash
+   curl -X POST http://localhost:8484/reg \
+     -H 'Content-Type: application/json' \
+     -d '{
+       "client_name": "my-service",
+       "redirect_uris": ["http://localhost:3000/callback"],
+       "grant_types": ["authorization_code", "refresh_token"],
+       "response_types": ["code"]
+     }'
+   ```
+
+   Si vous avez démarré avec `--registration-initial-access-token mysecret`, ajoutez :
+
+   ```
+   -H 'Authorization: Bearer mysecret'
+   ```
+
+2. **Conservez la réponse**
+
+   ```json
+   {
+     "client_id": "abc123",
+     "client_secret": "s3cr3t",
+     "registration_access_token": "rat_xyz...",
+     "registration_client_uri": "http://localhost:8484/reg/abc123",
+     "redirect_uris": ["http://localhost:3000/callback"],
+     ...
+   }
+   ```
+
+   Gardez `client_id`, `client_secret` et `registration_access_token` : vous en aurez besoin plus tard.
+
+3. **Configurez votre application**
+
+   Utilisez le `client_id` et le `client_secret` renvoyés exactement comme ceux d'un client configuré statiquement. L'émetteur et l'URL de découverte ne changent pas :
+
+   | Paramètre         | Valeur                                                   |
+   | ----------------- | -------------------------------------------------------- |
+   | Issuer            | `http://localhost:8484`                                  |
+   | URL de découverte | `http://localhost:8484/.well-known/openid-configuration` |
+   | Client ID         | valeur de la réponse d'enregistrement                    |
+   | Secret client     | valeur de la réponse d'enregistrement                    |
+
+</Steps>
+
+## Gérer un client enregistré
+
+Utilisez le `registration_access_token` de la réponse d'enregistrement pour lire, mettre à jour ou supprimer le client.
+
+### Lire
+
+```bash
+curl http://localhost:8484/reg/<client_id> \
+  -H 'Authorization: Bearer <registration_access_token>'
+```
+
+### Mettre à jour
+
+`PUT` remplace l'objet client complet : fournissez tous les champs, pas seulement ceux qui ont changé.
+
+```bash
+curl -X PUT http://localhost:8484/reg/<client_id> \
+  -H 'Authorization: Bearer <registration_access_token>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "client_id": "<client_id>",
+    "redirect_uris": ["http://localhost:3001/callback"],
+    "grant_types": ["authorization_code", "refresh_token"],
+    "response_types": ["code"]
+  }'
+```
+
+### Supprimer
+
+```bash
+curl -X DELETE http://localhost:8484/reg/<client_id> \
+  -H 'Authorization: Bearer <registration_access_token>'
+```
+
+## Choix des métadonnées
+
+Avec `--enable-rp-metadata-choices` (ou `STUBIDP_ENABLE_RP_METADATA_CHOICES=true`), StubIdP prend en charge [Relying Party Metadata Choices 1.0](https://openid.net/specs/openid-connect-rp-metadata-choices-1_0-final.html) : un client peut indiquer plusieurs valeurs acceptables pour une métadonnée au lieu d'une seule.
+
+```bash
+npx @cerberauth/stubidp --enable-registration --enable-rp-metadata-choices
+```
+
+Par exemple, enregistrez `"id_token_signing_alg_values_supported": ["ES256", "RS256"]` à la place de `id_token_signed_response_alg`, et StubIdP retient la première valeur qu'il prend en charge, `RS256` avec la clé par défaut. Si aucune ne l'est, l'enregistrement échoue avec `invalid_client_metadata`. Les autres métadonnées `*_values_supported` et `*_methods_supported` de la spécification fonctionnent de la même façon lorsque leur fonctionnalité est activée (JWE, JAR, JARM, …).
+
+## Certificats, attestations et FAPI
+
+Un client enregistré peut s'authentifier par [TLS mutuel ou attestation](/fr/docs/stubidp/guides/client-authentication/) une fois la fonctionnalité activée. Avec un [profil FAPI](/fr/docs/stubidp/guides/fapi/), les enregistrements avec un secret client ou sans authentification sont refusés.
+
+## Environnements de test à plusieurs services
+
+Chaque service de votre pile peut enregistrer son propre client au démarrage et le supprimer ensuite, sans aucune coordination :
+
+```bash
+# service-a bootstrap
+CLIENT=$(curl -sX POST http://stubidp:8484/reg \
+  -H 'Content-Type: application/json' \
+  -d '{"redirect_uris":["http://service-a/cb"],"grant_types":["authorization_code"]}')
+
+CLIENT_ID=$(echo $CLIENT | jq -r .client_id)
+CLIENT_SECRET=$(echo $CLIENT | jq -r .client_secret)
+RAT=$(echo $CLIENT | jq -r .registration_access_token)
+
+# ... run tests ...
+
+# cleanup
+curl -sX DELETE http://stubidp:8484/reg/$CLIENT_ID \
+  -H "Authorization: Bearer $RAT"
+```
+
+<Aside type="caution">
+  StubIdP accepte n'importe quel nom d'utilisateur et mot de passe à la connexion. Il est conçu pour le développement et
+  les tests uniquement : ne l'exposez pas publiquement et ne l'utilisez pas pour protéger de vraies ressources.
+</Aside>

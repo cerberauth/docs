@@ -1,0 +1,65 @@
+---
+title: Installation
+description: Installez StubIdP comme outil en ligne de commande ou exécutez-le avec npx.
+sidebar:
+  order: 2
+---
+
+import { Steps, Tabs, TabItem, Aside } from '@/components/docs'
+
+## CLI
+
+<Tabs>
+  <TabItem label="npx (sans installation)">
+
+```bash
+npx @cerberauth/stubidp --redirect-uri http://localhost:8080/callback
+```
+
+  </TabItem>
+  <TabItem label="npm global">
+
+```bash
+npm install -g @cerberauth/stubidp
+```
+
+Puis exécutez :
+
+```bash
+stubidp --redirect-uri http://localhost:8080/callback
+```
+
+  </TabItem>
+  <TabItem label="Dépendance de développement">
+
+```bash
+npm install --save-dev @cerberauth/stubidp
+```
+
+Ajoutez un script à votre `package.json` :
+
+```json
+{
+  "scripts": {
+    "idp": "stubidp --redirect-uri http://localhost:8080/callback"
+  }
+}
+```
+
+  </TabItem>
+</Tabs>
+
+Vérifiez que le serveur fonctionne :
+
+```bash
+curl http://localhost:8484/.well-known/openid-configuration
+```
+
+<Aside type="caution">
+  StubIdP est destiné **au développement et aux tests uniquement**. Ne l'utilisez pas comme fournisseur d'identité en
+  production.
+</Aside>
+
+## Cloudflare Workers
+
+Pour déployer StubIdP comme serveur OIDC distribué dans le monde entier, consultez le [guide Cloudflare Workers](/fr/docs/stubidp/deployment/cloudflare-workers/).

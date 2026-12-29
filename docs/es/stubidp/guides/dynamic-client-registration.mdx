@@ -120,6 +120,20 @@ curl -X DELETE http://localhost:8484/reg/<client_id> \
   -H 'Authorization: Bearer <registration_access_token>'
 ```
 
+## Elección de metadatos
+
+Con `--enable-rp-metadata-choices` (o `STUBIDP_ENABLE_RP_METADATA_CHOICES=true`), StubIdP admite [Relying Party Metadata Choices 1.0](https://openid.net/specs/openid-connect-rp-metadata-choices-1_0-final.html): un cliente puede indicar varios valores aceptables para un metadato en lugar de uno solo.
+
+```bash
+npx @cerberauth/stubidp --enable-registration --enable-rp-metadata-choices
+```
+
+Por ejemplo, registra `"id_token_signing_alg_values_supported": ["ES256", "RS256"]` en lugar de `id_token_signed_response_alg` y StubIdP elige el primer valor que admite, `RS256` con la clave predeterminada. Cuando no admite ninguno, el registro falla con `invalid_client_metadata`. Los demás metadatos `*_values_supported` y `*_methods_supported` de la especificación funcionan igual cuando su función está activada (JWE, JAR, JARM, …).
+
+## Certificados, atestaciones y FAPI
+
+Un cliente registrado puede autenticarse con [TLS mutuo o una atestación](/es/docs/stubidp/guides/client-authentication/) cuando la función está activada. Con un [perfil FAPI](/es/docs/stubidp/guides/fapi/), se rechazan los registros con secreto de cliente o sin autenticación.
+
 ## Entornos de prueba con varios servicios
 
 Cada servicio de tu pila puede registrar su propio cliente al arrancar y eliminarlo después, sin necesidad de coordinación:

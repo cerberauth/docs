@@ -95,7 +95,7 @@ Todas las opciones de [configuración](/es/docs/stubidp/configuration/) están d
 
 ## Almacenamiento persistente
 
-De forma predeterminada, StubIdP usa un almacén en memoria que se borra al reiniciar. Para conservar las sesiones y los tokens entre reinicios, monta un volumen y usa SQLite:
+De forma predeterminada, StubIdP usa un almacén en memoria que se borra al reiniciar. Para conservar las sesiones y los tokens entre reinicios, monta un volumen y usa SQLite. StubIdP no crea las tablas, así que [prepara antes la base de datos](/es/docs/stubidp/configuration/#tablas-de-la-base-de-datos):
 
 ```bash
 docker run --rm \

@@ -1,0 +1,57 @@
+---
+title: Profils FAPI
+description: Imposez FAPI 2.0 ou FAPI 1.0 Advanced dans StubIdP pour tester des clients de niveau financier sans banque ni suite de conformité.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@/components/docs'
+
+StubIdP peut imposer un profil [Financial-grade API](https://openid.net/wg/fapi/) et refuse les requêtes qui ne le respectent pas. Passez `--fapi-profile 2.0` pour le [FAPI 2.0 Security Profile](https://openid.net/specs/fapi-security-profile-2_0-final.html), ou `--fapi-profile 1.0-advanced` pour [FAPI 1.0 Advanced](https://openid.net/specs/openid-financial-api-part-2-1_0-final.html). `STUBIDP_FAPI_PROFILE` fait la même chose.
+
+```bash
+npx @cerberauth/stubidp \
+  --fapi-profile 2.0 \
+  --client-jwks-file ./client-jwks.json \
+  --redirect-uri http://localhost:3000/callback
+```
+
+## Ce qu'exige chaque profil
+
+Les règles s'appliquent à tous les clients, qu'il s'agisse du client statique ou de ceux enregistrés avec `--enable-registration`.
+
+|                            | `2.0`                                                      | `1.0-advanced`                                                           |
+| -------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Requêtes d'autorisation    | poussées (PAR) uniquement                                  | request object signé (JAR) obligatoire, `nonce` ou `state` obligatoire   |
+| Réponses d'autorisation    | `code`, avec `iss`                                         | `code` avec JARM (`response_mode=jwt`), ou `code id_token` avec `s_hash` |
+| PKCE                       | `S256` obligatoire                                         | `S256` obligatoire sur les requêtes poussées                             |
+| Authentification du client | `private_key_jwt`, ou TLS mutuel avec `--enable-mtls`      | `private_key_jwt` ou TLS mutuel                                          |
+| Tokens d'accès             | liés par DPoP par défaut, ou au certificat avec TLS mutuel | liés au certificat client                                                |
+| Signatures                 | PS256, ES256 ou EdDSA                                      | PS256, ES256 ou EdDSA                                                    |
+
+Avec `1.0-advanced`, JAR, JARM et [TLS mutuel](/fr/docs/stubidp/guides/client-authentication/#tls-mutuel) sont activés : un proxy doit donc transmettre le certificat client.
+
+Le flux device est désactivé. Les clients qui s'enregistrent avec un secret client, sans authentification ou avec un autre algorithme de signature reçoivent `invalid_client_metadata`. Ceux qui ne précisent rien obtiennent `private_key_jwt` et des tokens d'accès liés à leur émetteur.
+
+## Client statique
+
+Le client statique ne peut utiliser ni secret ni `none` : il s'authentifie avec `private_key_jwt` et a besoin de ses clés publiques, fournies par `--client-jwks`, `--client-jwks-file` ou `--client-jwks-uri`. StubIdP ne démarre pas sans elles. Le secret client est ignoré, même si le tableau de démarrage en affiche toujours un.
+
+Pour l'authentifier avec un certificat, définissez `--client-auth-method self_signed_tls_client_auth`, placez le certificat dans le `x5c` des clés et activez TLS mutuel.
+
+## Clés de signature
+
+StubIdP génère une clé ES256 lorsque vous n'en fournissez pas. Les clés de `--jwks-file` ou de `STUBIDP_JWKS` doivent utiliser PS256, ES256 ou EdDSA, sinon StubIdP ne démarre pas.
+
+<Aside type="caution">
+  `stubidp-jwks` génère des clés RS256, que les profils refusent. Pour conserver une clé de signature stable avec un
+  profil FAPI, fournissez votre propre clé PS256, ES256 ou EdDSA.
+</Aside>
+
+## Nonces DPoP
+
+`--dpop-nonce` (`STUBIDP_DPOP_NONCE`) fait exiger à StubIdP un nonce fourni par le serveur dans les preuves DPoP, ce que FAPI 2.0 autorise. Une requête sans ce nonce reçoit l'erreur `use_dpop_nonce` et le nonce dans l'en-tête `DPoP-Nonce`. L'option fonctionne aussi sans profil.
+
+## Non couvert
+
+FAPI 1.0 Message Signing n'est pas implémenté, pas plus que les vérifications de la suite de conformité qui concernent le client ou TLS, comme les suites de chiffrement et les chaînes de certificats. Un profil FAPI ne peut pas être combiné avec l'authentification de clients par attestation.
