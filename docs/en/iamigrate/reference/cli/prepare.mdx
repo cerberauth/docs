@@ -26,6 +26,9 @@ iamigrate prepare --in users.json --format json --mapping mapping.yaml --out use
 | `--mapping` | `mapping.yaml` describing how the file's columns map to CMF fields (required) |
 | `--out` | File to write; must differ from `--in` (required). Created with mode `0600`, since it can hold password hashes |
 | `--out-format` | Output format: `csv` \| `json` (default: the input format) |
+| `--encrypt` | Encrypt the files written to this recipient, repeatable (see [Encrypted files](/docs/iamigrate/reference/encryption/)) |
+| `--identity` | age identity file, or a [secret reference](/docs/iamigrate/reference/secrets/) to it, to read encrypted files, repeatable |
+| `--allow-plaintext` | Allow writing cleartext passwords or the answer key to a remote URI without `--encrypt` |
 
 Records that `export` would skip are written anyway, and listed in a warning: no `source_id`, or a password hash that can't be read (wrong algorithm for its size, bad encoding, a salt with no encoding...). Fix the mapping or the data and run `prepare` again; there is no need to wait for the export or the import to find out.
 

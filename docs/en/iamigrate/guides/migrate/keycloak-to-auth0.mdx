@@ -18,7 +18,7 @@ This guide covers moving users from Keycloak to Auth0: what carries over and wha
 The Keycloak export leaves behind:
 
 - Group and role memberships
-- Federated (social) identities
+- Links to social identity providers: Auth0 only creates them at a user's first social login, and the import report lists them in `pending_links` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - HOTP credentials, which CMF has no type for
 - Required actions, consents and timestamps
 
@@ -136,7 +136,7 @@ Auth0 builds the `user_id` as `auth0|<source_id>`, so the Keycloak user ID `3f2b
 ## Cutover
 
 - Freeze changes in Keycloak, re-export, and import the final file.
-- Reconnect what the export doesn't carry: federated (social) identities, and group and role memberships (Auth0 can take them from files you write, see [Organizations, roles and groups](/docs/iamigrate/guides/migrate/#organizations-roles-and-groups)). Then point every application at Auth0.
+- Reconnect what the export doesn't carry: social identity providers, and group and role memberships (Auth0 can take them from files you write, see [Organizations, roles and groups](/docs/iamigrate/guides/migrate/#organizations-roles-and-groups)). Then point every application at Auth0.
 - Tell users what to expect. Their passwords keep working, apart from any user the report lists under `requires_password_reset`, who needs a reset. A second factor that didn't move has to be enrolled again.
 - Clean up the rehearsal. Delete the rehearsal users from **User Management → Users**, or delete the connection and recreate it, before you import real ones. Users deleted any other way can linger in Auth0's user store and cause `DUPLICATED_USER` later.
 

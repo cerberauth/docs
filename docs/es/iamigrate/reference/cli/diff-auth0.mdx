@@ -11,6 +11,8 @@ Cada hallazgo se identifica por el `source_id` de CMF:
 - **Ausentes**: usuarios no encontrados en el tenant.
 - **Desviación de atributos**: en los usuarios encontrados, cada campo cuyo valor difiere del archivo CMF: `blocked`, `email_verified`, `username`, `given_name`, `family_name`, `name`, `nickname` y `picture`. Se omiten los campos de perfil para los que el usuario CMF no tiene valor, ya que Auth0 rellena sus propios valores predeterminados. Cuando un correo coincide con usuarios de varias conexiones, se compara el que creó `import auth0`.
 
+También comprueba los vínculos de las cuentas que tienen [identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/).
+
 ## Uso
 
 ```sh

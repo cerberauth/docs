@@ -19,7 +19,7 @@ La exportación de Auth0 deja fuera:
 
 - Hashes de contraseñas (Auth0 nunca los devuelve a través de su API)
 - Inscripciones de MFA
-- Identidades vinculadas: un usuario social o corporativo conserva su `user_id`, su correo y su perfil, pero no se traslada el vínculo con el proveedor de identidad
+- Los vínculos con proveedores de identidad sociales y corporativos, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Roles, permisos, organizaciones y pertenencias
 - Marcas de tiempo
 
@@ -124,7 +124,7 @@ Firebase conserva el `source_id` como `uid` del usuario, que Firebase limita a 1
 ## Cambio definitivo
 
 - Congela los cambios en Auth0, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad sociales y corporativos a los que estaban vinculados los usuarios, y los roles y organizaciones. Después apunta todas las aplicaciones a Firebase.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad sociales y corporativos a los que estaban vinculados los usuarios (indica cada uno en `providers` para trasladar los vínculos), y los roles y organizaciones. Después apunta todas las aplicaciones a Firebase.
 - Explica a los usuarios qué pueden esperar. Sus contraseñas siguen funcionando si has combinado los hashes de Auth0. Si no, necesitan restablecerlas. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
 - Limpia el ensayo. Elimina el proyecto de pruebas, o borra sus usuarios en **Authentication → Users**.
 

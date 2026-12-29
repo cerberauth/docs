@@ -1,0 +1,147 @@
+---
+title: serve
+description: Servez des jobs sur une API REST.
+---
+
+Exécute la machine à états des [`job`](/fr/docs/iamigrate/reference/cli/job/) comme un service HTTP de longue durée, et avec `--watch` démarre de lui-même des jobs pour les nouveaux objets d'un bucket. Les endpoints sont de fines enveloppes autour des mêmes jobs que la CLI exécute dans son processus, un job se comporte donc de la même façon dans les deux cas, et un job interrompu par un redémarrage du serveur reste sur disque dans l'état où il était.
+
+```sh
+iamigrate serve --listen 127.0.0.1:8080 --store ./jobs/
+```
+
+| Option | Description |
+| --- | --- |
+| `--listen` | Adresse d'écoute (par défaut `127.0.0.1:8080`) |
+| `--store` | Où l'état des jobs est conservé : un répertoire local (par défaut `./jobs/`), ou l'URI d'un stockage distant, voir [Stockage des jobs](/fr/docs/iamigrate/reference/cli/job/#stockage-des-jobs). `--dir` est son ancien nom déprécié |
+| `--rescan` | Fréquence de recherche des jobs inachevés que personne n'exécute, comme ceux d'un réplica arrêté (par défaut `30s` ; `0` ne cherche qu'au démarrage) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que chaque job déclenche, et les gestionnaires auxquels les mappings des jobs peuvent confier des stratégies |
+| `--allow-exec-hooks` | Autoriser `--hooks` à déclarer des [gestionnaires `exec`](/fr/docs/iamigrate/reference/hooks/#gestionnaires-exec), qui exécutent un programme local avec l'utilisateur de ce processus. Refusés sans cette option |
+| `--watch` | Chemin du `watchers.yaml` : des [watchers](#watchers) qui démarrent un job à partir d'un modèle pour chaque nouvel objet d'un bucket |
+
+## Endpoints
+
+| Endpoint | Rôle |
+| --- | --- |
+| `GET /` | Les [watchers](#watchers) du serveur : `{"watchers": [...]}`, chacun avec les jobs qu'il a créés et sa dernière erreur |
+| `POST /jobs` | Mettre un job en file et commencer à l'exécuter en arrière-plan. Répond `202` avec l'enregistrement du job et son `Location` |
+| `GET /jobs/{id}` | L'enregistrement du job : état, paramètres et résultat de chaque étape terminée |
+| `GET /jobs/{id}/report` | Ce qu'ont trouvé les étapes terminées : `manifest`, `problems`, `warnings`, `import`, `verify`, et les appels de hooks qui ont opposé leur veto, échoué ou été ignorés (`hooks`). Répond `409` tant que le job tourne |
+| `POST /jobs/{id}/deliver` | Redistribuer les appels de hooks [durables](/fr/docs/iamigrate/reference/hooks/#distribution-durable) en attente du job, comme le fait `job deliver`. Répond `200` avec `{"delivered": n, "pending": n}`, `409` tant qu'une exécution détient le job |
+| `POST /jobs/{id}/retry` | Remettre un job en échec dans un état et le relancer, comme le fait `job retry`. Le corps facultatif `{"from": "exporting"}` revient à un état antérieur. Répond `202` avec l'enregistrement du job, `409` pour un job qui n'a pas échoué, `400` pour un état auquel il ne peut pas revenir |
+
+`POST /jobs` accepte les mêmes paramètres que `job create`, sous `params` :
+
+```sh
+curl -X POST http://127.0.0.1:8080/jobs -d '{
+  "params": {"target": "kratos", "admin_url": "http://kratos:4434", "users": "/srv/work/users.cmf.jsonl"}
+}'
+```
+
+Les clés sont `target`, `users`, `source`, `mapping`, `connection_id`, `upsert`, `in`, `format`, `source_mapping`, `admin_url`, `schema_id`, `schema_file`, `connection`, `connection_config`, `export_connection_id`, `export_fields`, `export_limit`, `tenant`, `filter`, `extension_attributes`, `hash_rounds`, `hash_mem_cost`, `organizations`, `roles`, `memberships`, `driver`, `dsn_file`, `query`, `organizations_query`, `roles_query`, `memberships_query`, `user_pool_id`, `region`, `endpoint_url`, `url`, `base_dn`, `bind_dn`, `starttls`, `insecure`, `ca_file`, `groups_as`, `group_base_dn`, `group_filter`, `token_url`, `api_key`, `data_center`, `user_key`, `table_prefix`, `target_driver`, `target_dsn_file`, `target_table_prefix`, `target_tables`, `export_organizations`, `export_groups_as_organizations`, `export_client_roles`, `publish` et `encrypt`, chacune correspondant à l'option de `job create` du même nom. Les paramètres sont vérifiés comme les vérifie `job create`, et une erreur est un `400`. Interrogez `GET /jobs/{id}` jusqu'à ce que `state` soit `done` ou `failed`.
+
+Les erreurs sont de la forme `{"error": "..."}` avec le statut correspondant : `400` pour une requête incorrecte, `401` pour un token absent ou faux, `404` pour un job inconnu, `409` pour une requête que l'état du job ne permet pas.
+
+## Watchers
+
+Avec `--watch`, `serve` démarre aussi des jobs de lui-même : un watcher crée un job à partir d'un modèle pour chaque nouvel objet sous un préfixe de bucket, comme un export nocturne déposé dans un bucket, sans planificateur ni code de liaison appelant `POST /jobs`.
+
+```yaml
+# watchers.yaml
+version: 1
+work_dir: ./watch/            # default ./watch/, relative to this file
+watchers:
+  - name: nightly
+    bucket: s3://exports/nightly/
+    match: "*.cmf.jsonl.gz"
+    template: nightly.job.yaml
+    interval: 5m
+```
+
+| Clé | Description |
+| --- | --- |
+| `name` | Identifie le watcher dans `GET /` et dans les ID de ses jobs. Lettres, chiffres, `-` et `_` |
+| `bucket` | Où chercher les nouveaux objets : un répertoire local, ou `s3://bucket/prefix/`, `gs://bucket/prefix/` ou `azblob://container/prefix/`, avec les identifiants du [stockage des jobs](/fr/docs/iamigrate/reference/cli/job/#stockage-des-jobs) de même schéma. Le bucket n'est que lu |
+| `match` | Motif facultatif auquel le nom de base de l'objet doit correspondre (`*`, `?`, `[...]`). Sans lui, tous les objets comptent. Les noms commençant par `.` ne comptent jamais |
+| `template` | Le fichier modèle de job, relatif à ce fichier |
+| `interval` | Fréquence de listage du bucket (par défaut `1m`) |
+| `queue` | URI facultative d'une file sur laquelle arrivent les notifications d'événements du bucket, lue au lieu de lister le bucket. Voir [Notifications d'événements](#notifications-dévénements) |
+
+Le modèle de job est le corps d'un `POST /jobs`, dont les valeurs de paramètres peuvent utiliser les variables de l'objet qui a déclenché le job :
+
+```yaml
+# nightly.job.yaml
+params:
+  target: kratos
+  admin_url: http://kratos:4434
+  users: ${input}
+```
+
+| Variable | Valeur |
+| --- | --- |
+| `${input}` | L'objet sous forme de fichier local : le fichier lui-même pour un répertoire local, sinon une copie téléchargée dans le répertoire de travail du job. Le modèle doit l'utiliser |
+| `${uri}` | L'URI de l'objet |
+| `${key}` | La clé de l'objet sous le préfixe surveillé |
+| `${version}` | La version de l'objet : son ETag (S3, Azure), sa génération (Cloud Storage), sa date de modification et sa taille (local) |
+| `${work}` | Le répertoire propre au job, `<work_dir>/<job id>/`, pour les fichiers qu'il écrit : `users: ${work}/users.cmf.jsonl` lorsque l'objet est un export à faire passer par une `source` |
+| `${job}` | L'ID du job |
+
+Le modèle est vérifié au démarrage de `serve`, comme `POST /jobs` vérifie les paramètres, et une erreur l'arrête. Chaque job est à nouveau vérifié à sa création ; un job refusé est signalé comme dernière erreur du watcher et n'est pas retenté avant le redémarrage de `serve`.
+
+Chaque version d'objet démarre un job au plus. L'ID d'un job est dérivé du nom du watcher, de l'URI de l'objet et de sa version, et le stockage des jobs refuse de créer deux fois un job : un objet déjà traité est ignoré après un redémarrage, lorsque plusieurs réplicas surveillent le même bucket (l'un d'eux crée le job et l'exécute), et lorsqu'une notification est redistribuée. Une nouvelle version d'un objet, écrite par-dessus, est un nouveau job. Chaque objet déjà présent sous le préfixe au premier démarrage d'un watcher reçoit aussi un job, pointez donc un watcher vers un préfixe qui ne reçoit que de nouveaux dépôts.
+
+Un fichier d'un répertoire local est pris en compte une fois inchangé entre deux listages, un fichier encore en cours d'écriture ne l'est donc pas. Un objet d'un bucket distant n'est listé qu'une fois complet. `work_dir` ne peut pas se trouver dans un répertoire local surveillé, sinon les sorties des jobs démarreraient des jobs. Avec plusieurs réplicas, `work_dir` doit être sur un stockage qu'ils partagent, comme les autres chemins d'un job.
+
+Les copies téléchargées restent dans `work_dir` après la fin de leur job. Un objet est gardé en mémoire pendant son téléchargement, donnez donc au serveur assez de mémoire pour le plus gros.
+
+### Notifications d'événements
+
+Lister un gros bucket à chaque `interval` est lent et coûte des requêtes. Lorsque le fournisseur envoie des notifications d'événements vers une file, un watcher avec une `queue` les lit à la place, et démarre un job pour chaque objet créé sous son `bucket` et correspondant à son `match` :
+
+- les notifications d'événements Amazon S3, envoyées à la file directement ou via un topic SNS ;
+- les notifications Pub/Sub de Google Cloud Storage, avec la charge utile `JSON_API_V1` ou sans charge utile ;
+- les événements Azure Blob Storage d'Event Grid, au schéma Event Grid ou CloudEvents.
+
+Une notification concernant autre chose, comme une suppression ou l'objet d'un autre bucket, est acquittée et ignorée. Un message n'est acquitté qu'une fois que les jobs qu'il annonce sont dans le stockage des jobs ; un message qui n'est pas une notification, ou dont l'objet ne peut pas être téléchargé ou dont le job est refusé, est rendu à la file, ses réglages de redistribution et de file de rebut s'appliquent donc. Un message redistribué trouve son job déjà créé, et est acquitté sans en créer un autre. Le schéma de la file doit être l'un de ceux qu'un fournisseur de broker de messages enregistre. `serve` refuse un schéma qu'il ne connaît pas, et nomme ceux qu'il connaît.
+
+### État
+
+`GET /` liste les watchers :
+
+```json
+{
+  "watchers": [
+    {
+      "name": "nightly",
+      "bucket": "s3://exports/nightly/",
+      "match": "*.cmf.jsonl.gz",
+      "jobs_created": 3,
+      "last_job": "w1f0c...",
+      "last_check_at": "2026-11-12T03:05:00Z",
+      "last_error": "users-2026-11-11.cmf.jsonl.gz: downloading: s3: AccessDenied (status 403): Access Denied",
+      "last_error_at": "2026-11-12T02:05:00Z"
+    }
+  ]
+}
+```
+
+`jobs_created` et `last_job` comptent les jobs que ce serveur a créés depuis son démarrage. `last_check_at` est la dernière fois que le bucket a été listé, ou la file interrogée, avec succès. `last_error` reste jusqu'à ce qu'une autre erreur la remplace : un `last_error_at` antérieur à `last_check_at` est une erreur que le watcher a surmontée. Suivez un job avec `GET /jobs/{id}` comme n'importe quel autre.
+
+## Identifiants d'accès et droits d'accès
+
+Les identifiants d'accès ne font jamais partie d'une requête. Chaque étape les lit dans l'environnement du processus `serve`, comme pour `job run`, et les chemins de fichiers d'un job sont des chemins sur la machine qui l'exécute : considérez donc l'accès à l'API comme un accès aux deux.
+
+Définissez `$IAMIGRATE_API_TOKEN` pour l'exiger comme bearer token (`Authorization: Bearer <token>`). Sans token, `serve` n'accepte qu'une adresse `--listen` de bouclage et refuse de démarrer sur toute autre.
+
+`SIGINT` ou `SIGTERM` arrête le serveur et interrompt ses jobs en cours, qui restent dans l'état où ils étaient. Au démarrage, `serve` reprend tous les jobs inachevés de `--store`, ceux qu'un plantage ou un arrêt a interrompus, exactement comme le ferait `job run` : les étapes terminées ne sont pas refaites et un import Auth0 continue à partir de ses points de reprise. Un job qu'un autre processus exécute lui est laissé, et `serve` regarde à nouveau à chaque `--rescan`.
+
+## Plusieurs réplicas
+
+Avec un `--store` distant, comme `gs://bucket/prefix`, `s3://bucket/prefix` ou `azblob://container/prefix` (voir [Stockage des jobs](/fr/docs/iamigrate/reference/cli/job/#stockage-des-jobs)), plusieurs réplicas `serve` peuvent se partager les jobs : chaque job s'exécute sur un réplica à la fois, celui qui détient son bail. Un job est démarré par le réplica qui a reçu son `POST /jobs` (ou `retry`), et les autres reprennent lors de leur nouveau balayage les jobs inachevés que personne ne détient, comme ceux d'un réplica planté, une fois ses baux expirés (60 secondes après son dernier renouvellement). Les fichiers du job (`users`, `mapping`, ...) doivent être aux mêmes chemins sur tous les réplicas.
+
+## Hooks
+
+Un serveur déclenche les hooks du `hooks.yaml` avec lequel il a été démarré, pour chaque job. Ils viennent uniquement de `--hooks` : une requête ne peut pas ajouter un hook ni changer sa destination. Les paramètres d'un job n'ont aucune clé de hook, et le mapping désigné par le paramètre `mapping` d'un job ne peut que sélectionner par leur nom des gestionnaires que ce fichier déclare, sans jamais contenir d'URL. Voir [Hooks](/fr/docs/iamigrate/reference/hooks/) pour ce qui est déclenché quand, et comment vérifier la signature d'une requête.
+
+## Télémétrie
+
+`serve` est signalé dans les statistiques d'usage anonymes comme un processus de longue durée : un démarrage, un signal de vie toutes les 15 minutes avec sa durée d'activité et son utilisation de la mémoire et du processeur, et un arrêt avec sa raison. Il signale aussi les réglages avec lesquels il tourne (type de stockage des jobs, activation d'un token, de hooks, de watchers et du nouveau balayage, chacun sous forme de valeur fixe), le nombre de jobs en cours, la façon dont se sont terminés les jobs qu'il a exécutés, et les requêtes d'API qu'il sert par route (`GET /jobs/{id}`, jamais un ID) avec leur durée. Désactivez avec `--sqa-opt-out` ou `DO_NOT_TRACK=1`.

@@ -1,0 +1,32 @@
+---
+title: rollback kratos
+description: Supprimez d'une instance Ory Kratos les utilisateurs d'un fichier CMF.
+---
+
+Supprime de l'instance les identités des utilisateurs d'un fichier CMF : chacune par l'ID d'identité de `target_ids` de `--report`, sinon celui que trouve son e-mail, son nom d'utilisateur ou son numéro de téléphone (via le filtre `credentials_identifier` de l'Admin API). Un identifiant correspondant à plusieurs identités n'en supprime aucune et est listé comme `failed`. Un utilisateur sans identifiant permettant de le rechercher est listé comme `no identifier`. Rien d'autre n'est supprimé.
+
+Utilisez-la pour nettoyer une répétition ou une migration ratée. Avec `--report`, seules les identités que cet import a créées sont supprimées. Les utilisateurs que l'import a seulement mis à jour (`upserted` ou `merged` dans le rapport) sont conservés : ils étaient là avant lui.
+
+## Usage
+
+```sh
+# list what would be deleted
+iamigrate rollback kratos --in users.cmf.jsonl.gz --report import-report.json --dry-run --admin-url http://127.0.0.1:4434
+# delete
+iamigrate rollback kratos --in users.cmf.jsonl.gz --report import-report.json --admin-url http://127.0.0.1:4434
+```
+
+Une suppression réelle demande confirmation. En exécution non interactive, passez `--yes`.
+
+Le rapport de rollback, `rollback-report.json` à côté de `--in` sauf si `--out` indique autre chose, liste les utilisateurs `deleted` (avec leur ID d'identité), `not_found`, `no_identifier` et `failed`. Lors d'une simulation, `deleted` liste les utilisateurs qui le seraient.
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--report` | `import-report.json` de l'import à annuler : seuls ses utilisateurs `succeeded` sont supprimés, par ses `target_ids` (facultatif) |
+| `--out` | Chemin de sortie de `rollback-report.json` (par défaut : à côté de `--in`) |
+| `--dry-run` | Lister les utilisateurs qui seraient supprimés, sans les supprimer |
+| `--yes`, `-y` | Supprimer sans demander confirmation (obligatoire en exécution non interactive) |
+| `--admin-url` | URL de base de l'Admin API de Kratos (ou `$KRATOS_ADMIN_URL`) |

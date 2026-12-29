@@ -18,7 +18,7 @@ Esta guía trata el traslado de usuarios de Keycloak a Firebase: qué se traslad
 La exportación de Keycloak deja fuera:
 
 - Pertenencias a grupos y roles
-- Identidades federadas (sociales)
+- Los vínculos con proveedores de identidad sociales, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Credenciales HOTP, para las que CMF no tiene un tipo
 - Acciones obligatorias, consentimientos y marcas de tiempo
 
@@ -136,7 +136,7 @@ Firebase conserva el `source_id` como `uid` del usuario, que Firebase limita a 1
 ## Cambio definitivo
 
 - Congela los cambios en Keycloak, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: las identidades federadas (sociales) y las pertenencias a grupos y roles. Después apunta todas las aplicaciones a Firebase.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad sociales (indica cada uno en `providers` para trasladar los vínculos) y las pertenencias a grupos y roles. Después apunta todas las aplicaciones a Firebase.
 - Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
 - Limpia el ensayo. Elimina el proyecto de pruebas, o borra sus usuarios en **Authentication → Users**.
 

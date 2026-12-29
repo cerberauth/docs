@@ -1,0 +1,38 @@
+---
+title: ids assign
+description: Attribuez les identifiants d'utilisateur qu'une cible doit donner aux utilisateurs, selon ids.target du mapping.
+---
+
+Écrit une copie d'un fichier d'utilisateurs CMF dans laquelle chaque utilisateur a un identifiant pour `--target` sous `target_ids`, comme le décide la stratégie `ids.target` du mapping : un préfixe, un modèle, un UUIDv5 ou la réponse d'un gestionnaire (voir [`id.target`](/fr/docs/iamigrate/reference/hooks/strategies/)). Un utilisateur qui en a déjà un le conserve.
+
+Les identifiants sont attribués une fois, dans le fichier, pour que chaque import de celui-ci, repris compris, envoie les mêmes identifiants, et que `diff` et la phase organisations/rôles d'Auth0 désignent les mêmes utilisateurs. Un [`job`](/fr/docs/iamigrate/reference/cli/job/) avec une `--source` le fait lui-même pendant son export ; utilisez `ids assign` pour un fichier d'utilisateurs qui n'en vient pas. `validate --mapping` signale les utilisateurs d'un fichier auquel `ids.target` n'a pas été appliqué.
+
+Seules les cibles acceptant un identifiant choisi peuvent en recevoir un : `auth0` (le `user_id`, derrière son préfixe `auth0|`), `firebase` (l'uid), `sap-cdc` (l'`uid`), `aspnet-identity` et `better-auth`. Les autres, comme Ory Kratos, Keycloak et Cognito, génèrent les leurs ; leur import enregistre les identifiants attribués sous `target_ids` dans le rapport.
+
+## Usage
+
+
+```sh
+cat > mapping.yaml <<'EOF'
+target: auth0
+ids:
+  target: {strategy: uuidv5, namespace: 6ba7b811-9dad-11d1-80b4-00c04fd430c8}
+EOF
+
+iamigrate ids assign --in users.cmf.jsonl.gz --out users.ids.cmf.jsonl.gz --mapping mapping.yaml --target auth0
+iamigrate validate --in users.ids.cmf.jsonl.gz --target auth0 --mapping mapping.yaml
+```
+
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Fichier d'utilisateurs CMF à lire ; gzip est détecté automatiquement (obligatoire) |
+| `--out` | Fichier d'utilisateurs CMF à écrire, compressé avec gzip lorsqu'il se termine par `.gz` ; doit différer de `--in` (obligatoire) |
+| `--mapping` | `mapping.yaml` contenant la stratégie `ids.target` (obligatoire) |
+| `--target` | Nom du connecteur cible (obligatoire) : `auth0`, `firebase`, `sap-cdc`, `aspnet-identity` ou `better-auth` |
+| `--hooks` | `hooks.yaml` déclarant le gestionnaire auquel `ids.target` confie la décision |
+| `--encrypt` | Chiffrer les fichiers écrits pour ce destinataire, répétable (voir [Fichiers chiffrés](/fr/docs/iamigrate/reference/encryption/)) |
+| `--identity` | Fichier d'identité age, ou une [référence de secret](/fr/docs/iamigrate/reference/secrets/) vers celui-ci, pour lire des fichiers chiffrés, répétable |
+| `--allow-plaintext` | Autoriser l'écriture de mots de passe en clair ou du corrigé vers une URI distante sans `--encrypt` |

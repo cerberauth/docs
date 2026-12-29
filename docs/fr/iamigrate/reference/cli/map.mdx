@@ -1,0 +1,20 @@
+---
+title: map
+description: Générez ou mettez à jour le mapping de champs CMF -> cible.
+---
+
+Charge un `mapping.yaml` existant (ou en démarre un nouveau) et définit sa cible et son ID de connexion. Les champs personnalisés qu'un mapping automatique ne sait pas placer avec certitude, le plus souvent des clés d'`app_metadata`, sont signalés sous `manual_steps` pour qu'une personne les confirme au lieu d'être devinés. Pour toutes les sections que `mapping.yaml` peut contenir, champs cibles, stratégies d'identifiants et hooks compris, voir [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/).
+
+## Usage
+
+```sh
+iamigrate map --mapping mapping.yaml --target auth0 --connection-id con_xxx
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--mapping` | Chemin du `mapping.yaml` (par défaut `mapping.yaml`) |
+| `--target` | Nom du connecteur cible : `auth0` \| `kratos` \| `keycloak` \| `firebase` \| `cognito` (obligatoire) |
+| `--connection-id` | ID de connexion cible (connexion de base de données Auth0) |

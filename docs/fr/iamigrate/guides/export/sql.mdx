@@ -1,0 +1,128 @@
+---
+title: Exporter les utilisateurs d'une base SQL
+description: Exportez les utilisateurs, et éventuellement les organisations, rôles et appartenances, depuis une requête sur la base de données d'une application au format CMF avec iamigrate.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide explique comment exporter les utilisateurs stockés dans la base de données d'une application au Canonical Migration Format (CMF), en exécutant du SQL sur celle-ci.
+
+## Comment fonctionne la lecture d'une base de données
+
+`iamigrate export --source sql` exécute la requête que vous lui donnez et transforme chaque ligne en un enregistrement. Les noms de colonnes sont les champs source de l'enregistrement : tout ce qui fonctionne sur un [fichier plat](/fr/docs/iamigrate/guides/export/flatfile/) fonctionne donc sur une requête. [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/) renomme et transforme les colonnes, les hachages de mots de passe sont détectés ou décrits de la même façon (voir [Préparer des hachages de mots de passe](/fr/docs/iamigrate/guides/prepare-password-hashes/)), et les stratégies d'export s'appliquent sans changement.
+
+- **`--driver`** désigne le moteur de base de données. Il est obligatoire : il n'y a pas de valeur par défaut. Voir [Drivers](#drivers).
+- **`--query`** est le SQL qui sélectionne les utilisateurs, ou `@users.sql` pour le lire dans un fichier.
+- **`--mapping`** mappe les colonnes de la requête vers le CMF. Une requête dont les colonnes suivent déjà la convention d'iamigrate (`source_id`, `email`, `password`, ...) n'en a pas besoin.
+
+L'export s'exécute dans une transaction qui n'écrit rien dans la base. Les lignes sont lues en flux : les utilisateurs ne sont jamais tous gardés en mémoire.
+
+<Aside type="caution">
+  Utilisez un compte de base de données qui ne peut que lire les tables que vous interrogez. La transaction est aussi en lecture seule du côté du moteur, mais un compte dédié à privilèges minimaux est le choix sûr par défaut.
+</Aside>
+
+## 1. Écrire la requête
+
+Donnez à chaque colonne le nom qu'attend votre mapping, avec `AS` lorsqu'il diffère. Deux colonnes de même nom sont refusées.
+
+```sql
+-- users.sql
+SELECT id, mail, first, last, verified, pw, salt FROM users WHERE deleted_at IS NULL
+```
+
+Les colonnes binaires (`BLOB`) arrivent sous forme d'octets : iamigrate les lit en hexadécimal, un hachage et son sel stockés en octets bruts se décrivent donc avec des encodages `hex` dans le mapping. Les colonnes texte sont lues comme du texte. Un `NULL` est une valeur absente, comme une cellule vide dans un CSV.
+
+```yaml
+# mapping.yaml
+fields:
+  - {source: id, cmf: source_id}
+  - {source: mail, cmf: email}
+  - {source: first, cmf: given_name}
+  - {source: last, cmf: family_name}
+  - {source: verified, cmf: email_verified}
+  - {source: pw, cmf: password}
+  - {cmf: password_algorithm, default: sha256}
+  - {cmf: password_encoding, default: hex}
+  - {source: salt, cmf: password_salt}
+  - {cmf: password_salt_encoding, default: hex}
+  - {cmf: password_salt_position, default: suffix}
+```
+
+## 2. Organisations, rôles et appartenances
+
+Chacun d'eux a sa propre requête facultative, mappée par la section du mapping du même nom, exactement comme pour les fichiers plats.
+
+```sql
+-- memberships.sql: one row per user, organization and role
+SELECT uid, team, perm FROM members
+```
+
+```yaml
+organizations:
+  fields:
+    - {source: id, cmf: source_id}
+    - {source: slug, cmf: name}
+memberships:
+  fields:
+    - {source: uid, cmf: user_id}
+    - {source: team, cmf: organization}
+    - {source: perm, cmf: role}
+```
+
+Ces requêtes sont lues en entier, car les appartenances sont jointes aux utilisateurs au fil de leur lecture. Voir [Exporter depuis des fichiers CSV ou JSON](/fr/docs/iamigrate/guides/export/flatfile/) pour la façon dont les appartenances désignent les organisations et les rôles, et ce que signale le manifeste.
+
+## 3. Exporter
+
+```sh
+export SQL_DSN="file:/srv/app/app.db?mode=ro"
+
+iamigrate export --source sql --driver sqlite \
+  --query @users.sql --mapping mapping.yaml \
+  --organizations-query "SELECT id, slug FROM teams" \
+  --memberships-query @memberships.sql \
+  --out ./export/
+```
+
+Le répertoire de sortie reçoit `users.cmf.jsonl.gz`, `organizations.cmf.jsonl` et `roles.cmf.jsonl` lorsque leurs requêtes ont été fournies, et `manifest.json`, dont le champ `skipped_records` liste les lignes inutilisables et la raison.
+
+### Garder le DSN secret
+
+Le DSN contient généralement un mot de passe, il ne figure donc jamais sur la ligne de commande d'un job et n'est jamais journalisé ni stocké avec lui. Fournissez-le, par ordre de priorité, avec `--dsn`, `--dsn-file` (un secret monté, par exemple) ou la variable d'environnement `SQL_DSN`. Lorsqu'une erreur d'un driver le citerait, le DSN et son mot de passe sont masqués.
+
+### L'exécuter comme un job
+
+`job create --source sql` accepte le même `--driver` et les mêmes requêtes, et lit le DSN depuis `--dsn-file` ou `$SQL_DSN` à chaque exécution d'une étape, définissez-le donc aussi pour `job run`.
+
+```sh
+id=$(iamigrate job create --source sql --driver sqlite --query @users.sql \
+  --source-mapping mapping.yaml --target kratos --users ./work/users.cmf.jsonl.gz)
+```
+
+## 4. Valider
+
+```sh
+iamigrate validate --in ./export/users.cmf.jsonl.gz --target auth0
+```
+
+<Aside type="caution">
+  L'export contient des données personnelles, et des hachages de mots de passe si la requête les sélectionne. Écrivez-le dans un emplacement à accès contrôlé, et supprimez-le une fois la migration terminée.
+</Aside>
+
+## Drivers
+
+Pas de cgo et rien à installer : tous les drivers sont intégrés.
+
+| `--driver` | DSN | Transaction |
+| --- | --- | --- |
+| `sqlite` | Un chemin de fichier de base de données ou une URI `file:`, avec les paramètres de requête du driver. Ouvrez le fichier en lecture seule avec `file:/path/app.db?mode=ro` | En lecture seule, avec `query_only`, de sorte que la connexion refuse toute écriture |
+| `postgres` | Une URL `postgres://` ou une chaîne de connexion `key=value`, dont les réglages `sslmode`, `sslrootcert`, `sslcert` et `sslkey` configurent TLS | En lecture seule et en repeatable read : un instantané de la base |
+| `mysql` (MySQL et MariaDB) | `user:password@tcp(host:3306)/database`, dont le paramètre `tls` configure TLS. Les colonnes `BINARY`, `VARBINARY` et `BLOB` sont lues comme des octets, les colonnes `BIT` comme des nombres | En lecture seule, sur un instantané cohérent, avec lecture des lignes en flux |
+| `sqlserver` (SQL Server et Azure SQL) | Une URL `sqlserver://` ou un DSN `key=value`, dont les réglages `encrypt`, `TrustServerCertificate` et `certificate` configurent TLS, et `fedauth` l'authentification Microsoft Entra. Les colonnes `varbinary` sont lues comme des octets | Un instantané unique lorsque la base a `ALLOW_SNAPSHOT_ISOLATION` activé. SQL Server n'a pas de transaction en lecture seule : celle de l'export est annulée, et un login `db_datareader` l'empêche d'écrire quoi que ce soit |
+
+Pour les applications dont iamigrate connaît déjà le schéma, comme Drupal ou Django, voir [Exporter les utilisateurs de la base d'une application](/fr/docs/iamigrate/guides/export/applications/).
+
+## Prochaines étapes
+
+- [Préparer des hachages de mots de passe](/fr/docs/iamigrate/guides/prepare-password-hashes/) pour décrire l'algorithme, l'encodage et le sel de vos hachages.
+- La [référence de `mapping.yaml`](/fr/docs/iamigrate/reference/mapping/) pour toutes les options de champ.
+- La [référence de `export`](/fr/docs/iamigrate/reference/cli/export/) pour toutes les options.

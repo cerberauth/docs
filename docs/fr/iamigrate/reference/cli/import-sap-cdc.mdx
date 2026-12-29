@@ -1,0 +1,26 @@
+---
+title: import sap-cdc
+description: Créez des comptes SAP Customer Data Cloud à partir d'un fichier CMF.
+---
+
+Importe un fichier CMF avec `accounts.importFullAccount`. Voir [Importer des utilisateurs dans SAP Customer Data Cloud](/fr/docs/iamigrate/guides/import/sap-cdc/).
+
+## Usage
+
+```sh
+export SAP_CDC_API_KEY=... SAP_CDC_DATA_CENTER=eu1 SAP_CDC_USER_KEY=... SAP_CDC_SECRET=...
+iamigrate import sap-cdc --in users.cmf.jsonl.gz
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--api-key` | Clé d'API du site (ou `$SAP_CDC_API_KEY`) |
+| `--data-center` | Centre de données du site, par exemple `eu1` ou `us1` (ou `$SAP_CDC_DATA_CENTER`) |
+| `--user-key` | userKey de l'application (ou `$SAP_CDC_USER_KEY`) |
+| `--secret` | Secret de l'application, ou une [référence de secret](/fr/docs/iamigrate/reference/secrets/) vers celui-ci (ou `$SAP_CDC_SECRET`) |
+| `--upsert` | Écraser les champs des comptes que le site a déjà au lieu de les mettre en échec |
+| `--mapping` | Chemin du `mapping.yaml` : `target_fields` et transformations (facultatif) |
+| `--report` | Chemin de sortie de `import-report.json` (par défaut : à côté de `--in`) |

@@ -1,0 +1,40 @@
+---
+title: Importer des utilisateurs dans SAP Customer Data Cloud
+description: Créez des comptes SAP Customer Data Cloud (Gigya) à partir d'un fichier CMF avec iamigrate.
+---
+
+import { Aside } from '@/components/docs';
+
+`import sap-cdc` crée un compte par utilisateur d'un fichier CMF, avec le source ID de l'utilisateur (ou l'identifiant cible attribué) comme `uid`.
+
+<Aside type="caution">
+  Le connecteur suit la référence REST de SAP et n'a pas encore été exécuté sur un site réel. Vérifiez d'abord sur le vôtre où va le sel d'un condensat importé sans `format` (lu comme placé après le mot de passe).
+</Aside>
+
+## Identifiants d'accès
+
+Les requêtes sont signées avec la userKey et le secret d'une application. L'application a besoin de la permission pour `accounts.importFullAccount`, `accounts.search`, `accounts.getAccountInfo` et `accounts.deleteAccount`.
+
+```sh
+export SAP_CDC_API_KEY=... SAP_CDC_DATA_CENTER=eu1 SAP_CDC_USER_KEY=... SAP_CDC_SECRET=...
+iamigrate validate --in ./export/users.cmf.jsonl.gz --target sap-cdc
+iamigrate import sap-cdc --in ./export/users.cmf.jsonl.gz
+iamigrate diff sap-cdc --in ./export/users.cmf.jsonl.gz
+```
+
+## Ce qui est importé
+
+- `app_metadata` est écrit dans `data`, `user_metadata` dans `profile`.
+- [`target_fields`](/fr/docs/iamigrate/reference/mapping/#target_fields) peut définir `data.*`, `profile.*` ou `preferences.*`.
+- `--upsert` écrase les comptes existants.
+
+## Annuler
+
+```sh
+iamigrate rollback sap-cdc --in ./export/users.cmf.jsonl.gz --report ./export/import-report.json
+```
+
+## Prochaines étapes
+
+- [Référence de `import sap-cdc`](/fr/docs/iamigrate/reference/cli/import-sap-cdc/)
+- [Référence de `rollback sap-cdc`](/fr/docs/iamigrate/reference/cli/rollback-sap-cdc/)

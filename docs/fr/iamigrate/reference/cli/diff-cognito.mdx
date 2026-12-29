@@ -1,0 +1,29 @@
+---
+title: diff cognito
+description: Rapprochez un fichier CMF d'un user pool AWS Cognito en service.
+---
+
+Recherche chaque utilisateur CMF dans le pool avec `AdminGetUser`, par l'identifiant sous lequel l'import le crée (le premier e-mail, sinon le nom d'utilisateur, sinon le premier numéro de téléphone), et signale les absents, ainsi que tout écart entre `blocked` dans le CMF et la désactivation de l'utilisateur, ou entre l'état `verified` de l'e-mail et `email_verified`. Un utilisateur sans identifiant ne peut pas être recherché et est listé comme `no identifier`.
+
+Passez le même `--mapping` qu'à l'import lorsqu'il définit `identity.primary`, pour que la recherche utilise l'identifiant sous lequel les utilisateurs ont été créés. Ou recherchez-les par `sub`, avec un rapport d'import et une stratégie `verify.lookup: {strategy: target_id}`.
+
+## Usage
+
+```sh
+iamigrate diff cognito --in users.cmf.jsonl.gz --user-pool-id eu-west-1_AbCdEfGhI
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--user-pool-id` | ID du user pool Cognito (ou `$COGNITO_USER_POOL_ID`) (obligatoire) |
+| `--region` | Région AWS (ou `$AWS_REGION` ; par défaut : celle de l'ID du user pool) |
+| `--access-key-id` | ID de clé d'accès AWS (ou `$AWS_ACCESS_KEY_ID`) |
+| `--secret-access-key` | Clé d'accès secrète AWS (ou `$AWS_SECRET_ACCESS_KEY`) |
+| `--session-token` | Token de session AWS, pour des identifiants temporaires (ou `$AWS_SESSION_TOKEN`) |
+| `--endpoint-url` | URL de l'API Cognito, pour joindre un émulateur (ou `$AWS_ENDPOINT_URL_COGNITO_IDP`, `$AWS_ENDPOINT_URL`) |
+| `--mapping` | Chemin du `mapping.yaml` : `identity.primary`, et les [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) `verify.lookup` et `verify.compare` (facultatif) |
+| `--report` | `import-report.json` de l'import vérifié : ses identifiants cibles (les `sub`), pour `verify.lookup: {strategy: target_id}`, et les utilisateurs qu'il a ignorés volontairement, qui ne sont pas recherchés (facultatif) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |

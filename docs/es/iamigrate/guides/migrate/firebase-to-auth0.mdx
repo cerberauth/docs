@@ -11,15 +11,15 @@ Esta guía trata el traslado de usuarios de Firebase a Auth0: qué se traslada y
 
 | | De Firebase a Auth0 |
 | --- | --- |
-| **Contraseñas** | No se trasladan: solo Firebase puede verificar su scrypt modificado. Los usuarios restablecen su contraseña. |
+| **Contraseñas** | No se importan: Auth0 no puede verificar el scrypt modificado de Firebase. Se [comprueban en el primer inicio de sesión](/es/docs/iamigrate/guides/lazy-passwords/) con `iamigrate verifier`, o los usuarios restablecen su contraseña. |
 | **Segundos factores** | Las inscripciones de SMS se trasladan. El resto requiere volver a registrarse. |
 | **ID de usuario** | El `uid` de Firebase se conserva como `source_id`, y Auth0 le añade el prefijo de su conexión. |
 
 La exportación de Firebase deja fuera:
 
-- Proveedores de inicio de sesión vinculados (solo se conservan el correo y el número de teléfono que aportan)
+- Los vínculos con proveedores de inicio de sesión como Google o Apple: Auth0 solo los crea en el primer inicio de sesión social del usuario, y el informe de importación los lista en `pending_links` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Marcas de tiempo
-- Tenants (solo se lee el tenant predeterminado del proyecto)
+- Tenants, a menos que exportes con `--with-organizations`, que lee los usuarios de cada tenant como miembros de una organización
 - Usuarios anónimos y de custom token, que la exportación omite
 
 ## Antes de empezar
@@ -56,6 +56,8 @@ gunzip -c export/users.cmf.jsonl.gz \
 ```
 
 Los usuarios que solo inician sesión con Google, Apple o un número de teléfono no pierden ninguna contraseña. Los demás tienen que definir una nueva. Envíales un correo de restablecimiento de contraseña o deja que usen **Forgot password** en su primer inicio de sesión.
+
+Para conservar las contraseñas antiguas, define `hash.translate: {strategy: lazy}` y conecta la base de datos personalizada de Auth0 a `iamigrate verifier serve`: consulta [Conservar las contraseñas que el destino no puede importar](/es/docs/iamigrate/guides/lazy-passwords/).
 
 En los pasos siguientes, lee desde `export/users.ready.cmf.jsonl.gz`.
 
@@ -139,7 +141,7 @@ Auth0 construye el `user_id` como `auth0|<source_id>`, así que un uid de Fireba
 ## Cambio definitivo
 
 - Congela los cambios en Firebase, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión vinculados, como Google o Apple, que los usuarios tienen que vincular de nuevo. Firebase no tiene organizaciones ni roles, pero si los guardas en otro sitio, Auth0 puede tomarlos de archivos que escribas (consulta [Organizaciones, roles y grupos](/es/docs/iamigrate/guides/migrate/#organizaciones-roles-y-grupos)). Después apunta todas las aplicaciones a Auth0.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión como Google o Apple (los usuarios vuelven a vincularlos, o lo hace una Action posterior al inicio de sesión). Firebase no tiene organizaciones ni roles, pero si los guardas en otro sitio, Auth0 puede tomarlos de archivos que escribas (consulta [Organizaciones, roles y grupos](/es/docs/iamigrate/guides/migrate/#organizaciones-roles-y-grupos)). Después apunta todas las aplicaciones a Auth0.
 - Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
 - Limpia el ensayo. Elimina los usuarios de prueba en **User Management → Users**, o elimina la conexión y vuelve a crearla, antes de importar los reales. Los usuarios eliminados de cualquier otra forma pueden quedarse en el almacén de usuarios de Auth0 y provocar después `DUPLICATED_USER`.
 

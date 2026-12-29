@@ -11,15 +11,15 @@ This guide covers moving users from Firebase to Keycloak: what carries over and 
 
 | | Firebase to Keycloak |
 | --- | --- |
-| **Passwords** | Not carried over: only Firebase can verify its modified scrypt. Users reset their password. |
+| **Passwords** | Not carried over: Keycloak can't verify Firebase's modified scrypt. Users reset their password. |
 | **Second factors** | Not carried over: users enroll again on Keycloak. |
 | **User IDs** | Keycloak generates new IDs. The report's `target_ids` maps each `source_id` to its new one. |
 
 The Firebase export leaves behind:
 
-- Linked sign-in providers (only the email and phone number they carry are kept)
+- Links to sign-in providers such as Google or Apple, unless you name the target's provider for each in the `providers` section of `mapping.yaml` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - Timestamps
-- Tenants (only the project's default tenant is read)
+- Tenants, unless you export with `--with-organizations`, which reads each tenant's users as members of an organization
 - Anonymous and custom-token users, which the export skips
 
 ## Before you start
@@ -137,7 +137,7 @@ Keycloak generates each user's UUID (`POST /users` ignores one it is given). The
 ## Cutover
 
 - Freeze changes in Firebase, re-export, and import the final file.
-- Reconnect what the export doesn't carry: the linked sign-in providers such as Google or Apple, which users have to link again. Then point every application at Keycloak.
+- Reconnect what the export doesn't carry: the sign-in providers such as Google or Apple (name each in `providers` to carry the links). Then point every application at Keycloak.
 - Tell users what to expect. They need to set a new password. A second factor that didn't move has to be enrolled again.
 - Clean up the rehearsal. Delete the rehearsal users, or throw the disposable instance away.
 

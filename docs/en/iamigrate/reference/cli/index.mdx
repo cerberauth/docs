@@ -7,7 +7,7 @@ description: All iamigrate commands and flags.
 | --- | --- |
 | [`testdata generate`](/docs/iamigrate/reference/cli/testdata/) | Generate a synthetic CMF fixture and `answer-key.json` |
 | [`prepare`](/docs/iamigrate/reference/cli/prepare/) | Rewrite a CSV or JSON file with any column names into the columns the flat-file export reads |
-| [`export`](/docs/iamigrate/reference/cli/export/) | Export identities from a source (`flatfile`, `sql`, `kratos`, `keycloak`, `firebase`, `auth0`, `azure-ad-b2c`) into CMF |
+| [`export`](/docs/iamigrate/reference/cli/export/) | Export identities from a source (`flatfile`, `sql`, `kratos`, `keycloak`, `firebase`, `auth0`, `azure-ad-b2c`, `ldap`, `activedirectory`, `scim`, `sap-cdc` and applications) into CMF |
 | [`map`](/docs/iamigrate/reference/cli/map/) | Scaffold or update the CMF → target field mapping |
 | [`validate`](/docs/iamigrate/reference/cli/validate/) | Dry-run a CMF file against a target's capabilities (no network calls) |
 | [`ids assign`](/docs/iamigrate/reference/cli/ids/) | Assign the user IDs a target is to give the users, per the mapping's `ids.target` |
@@ -17,20 +17,38 @@ description: All iamigrate commands and flags.
 | [`import keycloak`](/docs/iamigrate/reference/cli/import-keycloak/) | Create Keycloak users from a CMF file via the Admin API |
 | [`import firebase`](/docs/iamigrate/reference/cli/import-firebase/) | Create Firebase Authentication users from a CMF file via the Identity Toolkit API |
 | [`import cognito`](/docs/iamigrate/reference/cli/import-cognito/) | Create AWS Cognito user pool users from a CMF file via the admin API |
+| [`import scim`](/docs/iamigrate/reference/cli/import-scim/) | Create users and groups in a SCIM 2.0 provider |
+| [`import sap-cdc`](/docs/iamigrate/reference/cli/import-sap-cdc/) | Import a CMF file into an SAP Customer Data Cloud site |
+| [`import devise`, `laravel`, `django`, ...](/docs/iamigrate/reference/cli/import-application/) | Write users into an application's database |
+| [`verifier`](/docs/iamigrate/reference/cli/verifier/) | Check, at sign-in, the passwords an import couldn't carry |
 | [`diff auth0`](/docs/iamigrate/reference/cli/diff-auth0/) | Reconcile a CMF file against a live Auth0 tenant |
 | [`diff kratos`](/docs/iamigrate/reference/cli/diff-kratos/) | Reconcile a CMF file against a live Ory Kratos instance |
 | [`diff keycloak`](/docs/iamigrate/reference/cli/diff-keycloak/) | Reconcile a CMF file against a live Keycloak realm |
 | [`diff firebase`](/docs/iamigrate/reference/cli/diff-firebase/) | Reconcile a CMF file against a live Firebase project |
 | [`diff cognito`](/docs/iamigrate/reference/cli/diff-cognito/) | Reconcile a CMF file against a live AWS Cognito user pool |
+| [`diff scim`](/docs/iamigrate/reference/cli/diff-scim/) | Reconcile a CMF file against a SCIM 2.0 provider |
+| [`diff sap-cdc`](/docs/iamigrate/reference/cli/diff-sap-cdc/) | Reconcile a CMF file against an SAP Customer Data Cloud site |
+| [`diff devise`, `laravel`, `django`, ...](/docs/iamigrate/reference/cli/diff-application/) | Reconcile a CMF file against an application's database |
 | [`rollback auth0`](/docs/iamigrate/reference/cli/rollback-auth0/) | Delete the users of a CMF file from an Auth0 tenant |
 | [`rollback kratos`](/docs/iamigrate/reference/cli/rollback-kratos/) | Delete the users of a CMF file from an Ory Kratos instance |
+| [`rollback sap-cdc`](/docs/iamigrate/reference/cli/rollback-sap-cdc/) | Delete the users of a CMF file from an SAP Customer Data Cloud site |
+| [`rollback devise`, `laravel`, `django`, ...](/docs/iamigrate/reference/cli/rollback-application/) | Delete the users an import created in an application's database |
 | [`job`](/docs/iamigrate/reference/cli/job/) | Run export, validate, import, and verify as one job that resumes after a crash or restart |
 | [`serve`](/docs/iamigrate/reference/cli/serve/) | Serve those jobs over a REST API, for `job --api-url` to drive, and start them for new objects in a bucket |
+
+## Files and credentials
+
+Every file path takes a [URI](/docs/iamigrate/reference/files/) (`s3://`, `gs://`, `azblob://`, `sftp://`, `https://`), and every credential a [secret reference](/docs/iamigrate/reference/secrets/).
 
 ## Global flags
 
 | Flag | Description |
 | --- | --- |
+| `--encrypt` | Encrypt every CMF file, password file, answer key and report written to this recipient, repeatable: `age:<recipient>` or a KMS key (see [Encrypted files](/docs/iamigrate/reference/encryption/)) |
+| `--identity` | age identity file, or a [secret reference](/docs/iamigrate/reference/secrets/) to its content, decrypting the encrypted files read, repeatable |
+| `--allow-plaintext` | Allow writing cleartext passwords or the answer key to a [remote URI](/docs/iamigrate/reference/files/) without `--encrypt` |
+| `--hooks` | `hooks.yaml` path: the [hooks](/docs/iamigrate/reference/hooks/) the command fires |
+| `--verifiers` | On the `import` commands: `verifiers.jsonl` output path for the [`lazy`](/docs/iamigrate/guides/lazy-passwords/) strategies, which only Ory Kratos, Auth0 and Cognito take (default: alongside `--in`) |
 | `--sqa-opt-out` | Opt out of anonymous usage statistics and crash reports (also honored: `DO_NOT_TRACK=1`) |
 
 ## End-to-end flow

@@ -1,0 +1,109 @@
+---
+title: Exporter des utilisateurs depuis des fichiers CSV ou JSON
+description: Exportez des utilisateurs, ainsi que leurs organisations, rôles et appartenances, depuis des fichiers CSV ou JSON au format CMF avec iamigrate.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide explique comment exporter des utilisateurs conservés dans des fichiers CSV ou JSON au Canonical Migration Format (CMF), avec les organisations et les rôles auxquels ils appartiennent.
+
+## Comment fonctionne la lecture des fichiers plats
+
+`iamigrate export --source flatfile` lit un fichier d'utilisateurs, à raison d'un enregistrement par utilisateur. Un fichier dont les colonnes suivent la convention d'iamigrate (`source_id`, `email`, `email_verified`, `username`, `given_name`, `family_name`, `locale`, `blocked`, `password`, `password_algorithm`, ...) n'a besoin de rien d'autre ; toute autre disposition se décrit dans un [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/). Voir [Préparer des hachages de mots de passe depuis un fichier plat](/fr/docs/iamigrate/guides/prepare-password-hashes/) pour les colonnes de mot de passe.
+
+Les organisations, les rôles et leurs détenteurs viennent de trois autres fichiers, tous facultatifs :
+
+| Option | Un enregistrement par | Écrit dans |
+| --- | --- | --- |
+| `--organizations` | organisation : `source_id`, `name`, `display_name`, métadonnées | `organizations.cmf.jsonl` |
+| `--roles` | rôle : `source_id`, `name`, `description` | `roles.cmf.jsonl` |
+| `--memberships` | utilisateur, organisation et rôle : `user_id`, `organization`, `role` | les `memberships` et `global_roles` des utilisateurs |
+
+Chaque fichier est en CSV ou en JSON, ce qu'indique son extension `.csv` ou `.json` (sinon `--format`), et est décrit par sa propre section du mapping, `organizations`, `roles` et `memberships`, avec la même syntaxe de champs que celle des utilisateurs.
+
+## Prérequis
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Vos utilisateurs, et éventuellement les organisations, rôles et appartenances, sous forme de fichiers CSV ou JSON.
+
+## 1. Décrire les fichiers
+
+Supposons que l'application ait exporté ces fichiers :
+
+```csv
+# users.csv
+id,mail,first,last
+u1,jane@example.com,Jane,Doe
+u2,john@example.com,John,Roe
+```
+
+```json
+// teams.json
+{"teams": [{"id": "t1", "slug": "acme", "title": "Acme Inc", "plan": "gold"}]}
+```
+
+```csv
+# members.csv
+user,team,permission
+u1,t1,owner
+u2,t1,
+u2,,auditor
+```
+
+`members.csv` a une ligne par utilisateur, organisation et rôle. `u2` est membre de `t1` sans rôle, et détient `auditor` en dehors de toute organisation : une ligne sans organisation est un rôle global.
+
+Le mapping renomme les colonnes de chaque fichier en champs CMF :
+
+```yaml
+fields:
+  - {source: id, cmf: source_id}
+  - {source: mail, cmf: email}
+  - {source: first, cmf: given_name}
+  - {source: last, cmf: family_name}
+organizations:
+  records_path: teams
+  fields:
+    - {source: id, cmf: source_id}
+    - {source: slug, cmf: name}
+    - {source: title, cmf: display_name}
+memberships:
+  fields:
+    - {source: user, cmf: user_id}
+    - {source: team, cmf: organization}
+    - {source: permission, cmf: role}
+```
+
+Les appartenances désignent les organisations et les rôles par leur `source_id`. Les autres colonnes d'une organisation (ici `plan`) sont conservées comme ses métadonnées.
+
+## 2. Exporter
+
+```sh
+iamigrate export --source flatfile --in users.csv --mapping mapping.yaml \
+  --organizations teams.json --roles roles.csv --memberships members.csv \
+  --out ./export/
+```
+
+Le répertoire de sortie reçoit `users.cmf.jsonl.gz`, avec les appartenances de chaque utilisateur, `organizations.cmf.jsonl`, `roles.cmf.jsonl` et `manifest.json`. `import` lit les fichiers des organisations et des rôles à côté du fichier des utilisateurs.
+
+Le champ `skipped_records` du manifeste liste les lignes inutilisables : une organisation ou un rôle sans `source_id`, une appartenance sans utilisateur ou sans organisation ni rôle, et les appartenances désignant un utilisateur non exporté (inconnu du fichier des utilisateurs, ou ignoré).
+
+<Aside type="caution">
+  L'export contient des données personnelles, et des hachages de mots de passe si le fichier des utilisateurs en contient. Écrivez-le dans un emplacement à accès contrôlé, et supprimez-le une fois la migration terminée.
+</Aside>
+
+## 3. Valider
+
+```sh
+iamigrate validate --in ./export/users.cmf.jsonl.gz --target auth0
+```
+
+En plus des problèmes propres aux utilisateurs, `validate` signale :
+
+- une appartenance désignant une organisation ou un rôle absent de `organizations.cmf.jsonl` ou `roles.cmf.jsonl` ;
+- des organisations portant le même nom, qu'une cible faisant correspondre les organisations par leur nom fusionnerait ;
+- des appartenances et des rôles destinés à une cible sans organisations ni rôles. Parmi les cibles, seuls Auth0 et les fournisseurs SCIM les importent.
+
+## Prochaines étapes
+
+- [Importer dans Auth0](/fr/docs/iamigrate/guides/import/auth0/), qui crée les organisations et les rôles, puis attribue les appartenances.
+- La [référence de `mapping.yaml`](/fr/docs/iamigrate/reference/mapping/) pour toutes les options de champ.

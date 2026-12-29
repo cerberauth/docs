@@ -18,7 +18,7 @@ Esta guía trata el traslado de usuarios de Keycloak a Auth0: qué se traslada y
 La exportación de Keycloak deja fuera:
 
 - Pertenencias a grupos y roles
-- Identidades federadas (sociales)
+- Los vínculos con proveedores de identidad sociales: Auth0 solo los crea en el primer inicio de sesión social del usuario, y el informe de importación los lista en `pending_links` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Credenciales HOTP, para las que CMF no tiene un tipo
 - Acciones obligatorias, consentimientos y marcas de tiempo
 
@@ -136,7 +136,7 @@ Auth0 construye el `user_id` como `auth0|<source_id>`, así que el ID de usuario
 ## Cambio definitivo
 
 - Congela los cambios en Keycloak, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: las identidades federadas (sociales) y las pertenencias a grupos y roles (Auth0 puede tomarlas de archivos que escribas, consulta [Organizaciones, roles y grupos](/es/docs/iamigrate/guides/migrate/#organizaciones-roles-y-grupos)). Después apunta todas las aplicaciones a Auth0.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad sociales y las pertenencias a grupos y roles (Auth0 puede tomarlas de archivos que escribas, consulta [Organizaciones, roles y grupos](/es/docs/iamigrate/guides/migrate/#organizaciones-roles-y-grupos)). Después apunta todas las aplicaciones a Auth0.
 - Explica a los usuarios qué pueden esperar. Sus contraseñas siguen funcionando, salvo las de los usuarios que el informe enumere en `requires_password_reset`, que necesitan restablecerlas. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
 - Limpia el ensayo. Elimina los usuarios de prueba en **User Management → Users**, o elimina la conexión y vuelve a crearla, antes de importar los reales. Los usuarios eliminados de cualquier otra forma pueden quedarse en el almacén de usuarios de Auth0 y provocar después `DUPLICATED_USER`.
 

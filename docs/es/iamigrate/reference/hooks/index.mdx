@@ -22,7 +22,7 @@ handlers:
   audit:
     webhook:
       url: https://hooks.example.com/iamigrate   # required: there is no default
-      secret_env: IAMIGRATE_HOOK_SECRET          # or secret_file: /run/secrets/hook
+      secret_env: IAMIGRATE_HOOK_SECRET          # o secret_file, o secret_ref: una referencia scheme://...
       timeout: 10s                               # per try (default 10s)
       retries: 3                                 # on a 5xx, a 429 or a network error (default 3, 0 for none)
       batch_size: 100                            # users per request, for per-user hooks (default 100)
@@ -153,7 +153,7 @@ Están disponibles las funciones estándar de CEL, con las extensiones de cadena
 
 ### Handlers de notificación
 
-`slack` y `teams` convierten los eventos a nivel de job en un mensaje para personas: consulta [Notificaciones](/es/docs/iamigrate/reference/hooks/notifications/).
+`slack`, `teams` y `email` convierten los eventos a nivel de job en un mensaje para personas: consulta [Notificaciones](/es/docs/iamigrate/reference/hooks/notifications/).
 
 ### Handlers de solo publicación
 

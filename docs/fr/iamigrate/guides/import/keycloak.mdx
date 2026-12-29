@@ -1,0 +1,301 @@
+---
+title: Importer des utilisateurs dans Keycloak
+description: Guide pas à pas pour importer des utilisateurs et des hachages de mots de passe dans un realm Keycloak auto-hébergé avec iamigrate, avec ce qui n'est pas transféré.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide détaille un import complet dans Keycloak : préparer le realm, répéter avec des utilisateurs synthétiques, valider, importer, vérifier les connexions, et traiter les utilisateurs que Keycloak ne peut pas prendre tels quels.
+
+La répétition utilise `iamigrate testdata generate`, vous pouvez donc dérouler tout le processus sur une instance Keycloak jetable avant de toucher à des données réelles. Une fois qu'il fonctionne de bout en bout, remplacez le jeu de test par votre propre export CMF (voir l'[étape 9](#9-exécuter-la-migration-réelle)).
+
+## Comment fonctionne l'import dans Keycloak
+
+Keycloak n'a pas de job d'import en masse. `iamigrate import keycloak` crée les utilisateurs un à un avec l'Admin REST API (`POST /admin/realms/{realm}/users`). Pour chaque utilisateur CMF, il :
+
+1. Construit le nom d'utilisateur, les champs de profil, les attributs et l'état `enabled` de l'utilisateur à partir de l'enregistrement CMF.
+2. Convertit le hachage de mot de passe en un credential de mot de passe Keycloak (`secretData`/`credentialData`), pour que les utilisateurs gardent leur mot de passe actuel.
+3. Abandonne les facteurs MFA que Keycloak ne peut pas importer et signale l'utilisateur pour un suivi.
+4. Enregistre le résultat dans `import-report.json`. Un utilisateur en échec est consigné et l'exécution continue.
+
+Les organisations et les rôles de Keycloak ne sont pas encore importés : `organizations.cmf.jsonl` et `roles.cmf.jsonl` sont donc ignorés.
+
+## Prérequis
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Une instance Keycloak auto-hébergée dont vous pouvez joindre l'**Admin REST API**, généralement sur le port `8080`. **Utilisez une instance jetable pour la répétition.** Les utilisateurs importés y restent jusqu'à ce que vous les supprimiez.
+- Un utilisateur administrateur, ou un client confidentiel avec un compte de service détenant les rôles realm-management `manage-users` (et `view-users`) sur le realm cible.
+
+## 1. Préparer le realm
+
+### Démarrer une instance jetable
+
+Pour la répétition, le dépôt d'iamigrate fournit une configuration Keycloak prête à l'emploi, sur Postgres, dans [`.docker/keycloak`](https://github.com/cerberauth/iamigrate/tree/main/.docker/keycloak) :
+
+```sh
+git clone https://github.com/cerberauth/iamigrate.git
+docker compose -f iamigrate/.docker/keycloak/docker-compose.yml up -d --wait
+
+export KEYCLOAK_URL=http://127.0.0.1:8080
+export KEYCLOAK_AUTH_REALM=master
+export KEYCLOAK_USERNAME=admin
+export KEYCLOAK_PASSWORD=admin
+```
+
+`import keycloak`, `diff keycloak` et `validate` lisent tous ces variables (vous pouvez passer les options correspondantes à la place), ainsi que `KEYCLOAK_REALM` pour le realm d'import.
+
+### Créer le realm
+
+Créez un realm pour la répétition, et activez les **attributs non gérés** (unmanaged attributes), sinon Keycloak abandonne `phoneNumber` et tous les attributs `user_metadata`/`app_metadata` qu'iamigrate écrit :
+
+```sh
+export KEYCLOAK_REALM=acme
+
+TOKEN=$(curl -s -d grant_type=password -d client_id=admin-cli \
+  -d username=admin -d password=admin \
+  "$KEYCLOAK_URL/realms/master/protocol/openid-connect/token" | jq -r .access_token)
+
+curl -s -X POST "$KEYCLOAK_URL/admin/realms" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d "{\"realm\":\"$KEYCLOAK_REALM\",\"enabled\":true}"
+
+curl -s "$KEYCLOAK_URL/admin/realms/$KEYCLOAK_REALM/users/profile" -H "Authorization: Bearer $TOKEN" \
+  | jq '.unmanagedAttributePolicy = "ENABLED"' \
+  | curl -s -X PUT "$KEYCLOAK_URL/admin/realms/$KEYCLOAK_REALM/users/profile" \
+    -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d @-
+```
+
+Si vos utilisateurs se connectent sans e-mail ni nom, désactivez aussi l'action requise **Verify Profile** (`Authentication` → `Required Actions` dans la console, ou `PUT /admin/realms/{realm}/authentication/required-actions/VERIFY_PROFILE` avec `{"alias":"VERIFY_PROFILE","enabled":false}`), sinon la première connexion leur demande de remplir un profil.
+
+## 2. Générer un export de test représentatif
+
+Les fournisseurs de hachage intégrés de Keycloak n'acceptent que PBKDF2 et Argon2, le jeu de test se concentre donc sur ceux-là, ainsi que sur les facteurs MFA que vos utilisateurs ont probablement :
+
+```sh
+iamigrate testdata generate \
+  --count 100 \
+  --hash pbkdf2:digest=sha256,iterations=27500 \
+  --hash argon2:memory=7168,time=5,parallelism=1 \
+  --mfa sms:rate=0.1 \
+  --mfa webauthn:rate=0.05 \
+  --mfa totp:rate=0.2 \
+  --seed 42 \
+  --out ./fixtures/
+```
+
+| Cas | Pourquoi c'est important pour Keycloak |
+| --- | --- |
+| `pbkdf2`, `argon2` | Les hachages que les fournisseurs de hachage par défaut de Keycloak peuvent importer. Les utilisateurs gardent leur mot de passe. |
+| `totp` | Le seul credential MFA que Keycloak vérifie à partir d'un secret importé. |
+| `sms`, `webauthn` | MFA que Keycloak ne peut pas importer. Les utilisateurs concernés nécessitent un suivi. |
+
+Laissez de côté `recovery_codes` pour l'instant : Keycloak hache les codes de récupération avec son propre schéma, les codes existants ne peuvent donc jamais être transférés (voir [Facteurs MFA](#facteurs-mfa)). Pour voir le comportement d'autres algorithmes, ajoutez par exemple `--hash bcrypt` ou `--hash md5`. Ces utilisateurs échouent avec `TRANSLATION_ERROR`.
+
+Pour toutes les options, voir [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/). La commande écrit `users.cmf.jsonl.gz`, `manifest.json` et `answer-key.json`, qui contient le mot de passe en clair (et le secret TOTP) de chaque utilisateur pour que vous puissiez prouver qu'il peut se connecter. Gardez-le hors du contrôle de version.
+
+## 3. Examiner le manifeste
+
+```sh
+cat fixtures/manifest.json
+```
+
+Avec un export réel, c'est ici que vous découvrez à quels algorithmes vous avez affaire. Tout algorithme autre que `pbkdf2` ou `argon2` dans `hash_algorithm_counts` signifie des utilisateurs qui ne seront pas importés à moins que vous ne les traitiez d'abord (voir l'[étape 7](#7-traiter-les-utilisateurs-nécessitant-un-suivi)).
+
+## 4. Valider par rapport à Keycloak (aucun appel réseau)
+
+```sh
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target keycloak
+```
+
+`validate` vérifie chaque utilisateur par rapport à ce que Keycloak peut importer :
+
+- **Algorithmes de mot de passe :** seuls `pbkdf2` et `argon2` sont pris en charge. Tout autre algorithme est signalé, par exemple `password.algorithm unsupported by target (value="bcrypt")`.
+- **MFA :** un facteur portable que Keycloak ne peut pas importer est signalé : `sms` échoue avec `mfa_factors.type unsupported by target (value="sms")`. Ces utilisateurs sont tout de même importés, sans le facteur. Les facteurs non portables, comme `webauthn`, ne sont pas des erreurs de validation.
+
+Avec le jeu de test ci-dessus, attendez-vous à deux problèmes pour chaque utilisateur `sms` : le facteur, et son numéro de téléphone, qui ne permet pas de se connecter à Keycloak. C'est normal ici, puisque vous traiterez ces utilisateurs à l'étape 7.
+
+### Vérifier votre base source
+
+Pour trouver les utilisateurs qui enfreignent les règles de Keycloak avant de les exporter, sans iamigrate, voir [Règles de données de Keycloak](/fr/docs/iamigrate/guides/data-rules/keycloak/). La page liste chaque champ avec son caractère obligatoire, ses limites de longueur, son format (avec la RFC ou la recommandation ITU-T qu'il suit, le cas échéant) et son unicité, avec des requêtes SQL à exécuter sur votre base d'utilisateurs actuelle.
+
+## 5. Comprendre comment les hachages et les facteurs sont convertis
+
+Vous ne configurez rien à cette étape. Elle explique ce qui arrive dans Keycloak, ce qui aide à lire le rapport d'import.
+
+### Hachages de mots de passe
+
+| Algorithme CMF | Résultat dans Keycloak |
+| --- | --- |
+| `pbkdf2` (digest `sha1`, `sha256` ou `sha512`, avec un sel) | Un credential de mot de passe utilisant le fournisseur correspondant (`pbkdf2`, `pbkdf2-sha256`, `pbkdf2-sha512`), avec `params.iterations` repris |
+| `argon2` | Un credential de mot de passe utilisant le fournisseur `argon2`, décodé à partir de la chaîne PHC. Seuls `v=19` (1.3) et `v=16` (1.0) sont pris en charge. |
+| `bcrypt`, `scrypt`, `md4`, `md5`, `sha1`, `sha256`, `sha512`, `hmac`, `ldap` | Non convertis. L'utilisateur **n'est pas créé** et est signalé en `TRANSLATION_ERROR` dans `failed`. Keycloak n'a pas de fournisseur intégré pour ceux-là ; un `PasswordHashProvider` personnalisé pourrait les accepter, mais iamigrate ne suppose pas qu'il y en ait un d'installé. |
+| Tout hachage marqué `portable: false` | L'utilisateur est créé sans mot de passe et listé dans `requires_password_reset` |
+
+À la première connexion, Keycloak vérifie directement le hachage importé ; il ne rehache pas à la connexion comme le font certains fournisseurs.
+
+### Facteurs MFA
+
+| Facteur CMF | Résultat dans Keycloak |
+| --- | --- |
+| `totp` | Importé comme credential OTP (`subType: totp`). Le secret, `digits`, `period` et `algorithm` sont repris de `totp_params`, ou extraits d'une URI `otpauth://` dans `value`. |
+| `sms`, `email`, `push`, `webauthn` | Non importé. L'utilisateur est créé et listé dans `requires_reenrollment`. |
+| `recovery_codes` | Non importé : Keycloak stocke les codes de récupération hachés avec son propre schéma, les codes existants ne peuvent donc pas être transférés. L'utilisateur est créé et listé dans `requires_recovery_code_regen`. |
+
+### Profil
+
+| Champ CMF | Champ Keycloak |
+| --- | --- |
+| `username`, sinon premier e-mail, sinon premier numéro de téléphone | `username` |
+| Premier e-mail | `email` / `emailVerified` |
+| Premier numéro de téléphone | Attributs `phoneNumber` / `phoneNumberVerified` |
+| `profile.given_name` / `family_name` | `firstName` / `lastName` |
+| `profile.locale` / `picture` | Attributs `locale` / `picture` |
+| `user_metadata`, puis `app_metadata` | Autres attributs (`app_metadata` l'emporte en cas de collision de clés) |
+| `blocked: true` | `enabled: false` |
+
+Les éléments suivants **ne sont pas** importés : `source_id` (Keycloak attribue un nouvel UUID), les e-mails et numéros de téléphone supplémentaires, et `profile.name`/`nickname`. Si le thème de connexion de votre realm exige que `firstName`/`lastName` ne soient pas vides, assurez-vous que votre export CMF les renseigne.
+
+## 6. Lancer l'import
+
+```sh
+iamigrate import keycloak --in ./fixtures/users.cmf.jsonl.gz \
+  --url "$KEYCLOAK_URL" --realm "$KEYCLOAK_REALM" \
+  --username admin --password admin
+```
+
+```
+imported: 100 succeeded, 0 failed -> report fixtures/import-report.json
+```
+
+Les utilisateurs sont créés une requête à la fois, les imports volumineux prennent donc du temps. Le rapport est placé à côté de `--in` sauf si vous passez `--report`.
+
+<Aside type="caution">
+  La commande se termine avec le code `0` même lorsque des utilisateurs échouent. Vérifiez toujours le rapport, par exemple avec `jq '.failed | length' fixtures/import-report.json`, en particulier dans les scripts.
+</Aside>
+
+Par défaut, l'import ne peut pas être relancé sur les mêmes utilisateurs : Keycloak rejette avec `409 Conflict` un utilisateur dont le nom d'utilisateur ou l'e-mail existe déjà, signalé en `USER_EXISTS`. Pour réessayer, relancez avec `--upsert`, qui remplace les utilisateurs existants par les nouveaux (en conservant leurs identifiants), ou utilisez `conflict: {on_duplicate: merge}` dans un [mapping](/fr/docs/iamigrate/reference/mapping/#conflict), qui met à jour leur profil et leurs attributs et conserve leurs credentials ; ou bien supprimez d'abord les utilisateurs, ou ne réimportez que ceux listés dans `failed`. Les utilisateurs mis à jour sont listés sous `upserted` ou `merged` dans le rapport.
+
+## 7. Traiter les utilisateurs nécessitant un suivi
+
+Ouvrez le rapport :
+
+```sh
+cat fixtures/import-report.json
+```
+
+```json
+{"succeeded":["fx_ae0b6d305f0f4a20","..."],"failed":null,"requires_reenrollment":["fx_0ed9a8ec493c0f4c","..."]}
+```
+
+Le rapport liste les utilisateurs par leur `source_id` CMF, et non par leur ID d'utilisateur Keycloak.
+
+| Champ | Que faire |
+| --- | --- |
+| `failed` | Chaque entrée a un `source_id`, un `code` (`TRANSLATION_ERROR`, `USER_EXISTS` ou `REQUEST_ERROR`) et un `message`. Voir [Dépannage](#dépannage). |
+| `requires_password_reset` | L'utilisateur a été créé sans mot de passe. Envoyez-lui un lien de récupération, ou définissez pour lui l'action requise `UPDATE_PASSWORD`. |
+| `requires_reenrollment` | Des enrôlements SMS, e-mail, push ou WebAuthn ont été abandonnés. Demandez à l'utilisateur de configurer à nouveau un second facteur après connexion. |
+| `requires_recovery_code_regen` | Des codes de récupération ont été abandonnés. Demandez à l'utilisateur de les régénérer après connexion. |
+
+Pour obtenir une liste à fournir à une campagne d'e-mails ou à un script :
+
+```sh
+jq -r '.requires_reenrollment[]?' fixtures/import-report.json > reenroll.txt
+```
+
+Les utilisateurs dont Keycloak ne peut pas importer l'algorithme de hachage arrivent dans `failed`, pas dans `requires_password_reset`. Pour les importer malgré tout, faites-leur réinitialiser leur mot de passe, puis retirez le `password` de leurs enregistrements CMF avant l'import, ou marquez-le `"portable": false`.
+
+## 8. Vérifier l'import
+
+### Rapprocher avec le realm
+
+```sh
+iamigrate diff keycloak --in ./fixtures/users.cmf.jsonl.gz \
+  --url "$KEYCLOAK_URL" --realm "$KEYCLOAK_REALM" --username admin --password admin
+```
+
+```
+users in CMF: 1000, found in target: 1000
+missing in target: 0, attribute drift: 0
+```
+
+Cette commande recherche chaque utilisateur par son e-mail, ou par son nom d'utilisateur Keycloak s'il n'en a pas, et signale ceux qui manquent, ainsi que tout écart entre `blocked` dans le CMF et l'indicateur `enabled` de l'utilisateur. Les utilisateurs de `failed` apparaissent ici comme manquants.
+
+### Prouver que les mots de passe fonctionnent
+
+La présence d'un utilisateur dans Keycloak ne prouve pas que son hachage a été importé correctement. Choisissez au moins un utilisateur par algorithme dans `answer-key.json`, puis connectez-vous avec chacun via l'endpoint de token du realm, avec un client public dont les direct access grants sont activés :
+
+```sh
+# One-time: create a public client for this rehearsal realm
+curl -s -X POST "$KEYCLOAK_URL/admin/realms/$KEYCLOAK_REALM/clients" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"clientId":"iamigrate-e2e","publicClient":true,"directAccessGrantsEnabled":true,"standardFlowEnabled":false}'
+
+IDENTIFIER=$(jq -r '.entries[0].email // .entries[0].username // .entries[0].phone' fixtures/answer-key.json)
+PASSWORD=$(jq -r '.entries[0].password' fixtures/answer-key.json)
+
+curl -s -d grant_type=password -d client_id=iamigrate-e2e \
+  --data-urlencode "username=$IDENTIFIER" --data-urlencode "password=$PASSWORD" \
+  "$KEYCLOAK_URL/realms/$KEYCLOAK_REALM/protocol/openid-connect/token" \
+  | jq '{signed_in: (.access_token != null), error: .error_description}'
+```
+
+`"signed_in": true` montre que le hachage a été converti correctement. Pour un utilisateur enrôlé au TOTP, ajoutez `-d totp=$(oathtool --totp -b "$TOTP_SECRET")` (ou équivalent), avec `entries[].totp_secret` du corrigé.
+
+### Nettoyer la répétition
+
+```sh
+docker compose -f iamigrate/.docker/keycloak/docker-compose.yml down -v
+```
+
+Cette commande supprime le volume Postgres, le realm et tous les utilisateurs importés disparaissent donc avec. Sur une autre instance, supprimez le realm avec `DELETE /admin/realms/{realm}`.
+
+## 9. Exécuter la migration réelle
+
+Une fois la répétition réussie, refaites les étapes 3 à 8 avec vos données réelles :
+
+1. Exportez votre source au format CMF avec [`iamigrate export`](/fr/docs/iamigrate/reference/cli/export/).
+2. Vérifiez `hash_algorithm_counts` dans `manifest.json`. Prévoyez des réinitialisations de mot de passe pour tous les utilisateurs dont l'algorithme n'est ni `pbkdf2` ni `argon2`.
+3. Déplacez dans `user_metadata` les champs de profil dont vous avez besoin, et retirez à l'avance les facteurs `recovery_codes` si vous préférez demander directement aux utilisateurs de les régénérer.
+4. Lancez `validate` et examinez chaque problème signalé.
+5. Importez d'abord un petit lot pilote et vérifiez ses connexions.
+6. Importez le reste, puis lancez `diff keycloak` et traitez les listes de suivi.
+
+## Identités liées et identifiants multiples
+
+Les connexions sociales d'un utilisateur sont rattachées pour les fournisseurs nommés dans la section `providers` du mapping, qui doivent exister dans le realm. Les seconds mots de passe et les e-mails et téléphones supplémentaires nécessitent une stratégie : voir [Identités liées et identifiants multiples](/fr/docs/iamigrate/guides/linked-identities/).
+
+## Dépannage
+
+| Code d'erreur / symptôme | Cause | Correction |
+| --- | --- | --- |
+| `TRANSLATION_ERROR` … `not one of Keycloak's built-in hash providers` | L'algorithme de hachage n'est ni `pbkdf2` ni `argon2` | Réinitialisez les mots de passe de ces utilisateurs (voir l'[étape 7](#7-traiter-les-utilisateurs-nécessitant-un-suivi)) |
+| `TRANSLATION_ERROR` … `argon2 version v=... is not supported` | Le hachage argon2 utilise une version autre que 1.0/1.3 | Réinitialisez les mots de passe de ces utilisateurs ; le fournisseur Argon2 de Keycloak ne vérifie que ces deux versions |
+| `TRANSLATION_ERROR` … `pbkdf2 requires a salt` / `params.iterations` | Il manque au hachage pbkdf2 son sel ou son nombre d'itérations dans l'enregistrement CMF | Corrigez l'export pour que les hachages pbkdf2 portent un sel et `params.iterations` |
+| `USER_EXISTS` | Un utilisateur avec ce nom d'utilisateur ou cet e-mail existe déjà, souvent d'une exécution antérieure | Relancez avec `--upsert`, ou utilisez `merge`, pour les mettre à jour ; ou supprimez les utilisateurs existants, ou écartez-les |
+| `REQUEST_ERROR` mentionnant un attribut obligatoire ou `VERIFY_PROFILE` | Il manque au profil utilisateur un champ que le realm exige, ou l'action Verify Profile est activée | Ajustez la configuration du profil utilisateur du realm, ou désactivez Verify Profile (voir l'[étape 1](#créer-le-realm)) |
+| `--url (or $KEYCLOAK_URL) is required` / `--realm (or $KEYCLOAK_REALM) is required` | Informations de connexion manquantes | Définissez `$KEYCLOAK_URL`/`$KEYCLOAK_REALM`, ou passez `--url`/`--realm` |
+| La connexion échoue avec le bon mot de passe | Le client utilisé pour la connexion n'a pas les direct access grants activés | Activez `directAccessGrantsEnabled` sur le client (voir [Prouver que les mots de passe fonctionnent](#prouver-que-les-mots-de-passe-fonctionnent)) |
+| Des attributs comme `phoneNumber` ou des clés de métadonnées manquent après l'import | Les attributs non gérés ne sont pas activés dans le profil utilisateur du realm | Définissez `unmanagedAttributePolicy: "ENABLED"` (voir [Créer le realm](#créer-le-realm)) |
+
+## Autres outils pour importer dans Keycloak
+
+Voici ce qui peut aussi importer des utilisateurs dans un realm, qui le maintient et où cela s'arrête.
+
+| Outil | Maintenu par | Ce qu'il fait | Limites |
+| --- | --- | --- | --- |
+| [`kc.sh import`](https://www.keycloak.org/server/importExport) et `start --import-realm` | Keycloak (officiel) | Restaure un export de realm, utilisateurs et credentials compris. | Hors ligne. Écraser un realm existant exige d'arrêter tous les nœuds, et `--import-realm` ignore un realm qui existe déjà. |
+| Import partiel (console d'administration, `kcadm.sh create partialImport`, REST) | Keycloak (officiel) | Importe des ressources d'un export de realm dans un realm en service, avec Fail, Skip ou Overwrite pour l'existant. Respecte l'`id` d'un utilisateur (testé sur Keycloak 26.7.4). | Prend la représentation propre à Keycloak, avec `secretData` et `credentialData`. Les retours sur la conservation des identifiants diffèrent selon les versions, testez donc la vôtre. |
+| Admin REST API | Keycloak (officiel) | Crée des utilisateurs avec des credentials préhachés, une requête par utilisateur. | `POST /users` ignore un `id` fourni. |
+| [`keycloak-config-cli`](https://github.com/adorsys/keycloak-config-cli) | Communauté (adorsys) | Applique la configuration d'un realm à partir de fichiers au format d'export de realm, et peut importer des utilisateurs seuls. | Conçu pour la configuration as code plutôt que pour déplacer une base d'utilisateurs. La mise à jour des credentials d'un utilisateur applique la politique de mot de passe du realm, et un mot de passe qui l'enfreint fait échouer l'import avec HTTP 400. |
+| [`keycloak-user-migration`](https://github.com/daniel-frak/keycloak-user-migration) | Communauté (Daniel Frak) | Un fournisseur de fédération d'utilisateurs pour la migration paresseuse. À la connexion, il récupère l'utilisateur dans votre ancien système en REST et le crée dans Keycloak, puis demande à l'ancien système de vérifier le mot de passe. Après une connexion réussie, l'utilisateur se connecte sans l'ancien système (testé avec la 6.3.0 sur Keycloak 26.7.4). | Nécessite que l'ancien système soit en ligne pour chaque utilisateur qui ne s'est pas encore connecté, et ne migre que ceux qui le font. L'utilisateur est créé dans Keycloak même lorsque le premier mot de passe est faux. La réponse de l'ancien système doit remplir chaque champ de profil obligatoire, sinon la connexion échoue avec « Account is not fully set up ». Inspiré de l'approche de Smartling, dont le fournisseur est archivé. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Convertit le CMF de toute source en utilisateurs Keycloak via l'Admin API, sans interruption de service. `validate` vérifie le fichier hors ligne, et `diff` contrôle ensuite le realm. | Uniquement les hachages `pbkdf2` et `argon2`, uniquement la MFA `totp`, de nouveaux identifiants d'utilisateur, un `POST /users` par utilisateur, et ni rôles ni groupes. |
+
+Entre deux serveurs Keycloak, utilisez l'export et l'import propres à Keycloak : ils transportent les rôles, les groupes, les clients et tous les types de credentials. Utilisez iamigrate lorsque les utilisateurs viennent d'un autre fournisseur, ou lorsque le realm doit rester en ligne.
+
+## Voir aussi
+
+- [Exporter les utilisateurs de Keycloak](/fr/docs/iamigrate/guides/export/keycloak/)
+- [Référence de `import keycloak`](/fr/docs/iamigrate/reference/cli/import-keycloak/)
+- [Référence de `validate`](/fr/docs/iamigrate/reference/cli/validate/)
+- [Règles de données de Keycloak](/fr/docs/iamigrate/guides/data-rules/keycloak/)
+- [Référence de `diff keycloak`](/fr/docs/iamigrate/reference/cli/diff-keycloak/)
+- [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/)

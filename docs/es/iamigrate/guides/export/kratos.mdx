@@ -100,11 +100,15 @@ Las identidades omitidas no se migran. Si las necesitas en el destino, vuelve a 
 
 El UUID de identidad de Kratos pasa a ser `source_id`, y es al que hacen referencia los informes de importación. Algunos destinos lo reutilizan como ID de usuario; por ejemplo, Auth0 lo convierte en `auth0|<uuid>`.
 
+### Varios correos y teléfonos
+
+Cuando el esquema de identidad marca los elementos de un trait de tipo array como identificadores de contraseña (el esquema «multiple emails» de Ory), la exportación recupera todos los correos y teléfonos.
+
 ### No se exporta
 
 - **Los demás traits.** Solo se leen `email`, `username` y `phone`. Los nombres y los traits personalizados se descartan, así que `profile` queda vacío en todos los usuarios exportados.
 - **MFA.** No se exportan TOTP, los códigos de recuperación (`lookup_secret`) ni las credenciales WebAuthn. Los usuarios tienen que configurar de nuevo un segundo factor en el destino.
-- **Vínculos de inicio de sesión social** (credenciales `oidc`).
+- **La configuración del proveedor** del inicio de sesión social. Las credenciales `oidc` se exportan como [identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/) `federated`, pero el destino necesita el proveedor configurado.
 - **Direcciones de recuperación** y **marcas de tiempo** como la fecha de creación.
 
 Si necesitas algo de esto, obtenlo tú de la Admin API y combínalo con los registros CMF antes de importar, por ejemplo añadiendo los nombres a `profile` con `jq`.
@@ -148,7 +152,7 @@ Esto es lo que además puede exportar identidades, quién lo mantiene y hasta d�
 | --- | --- | --- | --- |
 | [`kratos list identities`](https://www.ory.com/docs/kratos/cli/kratos-list-identities) | Ory (oficial) | Recorre las identidades página a página, con salida en tabla, JSON o YAML. | No hay un comando específico de exportación y las opciones documentadas no incluyen las credenciales. |
 | Admin API `GET /admin/identities` | Ory (oficial) | Devuelve las identidades, con las credenciales que solicites, como el hash de la contraseña. | Escribes tú la paginación y el archivo. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Recorre la Admin API de 250 en 250 identidades, solicita la credencial de contraseña y escribe CMF con un manifiesto de las identidades omitidas. | Solo instancias autoalojadas, ya que llama a la Admin API sin credenciales. No exporta el MFA ni los vínculos sociales, y omite las identidades sin hash de contraseña. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Recorre la Admin API de 250 en 250 identidades, solicita la credencial de contraseña y escribe CMF con un manifiesto de las identidades omitidas. | Solo instancias autoalojadas, ya que llama a la Admin API sin credenciales. No exporta el MFA, y omite las identidades sin hash de contraseña. |
 
 Las herramientas de Ory pueden devolver más datos de una identidad de los que exporta iamigrate. iamigrate aporta el formato canónico, la detección de hashes y el manifiesto, de modo que el resultado puede pasar directamente a `validate` y a una importación en cualquier destino admitido.
 

@@ -8,8 +8,13 @@ Checks every user in a CMF file against the target before any API call is made:
 - the target's `Capabilities()` — which password algorithms and MFA types it accepts (for Auth0: `webauthn` and `recovery_codes` are never portable; for Kratos: only `bcrypt`/`argon2` password hashes and `totp`/`recovery_codes` MFA are supported; for Keycloak: only `pbkdf2`/`argon2` password hashes and `totp` MFA are supported; for Firebase: only `bcrypt`/`scrypt` password hashes and `sms` MFA are supported)
 - the target's `ValidateUser()` field rules — for Auth0: a required email, username length/characters and `requires_username`, an RFC 5322 email, an ITU-T E.164 phone number, RFC 4648 Base32 TOTP secrets, `user_id` and metadata size limits; for Keycloak: `user_metadata`/`app_metadata` key names over 255 characters, or named `username`, `email`, `firstName` or `lastName` (Keycloak fails on the first and drops the others silently); for Firebase: a `source_id` over 128 characters (the uid limit), a missing email and phone number, an email that isn't an RFC 5322 address or a phone number that isn't ITU-T E.164, `app_metadata` keys that are reserved claim names or exceed 1000 serialized characters, and a password hash that can't be translated; for Kratos: a username over 255 characters or made only of whitespace (Kratos fails with an HTTP 500), a `user_metadata` key named `email`, `username` or `phone` (the connector copies `user_metadata` into the traits, where the user's own identifier wins and the key's value is kept in `metadata_public` only; move or drop it with a [`metadata`](/docs/iamigrate/reference/mapping/#metadata) route), and traits checked against an identity schema (required fields, formats, `additionalProperties`; like Kratos, formats are always asserted, and `"format": "tel"` is checked against libphonenumber's numbering plans) and every user having a value for a trait the schema marks as an identifier, when `--schema-file`/`--connection-config` is given
 - duplicate emails, usernames, or phones within the file, which break uniqueness in any target
+- memberships naming an organization or role that `organizations.cmf.jsonl` and `roles.cmf.jsonl` don't have, two organizations with the same name, and memberships or roles sent to a target without organizations or roles (only Auth0 and SCIM have them)
 - each user's `target_ids` entry for the target: one the target can't accept (Kratos and Keycloak generate their own IDs), one missing although the `--mapping` has an `ids.target`, or one two users share
 - with `--mapping`, its `target_fields` and `metadata` destinations against the paths the target accepts, its transforms, strategies and `conflict` (an `upsert` or `merge` the target can't do, an `import.conflict` for a target that can't show the user it has)
+
+A password no target can be given (`portable: false`, such as a hash in a format the source can't carry) isn't a problem: it counts the users concerned, and `import` creates them without it and lists them in `requires_password_reset`.
+
+When users have [`local` linked identities](/docs/iamigrate/guides/linked-identities/) or several emails or phones that the target can't hold, `validate` stops until the mapping's `identity.linked` or `identity.secondary` strategy says what becomes of them.
 
 Each problem printed shows the user's `source_id`, the field, the rule that failed, and the offending value. Catching these early avoids failing mid-import, often inside an async Auth0 job.
 
@@ -33,10 +38,11 @@ iamigrate validate --in users.cmf.jsonl.gz --target firebase
 | --- | --- |
 | `--in` | CMF `users.cmf.jsonl.gz` or uncompressed `users.cmf.jsonl` path; gzip is detected automatically (required) |
 | `--mapping` | `mapping.yaml` path (optional) |
-| `--target` | Target connector name: `auth0` \| `kratos` \| `keycloak` \| `firebase` \| `cognito` (required) |
+| `--target` | Target connector name (required): `auth0`, `kratos`, `keycloak`, `firebase`, `cognito`, `scim`, `sap-cdc`, `aspnet-identity`, `better-auth`, `devise`, `django`, `laravel` or `spring-security` |
 | `--schema-file` | Kratos identity schema JSON path, to check traits against (only with `--target kratos`) |
 | `--connection-config` | Auth0 connection JSON path (a `GET /connections/{id}` response, or just its `options` object), to tighten username/identifier rules (only with `--target auth0`) |
 | `--hooks` | `hooks.yaml` path: the `validate.after` [event](/docs/iamigrate/reference/hooks/events/) and the handlers of `validate.user` and `validate.dedup_key` (optional) |
+| `--identity` | age identity file, or a [secret reference](/docs/iamigrate/reference/secrets/) to it, to read encrypted files, repeatable |
 
 Without `--schema-file`/`--connection-config`, Auth0's and Kratos' `ValidateUser` checks fall back to documented defaults (or, for Kratos, skip the trait checks since there's no schema to check traits against; the username rules still apply). `validate` makes no network calls either way.
 

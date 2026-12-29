@@ -11,11 +11,11 @@ This guide walks through exporting users stored in an application's own database
 
 `iamigrate export --source sql` runs the query you give it and turns each row into one record. The column names are the record's source fields, so everything that works on a [flat file](/docs/iamigrate/guides/export/flatfile/) works on a query: [`mapping.yaml`](/docs/iamigrate/reference/mapping/) renames and transforms the columns, password hashes are detected or described the same way (see [Prepare password hashes](/docs/iamigrate/guides/prepare-password-hashes/)), and the export strategies apply unchanged.
 
-- **`--driver`** names the database engine. It is required: there is no default. Today `sqlite` is available.
+- **`--driver`** names the database engine. It is required: there is no default. See [Drivers](#drivers).
 - **`--query`** is the SQL selecting the users, or `@users.sql` to read it from a file.
 - **`--mapping`** maps the query's columns into CMF. A query whose columns already follow iamigrate's convention (`source_id`, `email`, `password`, ...) needs none.
 
-The export runs in one read-only transaction, over a single snapshot of the database, and nothing is ever written to it. Rows are streamed: the users are never all held in memory.
+The export runs in one transaction that writes nothing to the database. Rows are streamed: the users are never all held in memory.
 
 <Aside type="caution">
   Use a database account that can only read the tables you query. The transaction is read-only on the engine's side too, but a dedicated, least-privilege account is the safe default.
@@ -108,9 +108,18 @@ iamigrate validate --in ./export/users.cmf.jsonl.gz --target auth0
   The export contains personal data, and password hashes if the query selects them. Write it somewhere access-controlled, and delete it once the migration is done.
 </Aside>
 
-## SQLite
+## Drivers
 
-`--driver sqlite` uses a pure-Go driver: no cgo, and nothing to install. The DSN is the database file's path, or a `file:` URI with the driver's query parameters. Open the file read-only with `file:/path/app.db?mode=ro`. The transaction also sets `query_only`, so the connection refuses every write.
+No cgo and nothing to install: every driver is built in.
+
+| `--driver` | DSN | Transaction |
+| --- | --- | --- |
+| `sqlite` | A database file path or a `file:` URI, with the driver's query parameters. Open the file read-only with `file:/path/app.db?mode=ro` | Read-only, with `query_only`, so the connection refuses every write |
+| `postgres` | A `postgres://` URL or a `key=value` connection string, whose `sslmode`, `sslrootcert`, `sslcert` and `sslkey` settings configure TLS | Read-only and repeatable read: one snapshot of the database |
+| `mysql` (MySQL and MariaDB) | `user:password@tcp(host:3306)/database`, whose `tls` parameter configures TLS. `BINARY`, `VARBINARY` and `BLOB` columns are read as bytes, `BIT` ones as numbers | Read-only, over a consistent snapshot, streaming the rows |
+| `sqlserver` (SQL Server and Azure SQL) | A `sqlserver://` URL or `key=value` DSN, whose `encrypt`, `TrustServerCertificate` and `certificate` settings configure TLS, and `fedauth` Microsoft Entra authentication. `varbinary` columns are read as bytes | One snapshot when the database has `ALLOW_SNAPSHOT_ISOLATION` on. SQL Server has no read-only transaction: the export's is rolled back, and a `db_datareader` login keeps it from writing at all |
+
+For applications iamigrate already knows the schema of, such as Drupal or Django, see [Export users from an application's database](/docs/iamigrate/guides/export/applications/).
 
 ## Next steps
 

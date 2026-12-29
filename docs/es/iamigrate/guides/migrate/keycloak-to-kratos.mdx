@@ -11,14 +11,14 @@ Esta guía trata el traslado de usuarios de Keycloak a Ory Kratos: qué se trasl
 
 | | De Keycloak a Ory Kratos |
 | --- | --- |
-| **Contraseñas** | Se conservan en parte: se importan los hashes Argon2. Los usuarios con PBKDF2 deben restablecer su contraseña. |
+| **Contraseñas** | Se importan en parte: los hashes Argon2, sí. Las contraseñas PBKDF2 se [comprueban en el primer inicio de sesión](/es/docs/iamigrate/guides/lazy-passwords/) con `iamigrate verifier`, o esos usuarios las restablecen. |
 | **Segundos factores** | TOTP no se puede importar y hace fallar al usuario: elimínalo antes. Los usuarios vuelven a registrarse. |
 | **ID de usuario** | Ory Kratos genera ID nuevos. `target_ids` del informe asocia cada `source_id` con su nuevo ID. |
 
 La exportación de Keycloak deja fuera:
 
 - Pertenencias a grupos y roles
-- Identidades federadas (sociales)
+- Los vínculos con proveedores de identidad sociales, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Credenciales HOTP, para las que CMF no tiene un tipo
 - Acciones obligatorias, consentimientos y marcas de tiempo
 
@@ -66,6 +66,8 @@ gunzip -c export/users.cmf.jsonl.gz \
 Después, esos usuarios tienen que definir una contraseña nueva. Deja que usen el flujo de recuperación de Kratos. El esquema de identidad mínimo de la guía de importación permite la recuperación por correo.
 
 En los pasos siguientes, lee desde `export/users.ready.cmf.jsonl.gz`.
+
+Para conservar las contraseñas antiguas, define `hash.translate: {strategy: lazy}` y apunta el web hook de migración de contraseñas de Kratos a `iamigrate verifier serve`: consulta [Conservar las contraseñas que el destino no puede importar](/es/docs/iamigrate/guides/lazy-passwords/).
 
 ## 3. Resuelve los segundos factores
 
@@ -155,7 +157,7 @@ Kratos genera el UUID de cada identidad y rechaza uno elegido. `target_ids` del 
 ## Cambio definitivo
 
 - Congela los cambios en Keycloak, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: las identidades federadas (sociales) y las pertenencias a grupos y roles. Después apunta todas las aplicaciones a Ory Kratos.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad sociales (indica cada uno en `providers` para trasladar los vínculos) y las pertenencias a grupos y roles. Después apunta todas las aplicaciones a Ory Kratos.
 - Explica a los usuarios qué pueden esperar. Los usuarios cuyo hash se haya importado conservan su contraseña. Los demás necesitan restablecerla. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
 - Limpia el ensayo. Elimina las identidades de prueba con [`rollback kratos`](/es/docs/iamigrate/reference/cli/rollback-kratos/), o desecha la instancia desechable.
 

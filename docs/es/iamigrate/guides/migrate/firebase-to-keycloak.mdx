@@ -11,15 +11,15 @@ Esta guía trata el traslado de usuarios de Firebase a Keycloak: qué se traslad
 
 | | De Firebase a Keycloak |
 | --- | --- |
-| **Contraseñas** | No se trasladan: solo Firebase puede verificar su scrypt modificado. Los usuarios restablecen su contraseña. |
+| **Contraseñas** | No se trasladan: Keycloak no puede verificar el scrypt modificado de Firebase. Los usuarios restablecen su contraseña. |
 | **Segundos factores** | No se trasladan: los usuarios vuelven a registrarse en Keycloak. |
 | **ID de usuario** | Keycloak genera ID nuevos. `target_ids` del informe asocia cada `source_id` con su nuevo ID. |
 
 La exportación de Firebase deja fuera:
 
-- Proveedores de inicio de sesión vinculados (solo se conservan el correo y el número de teléfono que aportan)
+- Los vínculos con proveedores de inicio de sesión como Google o Apple, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Marcas de tiempo
-- Tenants (solo se lee el tenant predeterminado del proyecto)
+- Tenants, a menos que exportes con `--with-organizations`, que lee los usuarios de cada tenant como miembros de una organización
 - Usuarios anónimos y de custom token, que la exportación omite
 
 ## Antes de empezar
@@ -137,7 +137,7 @@ Keycloak genera el UUID de cada usuario (`POST /users` ignora el que se le indiq
 ## Cambio definitivo
 
 - Congela los cambios en Firebase, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión vinculados, como Google o Apple, que los usuarios tienen que vincular de nuevo. Después apunta todas las aplicaciones a Keycloak.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión como Google o Apple (indica cada uno en `providers` para trasladar los vínculos). Después apunta todas las aplicaciones a Keycloak.
 - Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
 - Limpia el ensayo. Elimina los usuarios de prueba, o desecha la instancia desechable.
 

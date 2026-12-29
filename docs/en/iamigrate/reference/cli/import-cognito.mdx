@@ -13,6 +13,8 @@ With a `--mapping`, the import applies its `target_fields`, `metadata` routes, `
 
 For a step-by-step walkthrough, see [Import users into AWS Cognito](/docs/iamigrate/guides/import/cognito/).
 
+Social logins among a user's [linked identities](/docs/iamigrate/guides/linked-identities/) are attached for the providers the mapping's `providers` names; the others are listed in the report's `pending_links`.
+
 ## Usage
 
 ```sh
@@ -32,6 +34,7 @@ iamigrate import cognito --in users.cmf.jsonl.gz --user-pool-id eu-west-1_AbCdEf
 | `--endpoint-url` | Cognito API URL, to reach an emulator (or `$AWS_ENDPOINT_URL_COGNITO_IDP`, `$AWS_ENDPOINT_URL`) |
 | `--upsert` | Update users the pool already has instead of failing them |
 | `--report` | `import-report.json` output path (default: alongside `--in`) |
+| `--verifiers` | `verifiers.jsonl` output path for the [`lazy`](/docs/iamigrate/guides/lazy-passwords/) strategies (default: alongside `--in`) |
 | `--mapping` | `mapping.yaml` path: its `target_fields`, `metadata`, `conflict`, `transforms` and import strategies (optional; see [`mapping.yaml`](/docs/iamigrate/reference/mapping/)) |
 | `--hooks` | `hooks.yaml` path: the [hooks](/docs/iamigrate/reference/hooks/) this command fires (optional) |
 
@@ -54,5 +57,5 @@ With `--upsert`, a user the pool already has gets only the attributes that diffe
 `target_fields` can set the standard attributes `name`, `given_name`, `family_name`, `middle_name`, `nickname`, `preferred_username`, `profile`, `picture`, `website`, `gender`, `birthdate`, `zoneinfo`, `locale`, `address` and `updated_at`, and custom attributes as `custom:<name>`. A custom attribute has to be in the pool's schema; Cognito rejects the user otherwise.
 
 <Aside type="caution">
-  Not imported: extra emails and phone numbers, `user_metadata` and `app_metadata` (set them with `target_fields` or `metadata` routes to `custom:<name>` attributes), organizations and roles, and every MFA factor (the user is listed under `requires_reenrollment`). Cognito can't take a user ID, so `ids assign` doesn't apply: the `sub` is always generated. A user with no email, username or phone number fails with `TRANSLATION_ERROR`; other failures carry Cognito's exception name as their code, such as `UsernameExistsException` or `AliasExistsException` (the email or phone number is another user's alias). Run `iamigrate validate --target cognito` first to catch what can be seen offline.
+  Not imported: extra emails and phone numbers (see [`identity.secondary`](/docs/iamigrate/guides/linked-identities/#several-emails-and-phones)), `user_metadata` and `app_metadata` (set them with `target_fields` or `metadata` routes to `custom:<name>` attributes), organizations and roles, and every MFA factor (the user is listed under `requires_reenrollment`). Cognito can't take a user ID, so `ids assign` doesn't apply: the `sub` is always generated. A user with no email, username or phone number fails with `TRANSLATION_ERROR`; other failures carry Cognito's exception name as their code, such as `UsernameExistsException` or `AliasExistsException` (the email or phone number is another user's alias). Run `iamigrate validate --target cognito` first to catch what can be seen offline.
 </Aside>

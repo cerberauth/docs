@@ -1,0 +1,30 @@
+---
+title: rollback sap-cdc
+description: Supprimez d'un site SAP Customer Data Cloud les utilisateurs d'un fichier CMF.
+---
+
+Supprime du site, par UID, les comptes des utilisateurs d'un fichier CMF.
+
+## Usage
+
+```sh
+# list what would be deleted
+iamigrate rollback sap-cdc --in users.cmf.jsonl.gz --report import-report.json --dry-run
+# delete
+iamigrate rollback sap-cdc --in users.cmf.jsonl.gz --report import-report.json
+```
+
+Avec `--report`, les utilisateurs que l'import a seulement mis à jour (`upserted` ou `merged` dans le rapport) sont conservés : ils étaient là avant lui.
+
+Une suppression réelle demande confirmation. En exécution non interactive, passez `--yes`.
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--report` | `import-report.json` de l'import à annuler : seuls ses utilisateurs `succeeded` sont supprimés, par les identifiants cibles qu'il a enregistrés (facultatif) |
+| `--out` | Chemin de sortie de `rollback-report.json` (par défaut : à côté de `--in`) |
+| `--dry-run` | Lister les utilisateurs qui seraient supprimés, sans les supprimer |
+| `--yes`, `-y` | Supprimer sans demander confirmation (obligatoire en exécution non interactive) |
+| `--api-key`, `--data-center`, `--user-key`, `--secret` | Identifiants d'accès, comme pour [`import sap-cdc`](/fr/docs/iamigrate/reference/cli/import-sap-cdc/) |

@@ -1,0 +1,124 @@
+---
+title: Importer des utilisateurs dans AWS Cognito
+description: Guide pas à pas pour importer des utilisateurs dans un user pool AWS Cognito avec iamigrate, avec la façon dont les utilisateurs récupèrent leur mot de passe.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide détaille un import dans un user pool AWS Cognito : préparer le pool et les identifiants, répéter avec des utilisateurs synthétiques, valider, importer, vérifier, et permettre aux utilisateurs de retrouver un mot de passe.
+
+Cognito est **uniquement une destination**. Aucune de ses API ne renvoie un hachage de mot de passe, et aucune n'en accepte, une migration vers Cognito ne peut donc pas transporter les mots de passe. Les utilisateurs sont créés sans le leur et en définissent un nouveau avec « mot de passe oublié », ou continuent d'utiliser l'ancien grâce à un trigger Lambda (voir [Conserver les mots de passe avec un trigger Lambda](#conserver-les-mots-de-passe-avec-un-trigger-lambda)).
+
+## Comment fonctionne l'import dans Cognito
+
+`iamigrate import cognito` crée les utilisateurs un par un avec l'API d'administration :
+
+1. `AdminCreateUser` crée l'utilisateur avec ses attributs et **sans message d'invitation**.
+2. `AdminSetUserPassword` lui donne un mot de passe permanent aléatoire que personne ne connaît. Un utilisateur sans mot de passe reste en `FORCE_CHANGE_PASSWORD`, un état dans lequel « mot de passe oublié » ne fonctionne pas ; avec un mot de passe, il est `CONFIRMED` et peut le réinitialiser.
+3. `AdminDisableUser` désactive un utilisateur dont l'enregistrement CMF est `blocked`.
+
+L'API d'administration du pool est limitée en débit. Une requête limitée est réessayée jusqu'à six fois, en doublant le délai, avant que l'utilisateur ne soit signalé en échec.
+
+Cognito n'a ni organisations ni rôles : `organizations.cmf.jsonl` et `roles.cmf.jsonl` sont donc ignorés, et `validate` signale les appartenances des utilisateurs comme des problèmes.
+
+## Prérequis
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Un user pool. **Utilisez un pool jetable pour la répétition** : les utilisateurs importés y restent jusqu'à ce que vous les supprimiez.
+- Des identifiants AWS autorisant `cognito-idp:AdminCreateUser`, `AdminSetUserPassword`, `AdminGetUser`, `AdminUpdateUserAttributes`, `AdminEnableUser`, `AdminDisableUser` et `ListUsers` sur le pool.
+- Pour que les utilisateurs puissent réinitialiser leur mot de passe, le pool doit pouvoir envoyer un code : un e-mail ou un numéro de téléphone vérifié sur l'utilisateur, et l'envoi d'e-mails ou de SMS configuré sur le pool.
+
+## 1. Pointer iamigrate vers le pool
+
+```sh
+export COGNITO_USER_POOL_ID=eu-west-1_AbCdEfGhI
+export AWS_ACCESS_KEY_ID=...
+export AWS_SECRET_ACCESS_KEY=...
+```
+
+`import cognito` et `diff cognito` lisent ces variables (vous pouvez passer `--user-pool-id`, `--region`, `--access-key-id`, `--secret-access-key` et `--session-token` à la place). La région est tirée de l'identifiant du pool sauf si `$AWS_REGION` ou `--region` en indique une autre. Pour un profil de l'AWS CLI, exportez d'abord ses identifiants :
+
+```sh
+eval "$(aws configure export-credentials --format env)"
+```
+
+## 2. Choisir l'identifiant sous lequel les utilisateurs sont créés
+
+Un pool Cognito connecte les utilisateurs de l'une de deux façons, et `AdminCreateUser` a besoin de l'identifiant correspondant :
+
+- **L'e-mail ou le numéro de téléphone comme nom d'utilisateur** (les « options de connexion » du pool). Les utilisateurs sont créés sous leur e-mail ou leur numéro. C'est le comportement par défaut d'iamigrate : le premier e-mail, sinon le nom d'utilisateur, sinon le premier numéro de téléphone.
+- **Un nom d'utilisateur**, avec éventuellement l'e-mail ou le numéro de téléphone comme alias. Les utilisateurs sont créés sous leur nom d'utilisateur. Définissez la stratégie `identity.primary` dans un `mapping.yaml` :
+
+```yaml
+strategies:
+  identity.primary: {strategy: username_first}
+```
+
+Un nom d'utilisateur qui n'est pas celui sous lequel l'utilisateur est créé est conservé dans `preferred_username`. Un pool dont les noms d'utilisateur ne peuvent pas être des adresses e-mail refuse un utilisateur créé sous une telle adresse : utilisez alors `username_first`.
+
+## 3. Générer un export de test représentatif
+
+```sh
+iamigrate testdata generate --count 50 --hash bcrypt:cost=10 --identifier email+phone --out ./fixtures
+```
+
+## 4. Valider par rapport à Cognito (aucun appel réseau)
+
+```sh
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target cognito --mapping mapping.yaml
+```
+
+Un mot de passe n'est pas un problème pour Cognito : quel que soit l'algorithme, il ne peut pas être importé et l'utilisateur est signalé dans `requires_password_reset`. `validate` vérifie que chaque utilisateur a un identifiant sous lequel être créé, qu'un nom d'utilisateur fait 128 caractères au plus sans espace, que les e-mails sont valides, que les numéros de téléphone sont au format E.164 (`+14155550123`), et qu'aucun e-mail, nom d'utilisateur ou numéro de téléphone n'apparaît deux fois. L'`AliasExistsException` de Cognito et un attribut personnalisé absent du schéma du pool ne peuvent être détectés qu'en exécutant l'import.
+
+## 5. Lancer l'import
+
+```sh
+iamigrate import cognito --in ./fixtures/users.cmf.jsonl.gz --mapping mapping.yaml
+```
+
+Le résumé compte les utilisateurs importés et en échec, avec une ligne par code d'échec. Une nouvelle exécution échoue pour les utilisateurs déjà importés avec `UsernameExistsException` ; passez `--upsert` pour mettre à jour leurs attributs à la place (seuls ceux qui diffèrent sont envoyés), ou `conflict: {on_duplicate: skip}` dans le mapping pour les ignorer.
+
+## 6. Traiter les utilisateurs nécessitant un suivi
+
+`import-report.json` liste :
+
+- `requires_password_reset` : les utilisateurs qui avaient un mot de passe. Ils se connectent via « mot de passe oublié ». Prévenez-les, ou déclenchez vous-même la réinitialisation avec `AdminResetUserPassword`, qui place l'utilisateur en `RESET_REQUIRED` et, s'il a un e-mail ou un numéro vérifié, lui envoie un code.
+- `requires_reenrollment` : les utilisateurs qui avaient un second facteur. Cognito ne peut en importer aucun, ils s'enrôlent donc à nouveau.
+- `target_ids` : la correspondance entre le `source_id` de chaque utilisateur et son `sub` Cognito.
+
+## 7. Vérifier l'import
+
+```sh
+iamigrate diff cognito --in ./fixtures/users.cmf.jsonl.gz --mapping mapping.yaml
+```
+
+Cette commande recherche chaque utilisateur et signale ceux qui manquent, ainsi que les écarts sur l'état bloqué et l'indicateur de vérification de l'e-mail. Passez le même `--mapping` qu'à l'import, pour que la recherche utilise l'identifiant sous lequel les utilisateurs ont été créés.
+
+## Conserver les mots de passe avec un trigger Lambda
+
+Lorsque les utilisateurs doivent conserver leur mot de passe actuel, le mécanisme propre à Cognito est le **trigger Lambda « Migrate user »** : un utilisateur se connecte sur le pool, Cognito ne trouve personne et appelle votre Lambda, qui vérifie les identifiants auprès de l'ancien système et renvoie les attributs de l'utilisateur pour que Cognito le crée avec le mot de passe saisi. Cette Lambda est déployée dans votre compte AWS ; iamigrate ne la crée pas.
+
+Lorsque l'export source contient les hachages de mots de passe, iamigrate peut faire la vérification : avec `hash.translate: {strategy: lazy}`, `import` écrit les comptes dans `verifiers.jsonl` au lieu de les créer, et `iamigrate verifier serve` répond au trigger. Voir [Conserver les mots de passe que la cible ne peut pas importer](/fr/docs/iamigrate/guides/lazy-passwords/).
+
+Combinez les deux : importez avec iamigrate les utilisateurs qui peuvent réinitialiser leur mot de passe par e-mail, ou tous pour avoir leurs attributs, et laissez le trigger migrer les autres à leur première connexion. Un utilisateur que le trigger crée en premier ne peut plus être créé par l'import : il échoue avec `UsernameExistsException`, lancez donc l'import d'abord.
+
+## Identités liées et identifiants multiples
+
+Les connexions sociales d'un utilisateur sont liées, cinq au plus, pour les fournisseurs nommés dans la section `providers` du mapping, qui doivent exister dans le user pool. Les seconds mots de passe et les e-mails et téléphones supplémentaires nécessitent une stratégie : voir [Identités liées et identifiants multiples](/fr/docs/iamigrate/guides/linked-identities/).
+
+## Dépannage
+
+| Symptôme | Cause |
+| --- | --- |
+| `InvalidParameterException` indiquant que le nom d'utilisateur devrait être un e-mail | Le pool connecte les utilisateurs par e-mail : utilisez `email_first`. |
+| `InvalidParameterException` indiquant que le nom d'utilisateur ne peut pas être au format e-mail | Le pool connecte les utilisateurs par nom d'utilisateur, avec l'e-mail comme alias : utilisez `username_first`. |
+| `InvalidParameterException` à propos d'attributs non conformes au schéma | Un attribut `custom:<name>` n'est pas dans le schéma du pool, ou une valeur est hors de sa plage. |
+| `AliasExistsException` | L'e-mail ou le numéro de téléphone est déjà l'alias d'un autre utilisateur du pool. |
+| `UsernameExistsException` | L'utilisateur existe : relancez avec `--upsert`, ou ignorez-le. |
+| `NotAuthorizedException` / `AccessDeniedException` | Il manque aux identifiants l'une des permissions listées ci-dessus. |
+| « Mot de passe oublié » n'envoie pas de code | L'utilisateur n'a ni e-mail ni numéro de téléphone vérifié, ou le pool n'a pas d'envoi configuré. |
+
+## Voir aussi
+
+- [`import cognito`](/fr/docs/iamigrate/reference/cli/import-cognito/) et [`diff cognito`](/fr/docs/iamigrate/reference/cli/diff-cognito/)
+- [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)

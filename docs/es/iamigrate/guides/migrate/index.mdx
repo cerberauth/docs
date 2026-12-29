@@ -35,7 +35,7 @@ Kratos solo admite `argon2id`. La variante de scrypt propia de Firebase, que es 
 
 ## Organizaciones, roles y grupos
 
-Ningún origen lee organizaciones, roles ni grupos, así que nunca viajan con los usuarios, elijas la pareja que elijas. Auth0 es el único destino que puede recibirlos, a partir de archivos que escribas tú. Cognito, Firebase, Keycloak y Ory Kratos ignoran esos archivos: vuelve a crear tú los grupos y roles en el destino (Kratos no tiene propios; viven en Ory Permissions).
+Una exportación solo lee organizaciones, roles o grupos cuando se lo pides: `--with-organizations` para Auth0, Keycloak y Firebase, `--groups-as` para LDAP, Active Directory y SCIM, y los archivos o las consultas de los orígenes de archivo plano y SQL. De los destinos de estas guías, solo Auth0 los recibe (los proveedores [SCIM](/es/docs/iamigrate/guides/import/scim/) también, como grupos). Cognito, Firebase, Keycloak y Ory Kratos ignoran esos archivos, y `validate` señala como problemas las pertenencias de sus usuarios: vuelve a crear tú los grupos y roles en el destino (Kratos no tiene propios; viven en Ory Permissions).
 
 Para crear organizaciones y roles en Auth0, genera los archivos a partir de la API o la base de datos del propio origen y ponlos en el directorio del archivo de usuarios:
 
@@ -82,10 +82,10 @@ en `roles.cmf.jsonl`. Después indica en cada registro de usuario su lugar en el
 
 | A | Contraseñas | Segundos factores |
 | --- | --- | --- |
-| [Auth0](/es/docs/iamigrate/guides/migrate/firebase-to-auth0/) | Restablecer | Se trasladan los de SMS |
+| [Auth0](/es/docs/iamigrate/guides/migrate/firebase-to-auth0/) | Restablecer, o comprobar al primer inicio de sesión | Se trasladan los de SMS |
 | [AWS Cognito](/es/docs/iamigrate/guides/migrate/firebase-to-cognito/) | Restablecer, o trigger de Lambda | Volver a registrar |
 | [Keycloak](/es/docs/iamigrate/guides/migrate/firebase-to-keycloak/) | Restablecer | Volver a registrar |
-| [Ory Kratos](/es/docs/iamigrate/guides/migrate/firebase-to-kratos/) | Restablecer | Volver a registrar |
+| [Ory Kratos](/es/docs/iamigrate/guides/migrate/firebase-to-kratos/) | Restablecer, o comprobar al primer inicio de sesión | Volver a registrar |
 
 ### Desde Keycloak
 
@@ -94,7 +94,7 @@ en `roles.cmf.jsonl`. Después indica en cada registro de usuario su lugar en el
 | [Auth0](/es/docs/iamigrate/guides/migrate/keycloak-to-auth0/) | Se conservan | Se trasladan los TOTP |
 | [AWS Cognito](/es/docs/iamigrate/guides/migrate/keycloak-to-cognito/) | Restablecer, o trigger de Lambda | Volver a registrar |
 | [Firebase](/es/docs/iamigrate/guides/migrate/keycloak-to-firebase/) | Restablecer | Volver a registrar |
-| [Ory Kratos](/es/docs/iamigrate/guides/migrate/keycloak-to-kratos/) | Se conservan en parte (solo Argon2) | TOTP bloquea la importación; volver a registrar |
+| [Ory Kratos](/es/docs/iamigrate/guides/migrate/keycloak-to-kratos/) | Se conserva Argon2; el resto se comprueba al iniciar sesión o se restablece | TOTP bloquea la importación; volver a registrar |
 
 ### Desde Ory Kratos
 

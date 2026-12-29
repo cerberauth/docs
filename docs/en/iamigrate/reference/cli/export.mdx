@@ -3,7 +3,7 @@ title: export
 description: Export identities from a source into CMF.
 ---
 
-Runs a source connector and writes `users.cmf.jsonl.gz`, `manifest.json`, and a scaffolded `mapping.yaml` to the output directory. Seven sources are supported: `flatfile`, a generic CSV/JSON file using a recognized column convention (`source_id`, `email`, `given_name`, `family_name`, `username`, `locale`, `blocked`, `password`, `password_algorithm`); `kratos`, which streams every identity out of a running Ory Kratos instance via its Admin API, including its bcrypt/argon2id password hash; `keycloak`, which reads a `kc.sh export` realm file or directory (the Admin API never returns password hashes, so a live-instance export isn't possible); `firebase`, which pages through a Firebase Authentication project's accounts via the Identity Toolkit API, and needs the project's password hash parameters from the Firebase console to make the exported scrypt hashes portable; and `auth0`, which runs a user export job on an Auth0 tenant and exports every user, with the attributes you choose, but **without passwords**, since Auth0 never returns password hashes through its API; and `azure-ad-b2c`, which pages through an Azure AD B2C tenant's users via Microsoft Graph, also **without passwords**, since Graph never returns them. A file with other column names, or nested JSON, needs a `--mapping` (or a [`prepare`](/docs/iamigrate/reference/cli/prepare/) step first). Any other flat-file column, or Keycloak attribute, is passed through as `app_metadata`/`user_metadata` and flagged as a manual mapping step rather than silently dropped. `sql` runs a query over an application's own database, one row per user, and maps its columns like a flat file's: see [Export users from a SQL database](/docs/iamigrate/guides/export/sql/).
+Runs a source connector and writes `users.cmf.jsonl.gz`, `manifest.json`, and a scaffolded `mapping.yaml` to the output directory. Besides [LDAP and Active Directory](/docs/iamigrate/guides/export/ldap/), [SCIM 2.0](/docs/iamigrate/guides/export/scim/), [SAP Customer Data Cloud](/docs/iamigrate/guides/export/sap-cdc/) and [application databases](/docs/iamigrate/guides/export/applications/), these sources are supported: `flatfile`, a generic CSV/JSON file using a recognized column convention (`source_id`, `email`, `given_name`, `family_name`, `username`, `locale`, `blocked`, `password`, `password_algorithm`); `kratos`, which streams every identity out of a running Ory Kratos instance via its Admin API, including its bcrypt/argon2id password hash; `keycloak`, which reads a `kc.sh export` realm file or directory (the Admin API never returns password hashes, so a live-instance export isn't possible); `firebase`, which pages through a Firebase Authentication project's accounts via the Identity Toolkit API, and needs the project's password hash parameters from the Firebase console to make the exported scrypt hashes portable; and `auth0`, which runs a user export job on an Auth0 tenant and exports every user, with the attributes you choose, but **without passwords**, since Auth0 never returns password hashes through its API; and `azure-ad-b2c`, which pages through an Azure AD B2C tenant's users via Microsoft Graph, also **without passwords**, since Graph never returns them. A file with other column names, or nested JSON, needs a `--mapping` (or a [`prepare`](/docs/iamigrate/reference/cli/prepare/) step first). Any other flat-file column, or Keycloak attribute, is passed through as `app_metadata`/`user_metadata` and flagged as a manual mapping step rather than silently dropped. `sql` runs a query over an application's own database, one row per user, and maps its columns like a flat file's: see [Export users from a SQL database](/docs/iamigrate/guides/export/sql/).
 
 For what a Kratos export includes and leaves out, see [Export users from Ory Kratos](/docs/iamigrate/guides/export/kratos/). For Keycloak, see [Export users from Keycloak](/docs/iamigrate/guides/export/keycloak/). For Firebase, see [Export users from Firebase](/docs/iamigrate/guides/export/firebase/). For Auth0, including how to get the password hashes from Auth0 support, see [Export users from Auth0](/docs/iamigrate/guides/export/auth0/). For Azure AD B2C, see [Export users from Azure AD B2C](/docs/iamigrate/guides/export/azure-ad-b2c/).
 
@@ -35,21 +35,28 @@ AUTH0_DOMAIN=acme.us.auth0.com AUTH0_TOKEN=... iamigrate export --source auth0 \
 # or, from an Azure AD B2C tenant (no passwords), keeping out administrators and guests
 AZURE_TENANT_ID=acme.onmicrosoft.com AZURE_CLIENT_ID=... AZURE_CLIENT_SECRET=... iamigrate export --source azure-ad-b2c \
   --filter "creationType eq 'LocalAccount'" --out ./export/
+
+# or, from an LDAP directory
+LDAP_BIND_PASSWORD=... iamigrate export --source ldap --url ldaps://ldap.example.com --base-dn dc=example,dc=com \
+  --bind-dn cn=migration,dc=example,dc=com --groups-as none --out ./export/
+
+# or, from an application's database
+SQL_DSN='user:password@tcp(db:3306)/app' iamigrate export --source drupal --driver mysql --out ./export/
 ```
 
 ## Flags
 
 | Flag | Description |
 | --- | --- |
-| `--source` | Source connector name: `flatfile` \| `sql` \| `kratos` \| `keycloak` \| `firebase` \| `auth0` \| `azure-ad-b2c` (required) |
+| `--source` | Source connector name (required): `flatfile`, `sql`, `kratos`, `keycloak`, `firebase`, `auth0`, `azure-ad-b2c`, `ldap`, `activedirectory`, `scim`, `sap-cdc`, or an [application](/docs/iamigrate/guides/export/applications/): `aspnet-identity`, `authjs`, `authjs-prisma`, `devise`, `django`, `drupal`, `forgejo`, `gitea`, `gitlab`, `joomla`, `laravel`, `mediawiki`, `medusa`, `mybb`, `nextcloud`, `opencart`, `owncloud`, `prestashop`, `smf`, `spring-security`, `suitecrm`, `xenforo` |
 | `--in` | Input file path (flatfile source), or `kc.sh export` realm file or directory (keycloak source) |
 | `--format` | Input format: `csv` \| `json` (default `csv`, flatfile source) |
-| `--mapping` | `mapping.yaml` renaming and transforming the file's own columns into the recognized ones, for a file that doesn't follow the column convention; see [`prepare`](/docs/iamigrate/reference/cli/prepare/) for its format. Its custom `transforms`, `export.record`, `id.source`, `hash.detect`, `export.user` and `ids.target` apply too: see [`mapping.yaml`](/docs/iamigrate/reference/mapping/) (flatfile and sql sources) |
+| `--mapping` | `mapping.yaml` renaming and transforming the file's own columns into the recognized ones, for a file that doesn't follow the column convention; see [`prepare`](/docs/iamigrate/reference/cli/prepare/) for its format. Its custom `transforms`, `export.record`, `id.source`, `hash.detect`, `export.user` and `ids.target` apply too: see [`mapping.yaml`](/docs/iamigrate/reference/mapping/) (flatfile and sql sources). Also sign-in types (azure-ad-b2c source) and attributes (ldap and activedirectory sources) |
 | `--organizations` | Organizations file (CSV or JSON, by its extension), mapped by the `organizations` section of `--mapping`, written to `organizations.cmf.jsonl` (flatfile source) |
 | `--roles` | Roles file, mapped by the `roles` section of `--mapping`, written to `roles.cmf.jsonl` (flatfile source) |
 | `--memberships` | Memberships file, one row per user, organization and role (`user_id`, `organization`, `role`), mapped by the `memberships` section of `--mapping` and joined into the users (flatfile source). See [Export from CSV or JSON files](/docs/iamigrate/guides/export/flatfile/) |
-| `--driver` | Database engine: `sqlite` (required, no default; sql source) |
-| `--dsn` | Database DSN, in the engine's own syntax. Also read from `--dsn-file`, else `$SQL_DSN`; never logged (sql source) |
+| `--driver` | Database engine: `mysql`, `postgres`, `sqlite` or `sqlserver` (required, no default; sql and application sources) |
+| `--dsn` | Database DSN, in the engine's own syntax, or a [secret reference](/docs/iamigrate/reference/secrets/) to it. Also read from `--dsn-file`, else `$SQL_DSN`; never logged (sql and application sources) |
 | `--dsn-file` | File holding the DSN, e.g. a mounted secret. Exclusive with `--dsn` (sql source) |
 | `--query` | SQL selecting the users, one row each, or `@file.sql`. Its column names are the source fields of `--mapping` (sql source) |
 | `--organizations-query`, `--roles-query` | SQL (or `@file.sql`) selecting the organizations or roles, mapped by the `organizations` or `roles` section of `--mapping` (sql source) |
@@ -68,12 +75,27 @@ AZURE_TENANT_ID=acme.onmicrosoft.com AZURE_CLIENT_ID=... AZURE_CLIENT_SECRET=...
 | `--client-id` | Machine-to-Machine application client ID, to get a token via client credentials (or `$AUTH0_CLIENT_ID`; auth0 source), or app registration client ID (or `$AZURE_CLIENT_ID`; azure-ad-b2c source) |
 | `--client-secret` | Machine-to-Machine application client secret (or `$AUTH0_CLIENT_SECRET`; auth0 source), or app registration client secret (or `$AZURE_CLIENT_SECRET`; azure-ad-b2c source) |
 | `--connection-id` | Export only the users of this Auth0 connection, e.g. `con_xxx` (default: every connection; auth0 source) |
-| `--fields` | Export only these Auth0 user attributes, comma-separated: `email`, `email_verified`, `username`, `phone_number`, `phone_verified`, `given_name`, `family_name`, `name`, `nickname`, `picture`, `blocked`, `app_metadata`, `user_metadata`. `user_id` is always exported. Default: all of them (auth0 source) |
-| `--limit` | Export at most this many users, to try an export on a sample (default: no limit; auth0 and azure-ad-b2c sources) |
+| `--fields` | Export only these Auth0 user attributes, comma-separated: `email`, `email_verified`, `username`, `phone_number`, `phone_verified`, `given_name`, `family_name`, `name`, `nickname`, `picture`, `blocked`, `app_metadata`, `user_metadata`, `identities`. `user_id` is always exported. Default: all of them (auth0 source) |
+| `--limit` | Export at most this many users, to try an export on a sample (default: no limit; auth0, azure-ad-b2c and sap-cdc sources) |
 | `--tenant` | Azure AD B2C tenant domain or directory ID (or `$AZURE_TENANT_ID`; azure-ad-b2c source) |
-| `--filter` | OData `$filter` limiting the exported users, e.g. `creationType eq 'LocalAccount'` (default: every user; azure-ad-b2c source) |
+| `--filter` | OData `$filter`, e.g. `creationType eq 'LocalAccount'` (azure-ad-b2c source), or LDAP filter (ldap source, default `(objectClass=inetOrgPerson)`) limiting the exported users |
 | `--extension-attributes` | B2C custom attributes to export into `user_metadata`, by Graph name, comma-separated: `extension_<app ID>_<name>` (azure-ad-b2c source) |
+| `--with-organizations` | Also export organizations, roles and memberships; Identity Platform tenants are Firebase's organizations (auth0, keycloak and firebase sources) |
+| `--groups-as-organizations`, `--client-roles` | Take the organizations from the top-level groups, or also export the roles of your own clients (keycloak source, with `--with-organizations`) |
+| `--url` | Directory URL, `ldaps://host[:port]` or `ldap://host[:port]` with `--starttls` (ldap and activedirectory sources), or SCIM base URL (or `$SCIM_URL`) |
+| `--base-dn`, `--bind-dn`, `--bind-password` | Search base, and the DN and password to bind as (or `$LDAP_BIND_PASSWORD`; default: anonymous). Ldap and activedirectory sources |
+| `--starttls`, `--insecure`, `--ca-file` | TLS upgrade, no TLS at all, or private certificate authorities (ldap and activedirectory sources) |
+| `--groups-as` | What the directory's groups become: `organizations`, `roles` or `none` (required; ldap, activedirectory and scim sources) |
+| `--group-base-dn`, `--group-filter` | Where and which groups are searched (ldap and activedirectory sources) |
+| `--token`, `--token-url`, `--client-id`, `--client-secret`, `--scope` | SCIM bearer token (or `$SCIM_TOKEN`), or OAuth client credentials (or `$SCIM_TOKEN_URL`, `$SCIM_CLIENT_ID`, `$SCIM_CLIENT_SECRET`) and scopes (scim source) |
+| `--api-key`, `--data-center`, `--user-key`, `--secret` | Site and application credentials (or `$SAP_CDC_API_KEY`, `$SAP_CDC_DATA_CENTER`, `$SAP_CDC_USER_KEY`, `$SAP_CDC_SECRET`; sap-cdc source) |
+| `--count-tfa` | Count the accounts' second factors as non-portable, one request per account (sap-cdc source) |
+| `--table-prefix` | Prefix of the application's table names, when not the one it installs with (application sources) |
+| `--app-secret` | The application's own secret its password hashes depend on (or `$APP_SECRET`; `prestashop` and `devise` sources) |
 | `--no-gzip` | Write `users.cmf.jsonl` uncompressed instead of `users.cmf.jsonl.gz`. Every command that reads `--in` accepts either. |
+| `--encrypt` | Encrypt the files written to this recipient, repeatable (see [Encrypted files](/docs/iamigrate/reference/encryption/)) |
+| `--identity` | age identity file, or a [secret reference](/docs/iamigrate/reference/secrets/) to it, to read encrypted files, repeatable |
+| `--allow-plaintext` | Allow writing cleartext passwords or the answer key to a remote URI without `--encrypt` |
 | `--hooks` | `hooks.yaml` path: the `export.after` [event](/docs/iamigrate/reference/hooks/events/), and the handlers of the `--mapping`'s custom transforms and export strategies (optional) |
 
 ## Output

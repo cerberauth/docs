@@ -18,7 +18,7 @@ Kratos no tiene un trabajo de importación masiva. `iamigrate import kratos` cre
 3. Descarta los factores de MFA que Kratos no puede importar y marca al usuario para seguimiento.
 4. Anota el resultado en `import-report.json`. Un usuario que falla queda registrado y la ejecución continúa.
 
-Kratos no tiene organizaciones ni roles integrados (esos viven en Ory Permissions), así que `organizations.cmf.jsonl` y `roles.cmf.jsonl` no se importan.
+Kratos no tiene organizaciones ni roles integrados (esos viven en Ory Permissions), así que `organizations.cmf.jsonl` y `roles.cmf.jsonl` no se importan, y `validate` señala como problemas las pertenencias de los usuarios.
 
 ## Requisitos previos
 
@@ -136,8 +136,8 @@ iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target kratos
 
 `validate` comprueba cada usuario contra lo que Kratos puede importar:
 
-- **Algoritmos de contraseña:** solo se admiten `bcrypt` y `argon2`. Todos los demás se notifican, por ejemplo `unsupported password algorithm "pbkdf2"`.
-- **MFA:** se notifica un factor portable que Kratos no pueda importar. `sms`, `email` y `push` fallan con `unsupported MFA type "sms"` y similares. Esos usuarios se importan igualmente, sin el factor.
+- **Algoritmos de contraseña:** solo se admiten `bcrypt` y `argon2`. Todos los demás se notifican, por ejemplo `password.algorithm unsupported by target (value="pbkdf2")`.
+- **MFA:** se notifica un factor portable que Kratos no pueda importar. `sms`, `email` y `push` fallan con `mfa_factors.type unsupported by target (value="sms")` y similares. Esos usuarios se importan igualmente, sin el factor.
 
 Con los datos de prueba anteriores, espera problemas en los usuarios `sms` y `email`. Aquí son previsibles, ya que te ocuparás de esos usuarios en el paso 7.
 
@@ -231,7 +231,7 @@ Para obtener una lista que puedas pasar a una campaña de correo o a un script:
 jq -r '.requires_reenrollment[]?' fixtures/import-report.json > reenroll.txt
 ```
 
-Los usuarios cuyo algoritmo de hash no puede importar Kratos acaban en `failed`, no en `requires_password_reset`. Para importarlos de todos modos, haz que restablezcan su contraseña y después elimina `password` de sus registros CMF antes de importar, o márcalo con `"portable": false`.
+Los usuarios cuyo algoritmo de hash no puede importar Kratos acaban en `failed`, no en `requires_password_reset`. Para importarlos de todos modos, haz que restablezcan su contraseña y después elimina `password` de sus registros CMF antes de importar, o márcalo con `"portable": false`. Para conservar esas contraseñas, define `hash.translate: {strategy: lazy}`: consulta [Conservar las contraseñas que el destino no puede importar](/es/docs/iamigrate/guides/lazy-passwords/).
 
 ## 8. Verifica la importación
 
@@ -288,6 +288,12 @@ Cuando el ensayo salga bien, repite los pasos 3 a 8 con tus datos reales:
 5. Importa primero un pequeño lote canario y verifica sus inicios de sesión.
 6. Importa el resto, ejecuta `diff kratos` y ocúpate de las listas de seguimiento.
 
+## Identidades vinculadas y varios identificadores
+
+Cuando el esquema de identidad marca los elementos de un trait de tipo array como identificadores de contraseña (el esquema «multiple emails» de Ory), `import kratos` escribe en él todos los correos, y todos los teléfonos, el principal primero, de modo que cada uno inicia sesión con la misma contraseña. El trait se busca en el esquema (`items` con `format: email` o `tel`), o se nombra con `target_fields: [{cmf: emails, target: traits.<name>}]` en `mapping.yaml`.
+
+Los inicios de sesión sociales se asocian para los proveedores nombrados en `providers` del mapping. Consulta [Identidades vinculadas y varios identificadores](/es/docs/iamigrate/guides/linked-identities/).
+
 ## Resolución de problemas
 
 | Código de error / síntoma | Causa | Solución |
@@ -310,7 +316,7 @@ Esto es lo que además puede importar identidades, quién lo mantiene y hasta d�
 | [Admin API](https://www.ory.com/docs/kratos/manage-identities/import-user-accounts-identities) (`POST` y `PATCH /admin/identities` por lotes) | Ory (oficial) | Hashes: bcrypt, Argon2, MD5, SHA, SSHA, PBKDF2, scrypt, scrypt de Firebase, crypt(3) y HMAC, además de contraseñas en texto plano (todos aceptados por v1.3.1 y v26.2.0). También vínculos OIDC, y vínculos SAML a partir de v26.2.0. | La documentación de Ory menciona además la importación de TOTP, passkey y WebAuthn, pero v1.3.1 y v26.2.0 rechazan `totp`, `lookup_secret`, `webauthn` y `passkey` como campos desconocidos. Solo están en la rama principal, y v1.3.1 rechaza también `saml`. La documentación de Ory describe una opción `with_partial_inserts` para los lotes que ambas versiones rechazan como campo desconocido. Una identidad en conflicto dentro de un lote falla sola en v26.2.0, pero en v1.3.1 deja sin guardar el lote completo mientras la respuesta sigue indicando que las demás se han creado. Ninguna de las dos versiones acepta un `id` elegido, y v26.2.0 acepta un `external_id`. Ory aconseja precalcular los hashes a partir de 20 contraseñas en texto plano para evitar tiempos de espera agotados. |
 | [Webhook de migración de contraseñas](https://www.ory.com/docs/kratos/manage-identities/import-user-accounts-identities) | Ory (oficial) | Importa identidades sin hash y después pide a tu endpoint que verifique la contraseña en el primer inicio de sesión. Una contraseña incorrecta se rechaza. Con una correcta se guarda el hash y no se vuelve a llamar al endpoint para esa identidad (probado en v26.2.0). | Necesita un endpoint que pueda comprobar las contraseñas heredadas hasta que todos los usuarios hayan iniciado sesión, y ese endpoint recibe la contraseña en texto plano. |
 | [Migrar desde Auth0](https://www.ory.com/docs/migrate-to-ory/migrate-from-auth0) | Ory (oficial) | Un script que convierte en identidades una exportación de Auth0 y el archivo de hashes del soporte de Auth0. | Auth0 como único origen. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Traduce CMF de cualquier origen a identidades para el esquema que indiques. `validate` comprueba el archivo sin conexión y `diff` comprueba la instancia después. | Solo hashes `bcrypt` y `argon2id`, sin segundos factores (v1.3.1 y v26.2.0 rechazan los payloads de TOTP y de códigos de recuperación, así que esos usuarios no se crean), sin vínculos sociales, sin contraseñas en texto plano y un `POST` por identidad. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Traduce CMF de cualquier origen a identidades para el esquema que indiques. `validate` comprueba el archivo sin conexión y `diff` comprueba la instancia después. | Solo hashes `bcrypt` y `argon2id`, sin segundos factores (v1.3.1 y v26.2.0 rechazan los payloads de TOTP y de códigos de recuperación, así que esos usuarios no se crean), vínculos sociales solo para los proveedores que indiques, sin contraseñas en texto plano y un `POST` por identidad. |
 
 Si puedes escribir tú el JSON de las identidades, las herramientas de Ory importan más que iamigrate. Usa iamigrate cuando los usuarios vengan de otro proveedor y quieras que la conversión, la comprobación previa y el contraste posterior te los den hechos.
 

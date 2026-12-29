@@ -1,0 +1,255 @@
+---
+title: Importer des utilisateurs dans Firebase Authentication
+description: Guide pas à pas pour importer des utilisateurs et des hachages de mots de passe dans un projet Firebase Authentication avec iamigrate, avec ce qui n'est pas transféré.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide détaille un import complet dans Firebase Authentication : préparer le projet, répéter avec des utilisateurs synthétiques, valider, importer, vérifier les connexions, et traiter les utilisateurs que Firebase ne peut pas prendre tels quels.
+
+La répétition utilise `iamigrate testdata generate`, vous pouvez donc dérouler tout le processus sur un projet Firebase jetable avant de toucher à des données réelles. Une fois qu'il fonctionne de bout en bout, remplacez le jeu de test par votre propre export CMF (voir l'[étape 9](#9-exécuter-la-migration-réelle)).
+
+## Comment fonctionne l'import dans Firebase
+
+`iamigrate import firebase` utilise l'endpoint en masse d'Identity Toolkit, `accounts:batchCreate`, qui accepte jusqu'à 1 000 comptes par requête. Pour chaque utilisateur CMF, il :
+
+1. Construit l'e-mail, le numéro de téléphone, le nom d'affichage, la photo, l'état désactivé et les claims personnalisés du compte à partir de l'enregistrement CMF, et conserve le `source_id` CMF comme uid Firebase.
+2. Convertit le hachage de mot de passe en `passwordHash` et `salt` Firebase, pour que les utilisateurs gardent leur mot de passe actuel.
+3. Abandonne les facteurs MFA que Firebase ne peut pas importer et signale l'utilisateur pour un suivi.
+4. Enregistre le résultat dans `import-report.json`. Un utilisateur en échec est consigné et l'exécution continue.
+
+Une requête ne peut déclarer qu'un algorithme de hachage et un jeu de paramètres, iamigrate regroupe donc les utilisateurs selon les leurs et envoie chaque groupe dans ses propres lots. Firebase limite le débit des imports de comptes ; une requête limitée (`429`) ou indisponible (`503`) est réessayée jusqu'à cinq fois, avec un délai doublé à chaque fois, avant que ses utilisateurs ne soient signalés en échec.
+
+Firebase n'a ni organisations ni rôles : `organizations.cmf.jsonl` et `roles.cmf.jsonl` sont donc ignorés, et `validate` signale les appartenances des utilisateurs comme des problèmes.
+
+## Prérequis
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Un projet Firebase avec **Authentication** activé. **Utilisez un projet jetable pour la répétition.** Les utilisateurs importés y restent jusqu'à ce que vous les supprimiez.
+- Une clé de compte de service Google pour le projet, avec un rôle pouvant créer des utilisateurs, comme **Firebase Authentication Admin** (**Project settings → Service accounts → Generate new private key**). Vous pouvez aussi utiliser un token d'accès OAuth2, par exemple issu de `gcloud auth print-access-token`.
+- Pour le test de connexion de l'[étape 8](#8-vérifier-limport), la **Web API key** du projet (**Project settings → General**) et la méthode de connexion **Email/Password** activée.
+
+## 1. Pointer iamigrate vers le projet
+
+```sh
+export FIREBASE_PROJECT_ID=acme-rehearsal
+export GOOGLE_APPLICATION_CREDENTIALS=./service-account.json
+```
+
+`import firebase`, `diff firebase` et `export --source firebase` lisent tous ces variables (vous pouvez passer `--project`, `--service-account` ou `--access-token` à la place). Sans identifiant de projet, le projet propre au compte de service est utilisé.
+
+Si `FIREBASE_AUTH_EMULATOR_HOST` est définie, comme le font les outils de Firebase, iamigrate dialogue avec l'émulateur Auth local et n'a besoin d'aucun identifiant, seulement d'un identifiant de projet.
+
+## 2. Générer un export de test représentatif
+
+Firebase importe les hachages bcrypt et scrypt, et les seconds facteurs SMS :
+
+```sh
+iamigrate testdata generate \
+  --count 100 \
+  --hash bcrypt:cost=10 \
+  --hash scrypt:cost=16384 \
+  --identifier email \
+  --identifier phone \
+  --mfa sms:rate=0.1 \
+  --mfa totp:rate=0.2 \
+  --seed 42 \
+  --out ./fixtures/
+```
+
+| Cas | Pourquoi c'est important pour Firebase |
+| --- | --- |
+| `bcrypt`, `scrypt` | Les hachages qu'iamigrate peut importer. Les utilisateurs gardent leur mot de passe. |
+| `--identifier email` / `phone` | Firebase connecte les utilisateurs avec un e-mail ou un numéro de téléphone. Un utilisateur sans aucun des deux ne peut pas être importé. |
+| `sms` | Le seul second facteur que Firebase peut importer. |
+| `totp` | MFA que Firebase ne peut pas importer. Les utilisateurs concernés nécessitent un suivi. |
+
+Pour voir le comportement d'autres algorithmes, ajoutez par exemple `--hash argon2` ou `--hash md5`. Ces utilisateurs échouent à la validation. Pour toutes les options, voir [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/). La commande écrit `users.cmf.jsonl.gz`, `manifest.json` et `answer-key.json`, qui contient le mot de passe en clair de chaque utilisateur pour que vous puissiez prouver qu'il peut se connecter. Gardez-le hors du contrôle de version.
+
+## 3. Examiner le manifeste
+
+```sh
+cat fixtures/manifest.json
+```
+
+Avec un export réel, c'est ici que vous découvrez à quels algorithmes vous avez affaire. Tout algorithme autre que `bcrypt` ou `scrypt` dans `hash_algorithm_counts` signifie des utilisateurs qui ne seront pas importés à moins que vous ne les traitiez d'abord (voir l'[étape 7](#7-traiter-les-utilisateurs-nécessitant-un-suivi)).
+
+## 4. Valider par rapport à Firebase (aucun appel réseau)
+
+```sh
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target firebase
+```
+
+`validate` vérifie chaque utilisateur par rapport à ce que Firebase peut importer :
+
+- **Algorithmes de mot de passe :** seuls `bcrypt` et `scrypt` sont pris en charge, et le hachage doit pouvoir être converti. Un hachage scrypt a besoin de son sel et de ses paramètres de coût ; un hachage scrypt de la variante Firebase a besoin de la clé de signature, du séparateur de sel, des rounds et du coût mémoire du projet. Les autres algorithmes sont signalés, par exemple `password.algorithm unsupported by target (value="md5")`.
+- **MFA :** un facteur portable autre que `sms` est signalé. Ces utilisateurs sont tout de même importés, sans le facteur.
+- **Identifiant de connexion :** un utilisateur a besoin d'un e-mail ou d'un numéro de téléphone. Les e-mails doivent être des adresses valides, et les numéros de téléphone, facteurs `sms` compris, au format E.164 (`+14155550123`).
+- **Uid :** `source_id` devient l'uid Firebase, limité à 128 caractères.
+- **Claims personnalisés :** `app_metadata` devient les claims personnalisés de l'utilisateur. Sa forme sérialisée doit rester sous 1 000 caractères, et aucune clé ne peut être l'un des noms réservés (`sub`, `iss`, `aud`, `exp`, `iat`, `firebase` et les autres noms de claims OIDC).
+- **Doublons :** le même e-mail ou numéro de téléphone sur deux utilisateurs du fichier.
+
+Avec le jeu de test ci-dessus, attendez-vous à des problèmes pour les utilisateurs `totp`, que vous traiterez à l'étape 7.
+
+## 5. Comprendre comment les hachages et les facteurs sont convertis
+
+Vous ne configurez rien à cette étape. Elle explique ce qui arrive dans Firebase, ce qui aide à lire le rapport d'import.
+
+### Hachages de mots de passe
+
+| Algorithme CMF | Résultat dans Firebase |
+| --- | --- |
+| `bcrypt` | Hachages `BCRYPT` |
+| `scrypt` avec `params.variant` `firebase` (issu d'un export Firebase) | Hachages `SCRYPT`, avec la clé de signature, le séparateur de sel, les rounds et le coût mémoire déclarés une fois par requête |
+| tout autre `scrypt` | Hachages `STANDARD_SCRYPT`, avec le coût (`N`), la taille de bloc et la parallélisation tirés de `params`, et la longueur de clé tirée du hachage |
+| `pbkdf2`, `argon2`, `md4`, `md5`, `sha1`, `sha256`, `sha512`, `hmac`, `ldap` | Non convertis. L'utilisateur **n'est pas créé** et est signalé en `TRANSLATION_ERROR` dans `failed`. Firebase peut en importer certains, mais iamigrate ne les mappe pas encore. |
+| Tout hachage marqué `portable: false` | L'utilisateur est créé sans mot de passe et listé dans `requires_password_reset` |
+
+### Facteurs MFA
+
+| Facteur CMF | Résultat dans Firebase |
+| --- | --- |
+| `sms` | Importé comme second facteur téléphone, avec sa date d'enrôlement lorsqu'elle est connue |
+| `totp`, `email`, `push`, `webauthn`, `recovery_codes` | Non importé. L'utilisateur est créé et listé dans `requires_reenrollment`. |
+
+### Profil
+
+| Champ CMF | Champ Firebase |
+| --- | --- |
+| `source_id` | `uid` |
+| Premier e-mail | `email` / `emailVerified` |
+| Premier numéro de téléphone | `phoneNumber` |
+| `profile.name`, sinon `given_name` et `family_name` | `displayName` |
+| `profile.picture` | `photoURL` |
+| `blocked: true` | `disabled: true` |
+| `app_metadata` | Claims personnalisés |
+
+Les éléments suivants **ne sont pas** importés : `username` (Firebase n'a pas de connexion par nom d'utilisateur), `user_metadata` (Firebase ne stocke pas de données de profil libres), les e-mails et numéros de téléphone supplémentaires, et `profile.locale`/`nickname`. Un utilisateur sans e-mail ni numéro de téléphone n'est pas créé, et est signalé en `TRANSLATION_ERROR`.
+
+## 6. Lancer l'import
+
+```sh
+iamigrate import firebase --in ./fixtures/users.cmf.jsonl.gz
+```
+
+```
+imported: 100 succeeded, 0 failed -> report fixtures/import-report.json
+```
+
+Le rapport est placé à côté de `--in` sauf si vous passez `--report`.
+
+<Aside type="caution">
+  La commande se termine avec le code `0` même lorsque des utilisateurs échouent. Vérifiez toujours le rapport, par exemple avec `jq '.failed | length' fixtures/import-report.json`, en particulier dans les scripts.
+</Aside>
+
+Firebase rejette un utilisateur dont l'uid ou l'e-mail existe déjà, et le rapport consigne le message de Firebase pour ce cas. Pour relancer un import sur des utilisateurs existants, passez `--upsert`, qui écrase les comptes de même uid.
+
+## 7. Traiter les utilisateurs nécessitant un suivi
+
+Ouvrez le rapport :
+
+```sh
+cat fixtures/import-report.json
+```
+
+Le rapport liste les utilisateurs par leur `source_id` CMF, qui est aussi leur uid Firebase.
+
+| Champ | Que faire |
+| --- | --- |
+| `failed` | Chaque entrée a un `source_id`, un `code` (`TRANSLATION_ERROR`, `REQUEST_ERROR`, ou `IMPORT_ERROR` pour un utilisateur rejeté par Firebase, ou le code propre à Firebase lorsque son message commence par un code) et un `message`. Voir [Dépannage](#dépannage). |
+| `requires_password_reset` | L'utilisateur a été créé sans mot de passe. Envoyez-lui un e-mail de réinitialisation, par exemple avec `generatePasswordResetLink` de l'Admin SDK. |
+| `requires_reenrollment` | Un second facteur a été abandonné. Demandez à l'utilisateur d'en configurer un à nouveau après connexion. |
+
+Pour obtenir une liste à fournir à une campagne d'e-mails ou à un script :
+
+```sh
+jq -r '.requires_password_reset[]?' fixtures/import-report.json > reset.txt
+```
+
+Les utilisateurs dont Firebase ne peut pas importer l'algorithme de hachage arrivent dans `failed`, pas dans `requires_password_reset`. Pour les importer malgré tout, faites-leur réinitialiser leur mot de passe, puis retirez le `password` de leurs enregistrements CMF avant l'import, ou marquez-le `"portable": false`.
+
+## 8. Vérifier l'import
+
+### Rapprocher avec le projet
+
+```sh
+iamigrate diff firebase --in ./fixtures/users.cmf.jsonl.gz
+```
+
+```
+users in CMF: 1000, found in target: 1000
+missing in target: 0, attribute drift: 0, no identifier: 0
+```
+
+Cette commande recherche chaque utilisateur par son e-mail, ou par son numéro de téléphone s'il n'en a pas, et signale ceux qui manquent, ainsi que tout écart entre `blocked` dans le CMF et l'indicateur `disabled` du compte, ou sur l'état de vérification de l'e-mail. Les utilisateurs de `failed` apparaissent ici comme manquants.
+
+### Prouver que les mots de passe fonctionnent
+
+La présence d'un utilisateur dans Firebase ne prouve pas que son hachage a été importé correctement. Choisissez au moins un utilisateur par algorithme dans `answer-key.json`, puis connectez-vous avec chacun à l'aide de la Web API key du projet :
+
+```sh
+ENTRY=$(jq -c 'first(.entries[] | select(.email))' fixtures/answer-key.json)
+EMAIL=$(jq -r .email <<<"$ENTRY")
+PASSWORD=$(jq -r .password <<<"$ENTRY")
+
+curl -s "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$FIREBASE_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p,returnSecureToken:true}')" \
+  | jq '{signed_in: (.idToken != null), error: .error.message}'
+```
+
+`"signed_in": true` montre que le hachage a été converti correctement. La requête choisit un utilisateur avec un e-mail, car les utilisateurs n'ayant qu'un téléphone ne peuvent pas se connecter avec un mot de passe.
+
+### Nettoyer la répétition
+
+Supprimez le projet de répétition dans la console Firebase, ou supprimez ses utilisateurs depuis **Authentication → Users**, ou avec `deleteUsers` de l'Admin SDK.
+
+## 9. Exécuter la migration réelle
+
+Une fois la répétition réussie, refaites les étapes 3 à 8 avec vos données réelles :
+
+1. Exportez votre source au format CMF avec [`iamigrate export`](/fr/docs/iamigrate/reference/cli/export/).
+2. Vérifiez `hash_algorithm_counts` dans `manifest.json`. Prévoyez des réinitialisations de mot de passe pour tous les utilisateurs dont l'algorithme n'est ni `bcrypt` ni `scrypt`.
+3. Déplacez dans `app_metadata` ce qui doit devenir un claim personnalisé ; `user_metadata` n'est pas importé.
+4. Lancez `validate` et examinez chaque problème signalé.
+5. Importez d'abord un petit lot pilote et vérifiez ses connexions.
+6. Importez le reste, puis lancez `diff firebase` et traitez les listes de suivi.
+
+## Identités liées et identifiants multiples
+
+Les connexions sociales d'un utilisateur sont rattachées pour les fournisseurs OAuth nommés dans la section `providers` du mapping. Les seconds mots de passe et les e-mails et téléphones supplémentaires nécessitent une stratégie : voir [Identités liées et identifiants multiples](/fr/docs/iamigrate/guides/linked-identities/).
+
+## Dépannage
+
+| Code d'erreur / symptôme | Cause | Correction |
+| --- | --- | --- |
+| `TRANSLATION_ERROR` … `not one of the Firebase import hashes` | L'algorithme de hachage n'est ni `bcrypt` ni `scrypt` | Réinitialisez les mots de passe de ces utilisateurs (voir l'[étape 7](#7-traiter-les-utilisateurs-nécessitant-un-suivi)) |
+| `TRANSLATION_ERROR` … `scrypt requires a salt` / `params.blockSize` | Il manque au hachage scrypt son sel ou ses paramètres de coût dans l'enregistrement CMF | Corrigez l'export pour que les hachages scrypt portent un sel et leurs paramètres |
+| `TRANSLATION_ERROR` … `neither an email nor a phone number` | L'utilisateur n'a rien pour se connecter dans Firebase | Ajoutez un e-mail ou un numéro de téléphone à l'enregistrement CMF |
+| `IMPORT_ERROR` mentionnant un compte existant ou un e-mail en double | Un utilisateur avec cet uid ou cet e-mail existe déjà, souvent d'une exécution antérieure | Relancez avec `--upsert`, ou supprimez les utilisateurs existants |
+| `IMPORT_ERROR` mentionnant un e-mail ou un numéro de téléphone | Il n'est pas dans un format que Firebase accepte | Lancez `validate` et corrigez ce qu'il signale |
+| `REQUEST_ERROR` … `status 403` | Les identifiants n'ont pas la permission sur le projet | Utilisez un compte de service avec **Firebase Authentication Admin**, et vérifiez `--project` |
+| `REQUEST_ERROR` … `status 429` | Firebase a continué à limiter l'import après cinq tentatives | Relancez pour les utilisateurs en échec avec des fichiers plus petits |
+| `--service-account (or GOOGLE_APPLICATION_CREDENTIALS), or --access-token ... is required` | Identifiants manquants | Définissez la variable d'environnement, ou passez l'option |
+| La connexion échoue avec le bon mot de passe | Les paramètres de hachage diffèrent de ceux que porte l'enregistrement CMF, ou la méthode de connexion Email/Password est désactivée | Vérifiez les méthodes de connexion du projet, puis réexportez avec les bonnes valeurs `--hash-*` |
+
+## Autres outils pour importer dans Firebase
+
+Les outils de Firebase appellent la même API d'import Identity Toolkit qu'iamigrate. Voici ce qui peut aussi faire l'import, qui le maintient et où cela s'arrête.
+
+| Outil | Maintenu par | Ce qu'il fait | Limites |
+| --- | --- | --- | --- |
+| [`firebase auth:import`](https://firebase.google.com/docs/cli/auth) | Google (officiel) | Importe un fichier JSON ou CSV. Algorithmes de hachage : BCRYPT, SCRYPT, STANDARD_SCRYPT, variantes HMAC, SHA, MD5 et PBKDF. Le JSON peut porter des claims personnalisés, des seconds facteurs et des fournisseurs de connexion liés d'une liste fixe de dix. | Un seul algorithme et jeu de paramètres par exécution, une source aux algorithmes mélangés doit donc être découpée à la main. Sans `--hash-algo`, il se contente d'avertir que les utilisateurs à mot de passe ne peuvent pas être importés. Vous préparez le fichier vous-même. |
+| [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/import-users) `importUsers` | Google (officiel) | La même API depuis votre propre code : jusqu'à 1 000 utilisateurs par appel, claims personnalisés, seconds facteurs téléphone et données de fournisseur. | D'après la documentation de Google, il ne vérifie pas les doublons : un uid identique remplace l'utilisateur existant, et un e-mail ou numéro en double crée un utilisateur supplémentaire. Le SDK refuse plus de 1 000 utilisateurs par appel. Le découpage en lots, les nouvelles tentatives et les rapports sont à votre charge. |
+| [Guide de migration d'Identity Platform](https://docs.cloud.google.com/identity-platform/docs/migrating-users) | Google (officiel) | Documente le même import pour l'édition Google Cloud du service. | Documentation uniquement. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Convertit le CMF de toute source, regroupe les utilisateurs par algorithme et paramètres de hachage, réessaie les requêtes limitées et conserve le `source_id` CMF comme uid. `validate` vérifie le fichier hors ligne, doublons compris, et `diff` contrôle ensuite le projet. | Uniquement les hachages `bcrypt` et `scrypt`, les seconds facteurs SMS, et les fournisseurs de connexion liés pour les seuls fournisseurs OAuth que vous nommez. |
+
+Si votre source hache avec `md5`, `sha256` ou `pbkdf2`, les outils de Firebase peuvent importer ces hachages alors qu'iamigrate ne le peut pas. Utilisez iamigrate lorsque les utilisateurs viennent d'un autre fournisseur, mélangent plusieurs algorithmes ou nécessitent un contrôle avant et après.
+
+## Voir aussi
+
+- [Exporter les utilisateurs de Firebase](/fr/docs/iamigrate/guides/export/firebase/)
+- [Référence de `import firebase`](/fr/docs/iamigrate/reference/cli/import-firebase/)
+- [Référence de `validate`](/fr/docs/iamigrate/reference/cli/validate/)
+- [Référence de `diff firebase`](/fr/docs/iamigrate/reference/cli/diff-firebase/)
+- [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/)

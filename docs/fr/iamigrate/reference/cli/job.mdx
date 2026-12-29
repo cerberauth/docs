@@ -1,0 +1,176 @@
+---
+title: job
+description: Exécutez export, validation, import et vérification comme un seul job reprenable.
+---
+
+Exécute toute la migration comme un seul job qui survit à un plantage ou à un redémarrage. Au lieu de quatre commandes que vous relancez à la main, un job passe par des états fixes, en enregistrant son état sur disque avant chaque étape :
+
+```
+queued → exporting → validating → importing → verifying → done
+                 any step that fails ↘ failed
+```
+
+| État | Étape |
+| --- | --- |
+| `exporting` | `export` depuis `--source` vers `--users`, puis `export.user` et `ids.target` du `--mapping`, le cas échéant. Sautée lorsque le job n'a pas de `--source` et part d'un fichier `--users` existant. |
+| `validating` | Les mêmes contrôles que [`validate`](/fr/docs/iamigrate/reference/cli/validate/). Tout problème fait échouer le job, sauf si un hook `validate.after` le rétrograde en avertissement ou en décide autrement. |
+| `importing` | `import` vers `--target`, avec `organizations.cmf.jsonl` et `roles.cmf.jsonl` lus à côté de `--users` s'ils sont présents. |
+| `verifying` | Les mêmes recherches que `diff`, avec les identifiants cibles de l'import pour `verify.lookup: {strategy: target_id}`. Un utilisateur manquant dans la cible, ou aux attributs divergents, fait échouer le job, sauf si un hook `verify.after` en décide autrement. Les utilisateurs que l'import a ignorés volontairement ne sont pas recherchés. |
+
+Si le processus meurt ou est interrompu (Ctrl-C et `SIGTERM` l'arrêtent proprement), le job reste dans l'état où il était. `job run` le reprend là et ne répète que cette étape et les suivantes. Les étapes déjà terminées ne sont pas refaites.
+
+## Reprendre un import
+
+Pour une cible Auth0, l'import est découpé en lots, et chaque lot est enregistré au fil du job : l'ID du job Auth0 dès que ce job existe, le résultat lorsqu'il se termine. Après un redémarrage, un lot terminé n'est pas soumis à nouveau, et un lot dont le job Auth0 tourne encore est attendu plutôt que resoumis (ce qui signalerait tous ses utilisateurs comme doublons). Un lot dont le job Auth0 s'est terminé en `failed` est soumis à nouveau. Si `--users` a changé depuis le début de l'import, le job échoue au lieu de faire correspondre les anciens points de reprise à d'autres utilisateurs.
+
+Les cibles Kratos, Keycloak, Firebase et Cognito n'ont pas de points de reprise. Un job interrompu pendant leur import relance tout l'import à la reprise : les utilisateurs créés avant l'interruption sont signalés comme déjà existants, et les autres sont créés.
+
+## Identifiants d'accès
+
+Les identifiants d'accès ne sont jamais stockés avec un job. Chaque étape les lit dans l'environnement, les mêmes variables doivent donc être définies pour `job run` que pour les autres commandes (`AUTH0_DOMAIN`, `AUTH0_TOKEN` ou `AUTH0_CLIENT_ID`/`AUTH0_CLIENT_SECRET`, `KRATOS_ADMIN_URL`, `KEYCLOAK_URL`/`KEYCLOAK_REALM` et un nom d'utilisateur/mot de passe ou un client ID/secret, `FIREBASE_PROJECT_ID` et `GOOGLE_APPLICATION_CREDENTIALS` ou `FIREBASE_ACCESS_TOKEN`, et `FIREBASE_HASH_SIGNER_KEY`/`FIREBASE_HASH_SALT_SEPARATOR`, `COGNITO_USER_POOL_ID`, `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` et éventuellement `AWS_SESSION_TOKEN`). `job create` vérifie qu'ils sont présents, une erreur apparaît ainsi avant un long export plutôt qu'après.
+
+## Usage
+
+```sh
+# queue a job, printing its ID
+id=$(iamigrate job create --source flatfile --in users.csv --target kratos --users ./work/users.cmf.jsonl.gz)
+
+iamigrate job run "$id"       # run it, or resume it after an interruption
+iamigrate job status "$id"    # where it is and what each step found
+```
+
+Lorsqu'une étape échoue, corrigez la cause et réessayez :
+
+```sh
+iamigrate job retry "$id"                       # try the failed step again
+iamigrate job retry "$id" --from exporting      # go further back, e.g. a validation problem that only re-exporting fixes
+iamigrate job run "$id"
+```
+
+`retry` sans `--from` conserve les résultats des étapes précédentes et les points de reprise des lots de l'import. `--from` supprime les résultats, et les points de reprise, de l'état auquel il revient et de toutes les étapes suivantes.
+
+Un job ne peut être piloté que par un seul `job run` à la fois ; un second reçoit `job is being run by another process`.
+
+## Commandes
+
+| Commande | Rôle |
+| --- | --- |
+| `job create` | Mettre un job en file et afficher son ID |
+| `job run <id>` | Exécuter un job jusqu'au bout, ou le reprendre. Sort avec un code non nul si le job échoue ou est interrompu |
+| `job retry <id>` | Remettre un job en échec dans un état, prêt pour `job run` |
+| `job deliver <id>` | Redistribuer les appels de hooks [durables](/fr/docs/iamigrate/reference/hooks/#distribution-durable) que le job a en attente. Sort avec un code non nul tant qu'il en reste |
+| `job status <id>` | Afficher l'état et le résultat de chaque étape terminée ; `--json` affiche l'enregistrement complet |
+| `job report <id>` | Afficher, en JSON, ce qu'ont trouvé les étapes d'un job terminé (`done` ou `failed`) |
+
+Toutes acceptent `--store` (par défaut `./jobs/`), où l'état des jobs est conservé, un `<id>.json` par job (voir [Stockage des jobs](#stockage-des-jobs)), `--api-url` et `--hooks`. `--dir` est l'ancien nom déprécié de `--store`.
+
+## Stockage des jobs
+
+`--store` est un répertoire local, donné comme chemin ou URI `file://`, ou l'URI d'un stockage distant, pour les jobs qui reprennent sur une autre machine, un runner de CI ou un conteneur redémarré, et pour les réplicas [`serve`](/fr/docs/iamigrate/reference/cli/serve/) qui partagent leurs jobs.
+
+Une seule exécution pilote un job à la fois : celle qui détient son verrou. Dans un répertoire local, c'est un verrou de fichier, que le système libère si le processus meurt. Dans un stockage distant, c'est un bail que l'exécution renouvelle tant qu'elle avance ; une exécution qui plante cesse de le renouveler, et le job peut être repris ailleurs 60 secondes plus tard. Une exécution qui perd son bail (elle s'est figée au-delà, et une autre a repris le job) s'arrête avant son enregistrement suivant. Chaque enregistrement est aussi conditionné à la version que l'exécution a lue en dernier, deux écrivains ne s'écrasent donc jamais.
+
+| Stockage | `--store` |
+| --- | --- |
+| Répertoire local | `./jobs/`, `file:///srv/jobs` |
+| [Google Cloud Storage](#google-cloud-storage) | `gs://bucket/prefix` |
+| [Amazon S3](#amazon-s3) | `s3://bucket/prefix` |
+| [Azure Blob Storage](#azure-blob-storage) | `azblob://container/prefix` |
+
+### Google Cloud Storage
+
+`gs://bucket/prefix` conserve chaque job comme l'objet `prefix/<id>.json`, et son bail comme `prefix/<id>.lease`. Les enregistrements et les baux sont conditionnés à la génération de l'objet (`ifGenerationMatch`, `0` pour créer un objet).
+
+Les identifiants d'accès sont un fichier de clé de compte de service à `$GOOGLE_APPLICATION_CREDENTIALS`, ou un token d'accès dans `$GOOGLE_OAUTH_ACCESS_TOKEN` (issu de `gcloud auth print-access-token`, qui expire après une heure). Le compte a besoin de `storage.objects.get`, `create`, `delete` et `list` sur le bucket, comme dans le rôle Storage Object User. Avec `$STORAGE_EMULATOR_HOST` définie, les requêtes vont vers cet émulateur (comme fake-gcs-server), sans identifiants.
+
+```sh
+iamigrate job --store gs://acme-migrations/jobs create --target kratos --users /srv/work/users.cmf.jsonl
+iamigrate job --store gs://acme-migrations/jobs run "$id"
+```
+
+### Amazon S3
+
+`s3://bucket/prefix` conserve chaque job comme l'objet `prefix/<id>.json`, et son bail comme `prefix/<id>.lease`. Les enregistrements et les baux sont des écritures conditionnelles (`If-None-Match: *` pour créer un objet, `If-Match` sur son ETag pour le remplacer). Un stockage compatible S3 qui les ignore est refusé à l'ouverture, avec une erreur qui l'indique.
+
+Les identifiants et réglages viennent des variables d'environnement que lisent les outils AWS : `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` pour des identifiants temporaires (`aws configure export-credentials --format env` les affiche pour un profil), `AWS_REGION` (ou `AWS_DEFAULT_REGION`, par défaut `us-east-1`), et `AWS_ENDPOINT_URL_S3` (ou `AWS_ENDPOINT_URL`) pour un stockage compatible S3 comme MinIO, qui est alors adressé en mode path-style. Les identifiants ont besoin de `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject` et `s3:ListBucket` sur le bucket et le préfixe.
+
+```sh
+iamigrate job --store s3://acme-migrations/jobs create --target kratos --users /srv/work/users.cmf.jsonl
+iamigrate job --store s3://acme-migrations/jobs run "$id"
+```
+
+### Azure Blob Storage
+
+`azblob://container/prefix` conserve chaque job comme le blob `prefix/<id>.json`. Les enregistrements sont conditionnés à l'ETag du blob (`If-Match`, ou `If-None-Match: *` pour en créer un), et le verrou d'un job est un bail de blob natif sur `prefix/<id>.lease`, renouvelé pendant l'exécution du job. Les baux Azure durent entre 15 et 60 secondes, le job d'une exécution plantée peut donc être repris ailleurs au plus tard une minute après.
+
+Les identifiants viennent de `$AZURE_STORAGE_CONNECTION_STRING`, ou de `$AZURE_STORAGE_ACCOUNT` avec `$AZURE_STORAGE_KEY` (la clé de compte) ou `$AZURE_STORAGE_SAS_TOKEN` (une signature d'accès partagé autorisant lecture, écriture, suppression et listage sur le conteneur). Pour Azurite, `AZURE_STORAGE_CONNECTION_STRING=UseDevelopmentStorage=true`.
+
+```sh
+iamigrate job --store azblob://migrations/jobs create --target kratos --users /srv/work/users.cmf.jsonl
+iamigrate job --store azblob://migrations/jobs run "$id"
+```
+
+## Publier les rapports
+
+`job create --publish <uri-prefix>` téléverse les rapports du job lorsqu'il se termine ou échoue, vers `<prefix>/<job-id>/` : un chemin, ou une [URI](/fr/docs/iamigrate/reference/files/) `s3://`, `gs://`, `azblob://` ou `sftp://`.
+
+```sh
+id=$(iamigrate job create --source flatfile --in users.csv --target kratos --users ./work/users.cmf.jsonl.gz \
+  --publish s3://audit-bucket/migrations --encrypt age:age1...)
+```
+
+- Il téléverse `job.json` (le résultat et les comptes), `manifest.json` (l'export), `validation.json` (problèmes et avertissements, le cas échéant), `report.json` (l'import) et `diff.json` (la vérification), aussi loin que le job est allé, puis `index.json` listant chaque fichier avec son SHA-256. L'index ne fait que nommer les fichiers, et reste lisible ; les rapports sont chiffrés pour les destinataires `--encrypt` lorsqu'il y en a.
+- `passwords.csv` et `answer-key.json`, lorsqu'ils se trouvent à côté du fichier `--users` du job, ne sont publiés que chiffrés : sans destinataire ils sont omis, et l'index l'indique.
+- Chaque fichier n'est visible qu'une fois complet, et relancer un job terminé (`job run <id>`) les téléverse à nouveau sous les mêmes noms. Un téléversement en échec est consigné, et ne change pas la façon dont le job s'est terminé.
+- Leur destination figure dans `job status` et `job status --json` (`published`), dans le rapport de l'API, et dans les données des événements `job.done` et `job.failed` (`published.location`, `published.files`).
+
+## Hooks
+
+Avec `--hooks hooks.yaml`, les jobs exécutés dans ce processus déclenchent des [hooks](/fr/docs/iamigrate/reference/hooks/) : `job.before_run` et les événements d'état autour de chaque étape, les événements d'export, de validation, d'import et de vérification des étapes, et les gestionnaires des [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) du `--mapping`.
+
+
+```sh
+iamigrate job --hooks hooks.yaml run "$id"
+```
+
+
+Les hooks ne sont pas stockés avec un job : passez `--hooks` à chaque `job run`, reprise comprise. Le job retient une empreinte du fichier, et `job status` liste une exécution avec une empreinte différente comme `changed`. Un job repris déclenche à nouveau ses événements, avec les mêmes ID d'événement. Un appel de hook qui a opposé son veto à une étape, a échoué, ou a échoué et a été ignoré est listé par `job status`, sous `hooks`, et les problèmes rétrogradés par la validation sous `warnings`. Les appels d'un événement de notification avec `delivery: durable` que leur gestionnaire a refusés restent sur le job, qui peut se terminer en `done` avec certains en attente ; `job status` les compte par hook, `job run` les redistribue, de même que `job deliver <id>`. `--hooks` ne se combine pas avec `--api-url` : les jobs d'un serveur déclenchent les hooks avec lesquels le serveur a été démarré.
+
+## Piloter un serveur
+
+Avec `--api-url` (ou `$IAMIGRATE_API_URL`), les commandes agissent sur les jobs d'un [`iamigrate serve`](/fr/docs/iamigrate/reference/cli/serve/) en service au lieu de les exécuter dans le processus, et `--store` est ignorée :
+
+```sh
+id=$(iamigrate job --api-url http://127.0.0.1:8080 create --target kratos --admin-url http://kratos:4434 --users /srv/work/users.cmf.jsonl)
+iamigrate job --api-url http://127.0.0.1:8080 run "$id"      # waits for the job to finish
+iamigrate job --api-url http://127.0.0.1:8080 report "$id"
+```
+
+Le serveur démarre un job dès sa création, `job run` ne fait donc que l'attendre et interroger son état ; l'interrompre laisse le job tourner. L'environnement propre au serveur fournit les identifiants d'accès, et `--users` et les autres chemins de fichiers sont des chemins sur le serveur. `$IAMIGRATE_API_TOKEN` est envoyé comme bearer token. `job retry` fonctionne de même : le serveur relance le job dès qu'il est remis en place, et `job run` l'attend.
+
+## Options de `job create`
+
+| Option | Description |
+| --- | --- |
+| `--target` | Connecteur cible : `auth0`, `kratos`, `keycloak`, `firebase`, `cognito`, `scim`, `sap-cdc` ou une [application](/fr/docs/iamigrate/guides/import/applications/) (obligatoire) |
+| `--users` | Fichier d'utilisateurs CMF, écrit par l'export et lu par les autres étapes ; compressé avec gzip s'il se termine par `.gz` (obligatoire) |
+| `--source` | Connecteur source, comme pour [`export --source`](/fr/docs/iamigrate/reference/cli/export/). Sans lui il n'y a pas d'export et `--users` doit déjà exister |
+| `--mapping` | Chemin du `mapping.yaml` |
+| `--upsert` | Autoriser une nouvelle exécution de l'import sur des utilisateurs existants : les mettre à jour (remplacer) au lieu de les mettre en échec. Pour un contrôle plus fin, voir [`conflict`](/fr/docs/iamigrate/reference/mapping/#conflict) (`merge`) dans le mapping et la stratégie [`import.conflict`](/fr/docs/iamigrate/reference/hooks/strategies/#importconflict) |
+| `--connection-id`, `--connection` | Connexion de base de données Auth0, par ID ou par nom (par défaut : l'unique du tenant). Mutuellement exclusives |
+| `--connection-config` | JSON de la connexion Auth0, pour resserrer les règles de nom d'utilisateur de `validate` |
+| `--in`, `--format`, `--source-mapping` | Entrée d'une source `flatfile` (`--in`, `--format csv\|json`, `--source-mapping`) ou `keycloak` (`--in`), comme pour [`export`](/fr/docs/iamigrate/reference/cli/export/) |
+| `--organizations`, `--roles`, `--memberships` | Fichiers des organisations, rôles et appartenances d'une source `flatfile`, comme pour [`export`](/fr/docs/iamigrate/reference/cli/export/) ; les organisations et les rôles sont écrits à côté de `--users` |
+| `--driver`, `--dsn-file`, `--query`, `--organizations-query`, `--roles-query`, `--memberships-query` | Moteur de base de données, fichier de DSN et requêtes de la source `sql`, comme pour [`export`](/fr/docs/iamigrate/reference/cli/export/). Le DSN n'est jamais stocké avec le job : sans `--dsn-file`, il est lu dans `$SQL_DSN` à chaque exécution d'une étape |
+| `--admin-url`, `--schema-id`, `--schema-file` | URL de l'Admin API de Kratos (ou `$KRATOS_ADMIN_URL`), ID du schéma d'identité, et JSON du schéma pour `validate` |
+| `--export-connection-id`, `--export-fields`, `--export-limit` | Options de la source Auth0 (`--export-limit` s'applique aussi à `azure-ad-b2c`), comme pour [`export`](/fr/docs/iamigrate/reference/cli/export/) |
+| `--tenant`, `--filter`, `--extension-attributes` | Options de la source Azure AD B2C, comme pour [`export`](/fr/docs/iamigrate/reference/cli/export/) ; le client ID et le secret viennent de l'environnement |
+| `--hash-rounds`, `--hash-mem-cost` | Paramètres scrypt du projet Firebase ; la clé de signature et le séparateur de sel viennent de l'environnement |
+| `--publish` | Lorsque le job se termine ou échoue, téléverser ses rapports sous `<prefix>/<job-id>/` (voir [Publier les rapports](#publier-les-rapports)) |
+| `--encrypt` | Chiffrer pour ces destinataires chaque fichier que le job écrit, répétable (voir [Fichiers chiffrés](/fr/docs/iamigrate/reference/encryption/)) ; `job run --identity` les relit |
+| `--export-organizations`, `--export-groups-as-organizations`, `--export-client-roles` | `true` pour exporter aussi les organisations, rôles et appartenances (sources auth0, keycloak et firebase ; les deux dernières pour keycloak uniquement) |
+| `--url`, `--base-dn`, `--bind-dn`, `--groups-as`, `--group-base-dn`, `--group-filter`, `--starttls`, `--insecure`, `--ca-file`, `--token-url` | Options LDAP et SCIM, comme pour [`export`](/fr/docs/iamigrate/reference/cli/export/) ; le mot de passe et les tokens viennent de l'environnement |
+| `--api-key`, `--data-center`, `--user-key` | Options SAP Customer Data Cloud ; le secret est lu dans `$SAP_CDC_SECRET` |
+| `--table-prefix` | Préfixe de tables d'une source application |
+| `--target-driver`, `--target-dsn-file`, `--target-tables`, `--target-table-prefix` | Base d'une cible application ; sans `--target-dsn-file`, le DSN est lu dans `$TARGET_SQL_DSN` |
+| `--user-pool-id`, `--region`, `--endpoint-url` | ID du user pool Cognito (ou `$COGNITO_USER_POOL_ID`), région AWS (par défaut : celle de l'ID du pool) et URL de l'API pour un émulateur ; les clés AWS viennent de l'environnement |

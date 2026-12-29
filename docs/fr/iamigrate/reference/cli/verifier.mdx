@@ -1,0 +1,34 @@
+---
+title: verifier
+description: Vérifiez, à la connexion, les mots de passe qu'un import n'a pas pu transférer.
+---
+
+Sert les comptes qu'un import avec la stratégie `lazy` a écrits dans `verifiers.jsonl`, pour que la cible puisse vérifier un mot de passe à la première connexion de l'utilisateur. Voir [Conserver les mots de passe que la cible ne peut pas importer](/fr/docs/iamigrate/guides/lazy-passwords/).
+
+## Usage
+
+```sh
+export IAMIGRATE_VERIFIER_TOKEN=$(openssl rand -hex 32)
+iamigrate verifier serve --table ./export/verifiers.jsonl --migrated ./migrated.jsonl
+
+iamigrate verifier pending --table ./export/verifiers.jsonl --migrated ./migrated.jsonl
+```
+
+## Commandes
+
+| Commande | Rôle |
+| --- | --- |
+| `verifier serve` | Répondre au hook de connexion de la cible : `POST /kratos`, `POST /auth0` et `POST /cognito`. Les requêtes portent `Authorization: Bearer <token>` |
+| `verifier pending` | Lister les comptes qui ne se sont pas encore connectés |
+
+`verifier serve` sert du HTTP simple : placez-le derrière TLS.
+
+## Options
+
+| Option | Commande | Description |
+| --- | --- | --- |
+| `--table` | les deux | Le `verifiers.jsonl` écrit par un import (obligatoire) |
+| `--migrated` | les deux | Fichier auquel chaque connexion réussie est ajoutée (par défaut `migrated.jsonl`) |
+| `--listen` | `serve` | Adresse d'écoute (par défaut `127.0.0.1:8090`) |
+| `--token-file` | `serve` | Fichier contenant le token que les hooks de connexion envoient (ou `$IAMIGRATE_VERIFIER_TOKEN`, ou une [référence de secret](/fr/docs/iamigrate/reference/secrets/)) |
+| `--identity` | les deux | Fichier d'identité age, pour lire une table [chiffrée](/fr/docs/iamigrate/reference/encryption/) |

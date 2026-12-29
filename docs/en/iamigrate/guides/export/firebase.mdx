@@ -132,11 +132,15 @@ cat export/manifest.json
 
 The Firebase uid becomes `source_id`, and is what import reports refer to.
 
+### Tenants
+
+With `--with-organizations`, the export also writes the Identity Platform tenants to `organizations.cmf.jsonl`, and exports each tenant's users as members of it, their source ID `<tenant>:<localId>`. Each tenant hashes passwords with its own parameters, read from the tenant when the caller has `firebaseauth.configs.getHashConfig`. Without it, its users' hashes are exported as non-portable. A job takes `--export-organizations true`.
+
 ### Not exported
 
-- **Linked sign-in providers** (`providerUserInfo`, e.g. a linked Google account). Only the email and phone they carry are kept.
+- **The provider configuration** behind [linked identities](/docs/iamigrate/guides/linked-identities/). Linked sign-in providers (`providerUserInfo`) are exported as `federated` identities, but the target needs the provider set up.
 - **Timestamps**, such as creation and last sign-in date, and the password's last update.
-- **Tenants.** Identity Platform multi-tenancy isn't supported; only the project's default tenant is read.
+- **Tenants**, without `--with-organizations`: only the default tenant is read.
 - **Anonymous and custom-token users**, skipped as above.
 
 ## 6. Prepare for import
@@ -172,9 +176,9 @@ Here is what else can export users from a project, who maintains it, and where i
 | [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/import-users) `listUsers` | Google (official) | The same data from your own code, with all linked providers and second factors. | You write the paging and the file. The hash and salt are returned only for accounts hashed with Firebase's scrypt, and are empty for the others. The project's hash parameters aren't returned. |
 | [`firebase-to-supabase`](https://github.com/supabase-community/firebase-to-supabase/tree/main/auth) | Supabase (community) | Exports users to JSON, then imports them into Supabase. | One direction: Supabase is the only target. |
 | [Skycloak's Firebase export](https://skycloak.io/blog/migrate-firebase-auth-to-keycloak/) | Skycloak (third party) | A Node.js export script written for a Keycloak migration. | Written for that one target. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Exports into CMF, and keeps the project's hash parameters with each hash so another provider can verify it. Without the signer key, every hash is marked non-portable. | Doesn't export linked providers or timestamps. TOTP enrollments are flagged non-portable, since Firebase never returns the secret. Only the default tenant. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Exports into CMF, and keeps the project's hash parameters with each hash so another provider can verify it. Without the signer key, every hash is marked non-portable. | Doesn't export timestamps. TOTP enrollments are flagged non-portable, since Firebase never returns the secret. |
 
-Firebase's own tools cover more of the account, such as linked providers and timestamps. iamigrate is the one that carries the hash parameters with the hash, so the export can move to any provider that supports the algorithm.
+Firebase's own tools cover more of the account, such as timestamps. iamigrate is the one that carries the hash parameters with the hash, so the export can move to any provider that supports the algorithm.
 
 ## See also
 

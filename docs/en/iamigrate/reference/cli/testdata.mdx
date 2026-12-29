@@ -28,6 +28,7 @@ iamigrate testdata generate \
 | --- | --- |
 | `--count` | Number of synthetic users to generate (default `100`) |
 | `--hash` | Repeatable: `<algo>:<params>`, e.g. `bcrypt:cost=10`. Algorithms are distributed evenly across generated users. At least one is required. |
+| `--linked` | Give users [linked identities](/docs/iamigrate/guides/linked-identities/), repeatable: `<kind>:rate=<0-1>`, kind `local` or `federated`, e.g. `local:rate=0.2` |
 | `--mfa` | Repeatable: `<type>:rate=<0-1>`, e.g. `totp:rate=0.3`. Multiple factors can co-occur on one user. |
 | `--identifier` | Repeatable: the login identifiers a user gets, `<kind>[+<kind>...]` with kind `email`, `username`, or `phone`, e.g. `username` or `email+phone`. Distributed round-robin across users, like `--hash`. Default `email`. |
 | `--locale` | Passed to the fake-data generator (default `en`) |
@@ -35,6 +36,8 @@ iamigrate testdata generate \
 | `--out` | Output directory (default `./fixtures/`) |
 | `--no-answer-key` | Skip writing `answer-key.json` |
 | `--no-gzip` | Write `users.cmf.jsonl` uncompressed instead of `users.cmf.jsonl.gz`. Fine for small fixtures; every command that reads `--in` accepts either. |
+| `--encrypt` | Encrypt the files written to this recipient, repeatable (see [Encrypted files](/docs/iamigrate/reference/encryption/)) |
+| `--allow-plaintext` | Allow writing cleartext passwords or the answer key to a remote URI without `--encrypt` |
 
 ## Output
 

@@ -1,0 +1,52 @@
+---
+title: Exportar usuarios desde LDAP y Active Directory
+description: Exporta a CMF usuarios y grupos de OpenLDAP, 389 Directory Server, Active Directory y otros directorios LDAP.
+---
+
+import { Aside } from '@/components/docs';
+
+`export --source ldap` lee los usuarios de OpenLDAP, 389 Directory Server y otros directorios LDAP, página a página. `export --source activedirectory` es el mismo origen con los atributos de Active Directory, y admite las mismas opciones.
+
+## LDAP
+
+```sh
+export LDAP_BIND_PASSWORD=...
+iamigrate export --source ldap --url ldaps://ldap.example.com --base-dn dc=example,dc=com \
+  --bind-dn cn=migration,dc=example,dc=com --groups-as organizations --out ./export/
+```
+
+- La conexión debe ser `ldaps://` o usar `--starttls`, salvo que indiques `--insecure` para conectar sin TLS. `--ca-file` indica una autoridad de certificación privada.
+- El DN de autenticación necesita poder leer `userPassword`; si no, los usuarios salen sin contraseña. Se trasladan `{SSHA}` y los demás resúmenes de RFC 2307, `{PBKDF2...}` (OpenLDAP y 389 DS), `{ARGON2}` y bcrypt con `{CRYPT}`. Los demás hashes se marcan como no portables, y los valores en texto plano nunca se exportan.
+- `--filter` selecciona los usuarios (predeterminado `(objectClass=inetOrgPerson)`).
+- Los atributos se asignan como en `inetOrgPerson` (`mail`, `uid`, `givenName`, `sn`, `telephoneNumber`, `mobile`), `entryUUID` o `nsUniqueId` es el ID de origen, y las cuentas bloqueadas quedan como `blocked`.
+- `--groups-as organizations|roles|none` indica en qué se convierten las entradas `groupOfNames`, `groupOfUniqueNames` y `posixGroup`. `--group-base-dn` y `--group-filter` eligen otras. No se siguen los grupos anidados.
+
+Un [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/) pasado con `--mapping` cambia cualquier asignación de atributos; sus campos de origen son nombres de atributo (`mail.1` para un segundo valor, `dn`):
+
+```yaml
+fields:
+  - {source: employeeNumber, cmf: source_id}
+  - {source: departmentNumber, cmf: app_metadata.department}
+```
+
+## Active Directory
+
+```sh
+export LDAP_BIND_PASSWORD=...
+iamigrate export --source activedirectory --url ldaps://dc.corp.example.com --base-dn DC=corp,DC=example,DC=com \
+  --bind-dn migration@corp.example.com --groups-as roles --out ./export/
+```
+
+<Aside type="caution">
+  Active Directory nunca entrega las contraseñas por LDAP, así que los usuarios salen sin ella y figuran en `requires_password_reset` del manifiesto. Prevé un restablecimiento.
+</Aside>
+
+- `objectGUID` es el ID de origen. `mail` es el correo (`userPrincipalName` cuando no hay; si lo hay, se guarda en `app_metadata.user_principal_name`) y `sAMAccountName` el nombre de usuario.
+- Las cuentas deshabilitadas y bloqueadas quedan como `blocked`.
+- Se siguen los grupos anidados: un usuario pertenece a todos los grupos en los que está directamente o a través de otros grupos (salvo su grupo principal, como Domain Users).
+- La autenticación es un simple bind sobre LDAPS. Kerberos (GSSAPI) no está admitido.
+
+## Siguientes pasos
+
+- [Referencia de `export`](/es/docs/iamigrate/reference/cli/export/) para ver todas las opciones.
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/) para comprobar el archivo contra tu destino.

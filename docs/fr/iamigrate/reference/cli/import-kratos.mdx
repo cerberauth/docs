@@ -1,0 +1,41 @@
+---
+title: import kratos
+description: Créez des identités Ory Kratos à partir d'un fichier CMF via l'Admin API.
+---
+
+import { Aside } from '@/components/docs';
+
+Lit un fichier CMF en flux et crée une identité par utilisateur via `POST /admin/identities` sur l'instance Kratos à `--admin-url`. Kratos n'a pas de job d'import en masse comme celui d'Auth0, les identités sont donc créées une à une ; une identité en échec est consignée dans `import-report.json` sans arrêter l'exécution.
+
+Kratos génère l'identifiant de chaque identité, un `target_ids` CMF ne peut donc pas le choisir (`validate` en rejette un). `target_ids` du rapport associe le `source_id` de chaque utilisateur importé à l'ID d'identité que Kratos lui a donné, pour `diff --report` et vos propres enregistrements.
+
+Avec un `--mapping`, l'import applique ses `target_fields`, routes `metadata`, `conflict` et [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) d'import. Les utilisateurs ignorés volontairement, par un hook `import.user` ou `conflict: {on_duplicate: skip}`, sont listés sous `skipped` dans le rapport plutôt que sous `failed`. Une identité qui existe déjà échoue, sauf si `--upsert` ou `conflict: {on_duplicate: upsert}` du mapping la remplace, si `merge` fusionne dans celle-ci, ou si un gestionnaire [`import.conflict`](/fr/docs/iamigrate/reference/hooks/strategies/#importconflict) décide pour chacune ; celles mises à jour sont listées sous `upserted` ou `merged`.
+
+Pour un parcours pas à pas, avec les exigences du schéma d'identité et la vérification des connexions, voir [Importer des utilisateurs dans Ory Kratos](/fr/docs/iamigrate/guides/import/kratos/).
+
+## Usage
+
+```sh
+export KRATOS_ADMIN_URL=http://127.0.0.1:4434
+
+iamigrate import kratos --in users.cmf.jsonl.gz --schema-id default
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--schema-id` | ID du schéma d'identité Kratos avec lequel créer les identités (par défaut `default`) |
+| `--admin-url` | URL de base de l'Admin API de Kratos (ou `$KRATOS_ADMIN_URL`) |
+| `--upsert` | Remplacer les identités existantes par les nouvelles au lieu de les mettre en échec (voir [`conflict`](/fr/docs/iamigrate/reference/mapping/#conflict) pour ce que font cela et `merge`) |
+| `--report` | Chemin de sortie de `import-report.json` (par défaut : à côté de `--in`) |
+| `--verifiers` | Chemin de sortie de `verifiers.jsonl` pour les stratégies [`lazy`](/fr/docs/iamigrate/guides/lazy-passwords/) (par défaut : à côté de `--in`) |
+| `--mapping` | Chemin du `mapping.yaml` : ses `target_fields`, `metadata`, `conflict`, `transforms` et stratégies d'import (facultatif ; voir [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |
+
+Le premier e-mail de chaque utilisateur CMF devient le trait `email` et, s'il est présent, `username` devient le trait `username` et le premier numéro de téléphone le trait `phone` ; tous les autres traits du schéma d'identité viennent de `user_metadata`. Lorsque le schéma d'identité marque les éléments d'un trait tableau comme identifiants de mot de passe, chaque e-mail et téléphone y est écrit, le principal en premier. Les connexions sociales parmi les [identités liées](/fr/docs/iamigrate/guides/linked-identities/) d'un utilisateur sont rattachées pour les fournisseurs que nomme `providers` dans le mapping. `app_metadata` correspond à `metadata_admin`, `user_metadata` à `metadata_public`, et `blocked: true` à l'état `inactive` de Kratos.
+
+<Aside type="caution">
+  Seuls les hachages de mots de passe `bcrypt` et `argon2id` sont convertis. Un utilisateur avec un autre algorithme n'est pas créé et est signalé sous `failed` avec `TRANSLATION_ERROR`. Les facteurs `sms`, `email`, `push` et `webauthn` sont abandonnés et l'utilisateur est listé sous `requires_reenrollment`. Les facteurs `totp` et `recovery_codes` sont envoyés à Kratos, mais Kratos v1.3.1 les rejette, ces utilisateurs échouent donc. Lancez d'abord `iamigrate validate --target kratos` pour détecter les hachages non pris en charge avant l'import.
+</Aside>

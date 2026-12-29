@@ -1,0 +1,37 @@
+---
+title: rollback auth0
+description: Supprimez d'un tenant Auth0 les utilisateurs d'un fichier CMF.
+---
+
+Supprime du tenant les utilisateurs d'un fichier CMF, chacun par le `user_id` que `import auth0` lui a donné : celui de `target_ids` de `--report`, sinon celui auquel mène son enregistrement CMF (`auth0|` suivi de son `target_ids.auth0`, sinon de son `source_id`). L'existence de chaque utilisateur est d'abord vérifiée ; celui qui n'existe pas est listé comme `not found`. Rien d'autre n'est supprimé, jamais une connexion entière.
+
+Utilisez-la pour nettoyer une répétition ou une migration ratée. Avec `--report`, seuls les utilisateurs que cet import a créés sont supprimés, pas ceux qu'il a trouvés déjà présents. Les utilisateurs que l'import a seulement mis à jour (`upserted` ou `merged` dans le rapport) sont conservés : ils étaient là avant lui. Les comptes liés par l'import sont aussi déliés et supprimés.
+
+## Usage
+
+```sh
+# list what would be deleted
+iamigrate rollback auth0 --in users.cmf.jsonl.gz --report import-report.json --dry-run --domain your-tenant.us.auth0.com --token $AUTH0_TOKEN
+# delete
+iamigrate rollback auth0 --in users.cmf.jsonl.gz --report import-report.json --domain your-tenant.us.auth0.com --token $AUTH0_TOKEN
+```
+
+Une suppression réelle demande confirmation. En exécution non interactive (en CI, ou avec l'entrée standard redirigée), passez `--yes`.
+
+Le token a besoin des scopes `read:users` et `delete:users`. Les appels s'exécutent sur le même pool de workers que la phase organisations et rôles de l'import, qui ralentit face aux limites de débit d'Auth0.
+
+Le rapport de rollback, `rollback-report.json` à côté de `--in` sauf si `--out` indique autre chose, liste les utilisateurs `deleted` (avec leur identifiant cible), `not_found` et `failed` (avec l'erreur). Lors d'une simulation, `deleted` liste les utilisateurs qui le seraient.
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--report` | `import-report.json` de l'import à annuler : seuls ses utilisateurs `succeeded` sont supprimés, par ses `target_ids` (facultatif) |
+| `--out` | Chemin de sortie de `rollback-report.json` (par défaut : à côté de `--in`) |
+| `--dry-run` | Lister les utilisateurs qui seraient supprimés, sans les supprimer |
+| `--yes`, `-y` | Supprimer sans demander confirmation (obligatoire en exécution non interactive) |
+| `--domain` | Domaine du tenant Auth0 (ou `$AUTH0_DOMAIN`) |
+| `--token` | Token de la Management API Auth0 (ou `$AUTH0_TOKEN`) |
+| `--client-id` | Client ID de l'application Machine-to-Machine (ou `$AUTH0_CLIENT_ID`). Ne se combine pas avec `--token`. |
+| `--client-secret` | Secret client de l'application Machine-to-Machine (ou `$AUTH0_CLIENT_SECRET`) |

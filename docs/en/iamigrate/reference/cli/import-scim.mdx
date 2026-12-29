@@ -1,0 +1,28 @@
+---
+title: import scim
+description: Create users and groups in a SCIM 2.0 provider from a CMF file.
+---
+
+Creates the users of a CMF file in a SCIM 2.0 provider. Passwords are not sent: users have to reset theirs. See [Import users over SCIM 2.0](/docs/iamigrate/guides/import/scim/).
+
+## Usage
+
+```sh
+export SCIM_TOKEN=...
+iamigrate import scim --url https://example.com/scim/v2 --in users.cmf.jsonl.gz
+```
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--in` | CMF `users.cmf.jsonl.gz` or uncompressed `users.cmf.jsonl` path; gzip is detected automatically (required) |
+| `--url` | SCIM base URL, e.g. `https://example.com/scim/v2` (or `$SCIM_URL`) |
+| `--token` | Bearer token, or a [secret reference](/docs/iamigrate/reference/secrets/) to it (or `$SCIM_TOKEN`) |
+| `--token-url` | OAuth token endpoint, to get tokens with the client's credentials (or `$SCIM_TOKEN_URL`) |
+| `--client-id` | OAuth client ID (or `$SCIM_CLIENT_ID`) |
+| `--client-secret` | OAuth client secret, or a secret reference to it (or `$SCIM_CLIENT_SECRET`) |
+| `--scope` | OAuth scopes to ask for, comma-separated |
+| `--upsert` | Replace the users the provider already has instead of failing them |
+| `--mapping` | `mapping.yaml` path (optional) |
+| `--report` | `import-report.json` output path (default: alongside `--in`) |

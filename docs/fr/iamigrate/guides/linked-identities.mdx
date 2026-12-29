@@ -1,0 +1,80 @@
+---
+title: Identités liées et identifiants multiples
+description: Transférez vers la cible les connexions sociales, les seconds credentials et les e-mails et téléphones supplémentaires.
+---
+
+Les champs propres d'un utilisateur CMF constituent son identité principale. `linked_identities` (CMF 1.1 ; les fichiers 1.0 sont toujours lus) liste les autres façons dont il se connecte au même compte : les `local`, avec leurs propres identifiants et mot de passe, et les `federated`, désignant un `provider` et le `subject` de la personne chez lui.
+
+```json
+"linked_identities": [
+  {"kind": "local", "source_id": "auth0|abc", "emails": [{"value": "b@example.com", "verified": true}], "password": {"algorithm": "bcrypt", "hash": {"value": "$2b$10$...", "encoding": "utf8"}, "portable": true}},
+  {"kind": "federated", "provider": "google-oauth2", "subject": "1234567890"}
+]
+```
+
+Pour répéter avec de tels utilisateurs, `testdata generate --linked local:rate=0.2 --linked federated:rate=0.3` donne des identités liées à certains utilisateurs d'un jeu de test.
+
+## Quels exports en produisent
+
+| Source | Identités liées |
+| --- | --- |
+| Auth0 | Les comptes de base de données et passwordless liés comme `local`, les connexions sociales et d'entreprise comme `federated`, leur `provider` étant le nom de la connexion |
+| Azure AD B2C | Les noms d'utilisateur supplémentaires comme `local`, les identités fédérées comme `federated`, leur `provider` étant l'émetteur |
+| Ory Kratos, fichiers de realm Keycloak, Firebase | Les connexions sociales comme `federated` |
+| [Applications](/fr/docs/iamigrate/guides/export/applications/) `gitlab`, `gitea`, `forgejo`, `xenforo`, `medusa`, `aspnet-identity`, `authjs` | Les connexions externes comme `federated` |
+
+## Connexions sociales et d'entreprise
+
+Sans son lien, la première connexion sociale d'un utilisateur sur la cible crée un second compte. Nommez le fournisseur d'identité de la cible correspondant à chacun de ceux de la source dans `mapping.yaml` :
+
+```yaml
+# mapping.yaml
+providers:
+  google-oauth2: google   # the source's name: the target's ID or alias
+```
+
+`import kratos`, `keycloak`, `cognito`, `firebase`, `better-auth`, `devise` et `aspnet-identity` rattachent alors chaque identité `federated` à son utilisateur. `import django`, `laravel` et `spring-security` ne lient pas les connexions : ils les listent dans `pending_links`.
+
+Un fournisseur n'est jamais deviné : une identité dont le fournisseur n'est pas listé est signalée dans `pending_links` du rapport d'import. L'existence des fournisseurs Keycloak et Cognito est vérifiée avant l'import de tout utilisateur, Firebase n'accepte que les fournisseurs OAuth, et Cognito en lie cinq au plus à un utilisateur.
+
+## Seconds credentials
+
+### Auth0
+
+Auth0 conserve plusieurs credentials de base de données sur un même compte en liant des utilisateurs. `import auth0` importe chaque identité liée `local` comme un utilisateur de base de données à part entière (il lui faut un e-mail), son `user_id` dérivé de celui du compte, puis la lie au compte, de sorte que l'un ou l'autre mot de passe connecte au même profil. Relancer l'import ne lie pas deux fois, `diff auth0` vérifie les liens, et `rollback auth0` les délie et les supprime.
+
+Une identité `federated` ne peut pas être créée sur Auth0, qui ne crée cet utilisateur qu'à sa première connexion sociale. Le rapport les liste dans `pending_links`, et chaque compte nomme les siennes dans `app_metadata.iamigrate_pending_links`. Une Action post-login peut alors, lors d'une connexion sociale ou d'entreprise, trouver l'utilisateur de base de données dont l'indication désigne cette connexion et l'identifiant de la personne chez elle, et lier les deux avec `POST /api/v2/users/{id}/identities`.
+
+### Autres cibles
+
+Ory Kratos, Keycloak, Cognito et Firebase ne peuvent pas rattacher un second mot de passe à un compte. Lorsque le fichier a des identités liées `local`, indiquez ce qu'elles deviennent : rien n'est supposé, et `validate` comme `import` s'arrêtent tant que vous ne l'avez pas fait, en nommant les utilisateurs. Auth0 ignore la stratégie, puisqu'il les lie.
+
+```yaml
+# mapping.yaml
+strategies:
+  identity.linked: {strategy: primary_password}
+```
+
+| Stratégie | Effet |
+| --- | --- |
+| `primary_password` | Le compte garde son propre mot de passe, et reprend le nom d'utilisateur, l'e-mail ou le téléphone de l'identité liée là où il n'en a pas. Avec [`identity.secondary`](#plusieurs-e-mails-et-téléphones) définie, il reprend chaque e-mail et téléphone, que cette stratégie garde alors comme identifiants de connexion, déplace ou abandonne. Les autres sont listés dans `dropped_identifiers` du rapport, et les utilisateurs dont le mot de passe lié cesse de fonctionner dans `requires_password_reset` et `linked_password_resets` |
+| `split` | Chaque identité liée est importée comme un utilisateur à part entière, avec son mot de passe, un identifiant cible dérivé de celui du compte, et `app_metadata.linked_to` désignant le compte, pour les fusionner plus tard. `rollback` avec le rapport d'import supprime aussi ces utilisateurs |
+| `lazy` | Le mot de passe lié est vérifié à la première connexion de l'utilisateur : voir [Conserver les mots de passe que la cible ne peut pas importer](/fr/docs/iamigrate/guides/lazy-passwords/) |
+
+## Plusieurs e-mails et téléphones
+
+Auth0, Cognito, Keycloak et Firebase connectent un utilisateur avec au plus un e-mail et un téléphone. Lorsqu'un utilisateur en a davantage, `validate` demande ce que deviennent les autres, sans valeur par défaut :
+
+```yaml
+# mapping.yaml
+strategies:
+  identity.secondary: {strategy: metadata}
+```
+
+| Stratégie | Effet |
+| --- | --- |
+| `identifier` | Les conserver comme identifiants de connexion. Ory Kratos le peut, avec un schéma d'identité marquant les éléments d'un trait tableau comme identifiants de mot de passe. Un fournisseur SCIM les reçoit tous, et décide lesquels permettent de se connecter. SAP Customer Data Cloud connecte avec chaque e-mail, et un seul téléphone |
+| `metadata` | Conserver les principaux comme identifiants, et les autres dans `app_metadata.secondary_emails` et `secondary_phones`, avec lesquels personne ne peut se connecter |
+| `drop` | Ne conserver que les principaux |
+
+`dropped_identifiers` du rapport d'import liste chaque identifiant avec lequel un utilisateur importé ne peut pas se connecter : ceux déplacés ou abandonnés, et ceux qu'une cible conserve ailleurs (un téléphone comme attribut Keycloak) ou pour lesquels elle n'a pas de place (un nom d'utilisateur sur Firebase). `validate` signale aussi ces deux derniers cas, sauf si la stratégie est `metadata` ou `drop`.

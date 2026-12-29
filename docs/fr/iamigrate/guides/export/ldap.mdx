@@ -1,0 +1,52 @@
+---
+title: Exporter les utilisateurs de LDAP et d'Active Directory
+description: Exportez les utilisateurs et les groupes d'OpenLDAP, de 389 Directory Server, d'Active Directory et d'autres annuaires LDAP au format CMF.
+---
+
+import { Aside } from '@/components/docs';
+
+`export --source ldap` lit les utilisateurs d'OpenLDAP, de 389 Directory Server et d'autres annuaires LDAP, page par page. `export --source activedirectory` est la même source avec les attributs d'Active Directory, et accepte les mêmes options.
+
+## LDAP
+
+```sh
+export LDAP_BIND_PASSWORD=...
+iamigrate export --source ldap --url ldaps://ldap.example.com --base-dn dc=example,dc=com \
+  --bind-dn cn=migration,dc=example,dc=com --groups-as organizations --out ./export/
+```
+
+- La connexion doit être en `ldaps://`, ou utiliser `--starttls`. `--insecure` ne permet ni l'un ni l'autre. `--ca-file` désigne une autorité de certification privée.
+- Le DN de liaison (bind DN) doit pouvoir lire `userPassword`, sinon les utilisateurs sortent sans mot de passe. `{SSHA}` et les autres condensats de la RFC 2307, `{PBKDF2...}` (OpenLDAP et 389 DS), `{ARGON2}` et le bcrypt `{CRYPT}` sont transportés. Les autres hachages sont marqués non portables, et les valeurs en clair ne sont jamais exportées.
+- `--filter` sélectionne les utilisateurs (par défaut `(objectClass=inetOrgPerson)`).
+- Les attributs sont mappés comme dans `inetOrgPerson` (`mail`, `uid`, `givenName`, `sn`, `telephoneNumber`, `mobile`), `entryUUID` ou `nsUniqueId` sert de source ID, et les comptes verrouillés sont `blocked`.
+- `--groups-as organizations|roles|none` indique ce que deviennent les entrées `groupOfNames`, `groupOfUniqueNames` et `posixGroup`. `--group-base-dn` et `--group-filter` en choisissent d'autres. Les groupes imbriqués ne sont pas suivis.
+
+Un [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/) passé avec `--mapping` modifie n'importe quelle correspondance d'attribut, ses champs source étant des noms d'attributs (`mail.1` pour une deuxième valeur, `dn`) :
+
+```yaml
+fields:
+  - {source: employeeNumber, cmf: source_id}
+  - {source: departmentNumber, cmf: app_metadata.department}
+```
+
+## Active Directory
+
+```sh
+export LDAP_BIND_PASSWORD=...
+iamigrate export --source activedirectory --url ldaps://dc.corp.example.com --base-dn DC=corp,DC=example,DC=com \
+  --bind-dn migration@corp.example.com --groups-as roles --out ./export/
+```
+
+<Aside type="caution">
+  Active Directory ne donne jamais les mots de passe par LDAP, les utilisateurs sortent donc sans mot de passe et sont listés dans le champ `requires_password_reset` du manifeste. Prévoyez une réinitialisation.
+</Aside>
+
+- `objectGUID` sert de source ID. `mail` est l'e-mail (`userPrincipalName` lorsqu'il n'y en a pas, sinon conservé dans `app_metadata.user_principal_name`), et `sAMAccountName` le nom d'utilisateur.
+- Les comptes désactivés et verrouillés sont `blocked`.
+- Les groupes imbriqués sont suivis : un utilisateur est dans chaque groupe auquel il appartient directement ou à travers d'autres groupes (à part son groupe principal, comme Domain Users).
+- La liaison est une liaison simple (simple bind) sur LDAPS. Kerberos (GSSAPI) n'est pas pris en charge.
+
+## Prochaines étapes
+
+- [Référence de `export`](/fr/docs/iamigrate/reference/cli/export/) pour toutes les options.
+- [Référence de `validate`](/fr/docs/iamigrate/reference/cli/validate/) pour vérifier le fichier par rapport à votre cible.

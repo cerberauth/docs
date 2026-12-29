@@ -1,0 +1,80 @@
+---
+title: Linked identities and several identifiers
+description: Carry social logins, second credentials, and extra emails and phones to the target.
+---
+
+A CMF user's own fields are their primary identity. `linked_identities` (CMF 1.1; 1.0 files are still read) lists the other ways they sign in to the same account: `local` ones, with their own identifiers and password, and `federated` ones, naming a `provider` and the person's `subject` there.
+
+```json
+"linked_identities": [
+  {"kind": "local", "source_id": "auth0|abc", "emails": [{"value": "b@example.com", "verified": true}], "password": {"algorithm": "bcrypt", "hash": {"value": "$2b$10$...", "encoding": "utf8"}, "portable": true}},
+  {"kind": "federated", "provider": "google-oauth2", "subject": "1234567890"}
+]
+```
+
+To rehearse with such users, `testdata generate --linked local:rate=0.2 --linked federated:rate=0.3` gives some users of a fixture linked identities.
+
+## Which exports produce them
+
+| Source | Linked identities |
+| --- | --- |
+| Auth0 | Linked database and passwordless accounts as `local`, social and enterprise logins as `federated`, their `provider` the connection's name |
+| Azure AD B2C | Further user names as `local`, federated identities as `federated`, their `provider` the issuer |
+| Ory Kratos, Keycloak realm files, Firebase | Social logins as `federated` |
+| `gitlab`, `gitea`, `forgejo`, `xenforo`, `medusa`, `aspnet-identity`, `authjs` [applications](/docs/iamigrate/guides/export/applications/) | External logins as `federated` |
+
+## Social and enterprise logins
+
+Without its link, a user's first social login on the target creates a second account. Name the target's identity provider for each of the source's in `mapping.yaml`:
+
+```yaml
+# mapping.yaml
+providers:
+  google-oauth2: google   # the source's name: the target's ID or alias
+```
+
+`import kratos`, `keycloak`, `cognito`, `firebase`, `better-auth`, `devise` and `aspnet-identity` then attach each `federated` identity to its user. `import django`, `laravel` and `spring-security` don't link logins: they list them in `pending_links`.
+
+A provider is never guessed: an identity whose provider isn't listed is reported in the import report's `pending_links`. Keycloak and Cognito providers are checked to exist before any user is imported, Firebase takes OAuth providers only, and Cognito links at most five to a user.
+
+## Second credentials
+
+### Auth0
+
+Auth0 keeps several database credentials on one account by linking users. `import auth0` imports each `local` linked identity as a database user of its own (it needs an email), its `user_id` derived from the account's, then links it into the account, so either password signs in to the same profile. Running the import again doesn't link twice, `diff auth0` checks the links, and `rollback auth0` unlinks and deletes them.
+
+A `federated` identity can't be created on Auth0, which only makes that user at its first social login. The report lists them in `pending_links`, and each account names its own in `app_metadata.iamigrate_pending_links`. A post-login Action can then, on a social or enterprise login, find the database user whose hint names that connection and the person's ID there, and link the two with `POST /api/v2/users/{id}/identities`.
+
+### Other targets
+
+Ory Kratos, Keycloak, Cognito and Firebase can't attach a second password to an account. When the file has `local` linked identities, say what becomes of them: nothing is assumed, and both `validate` and `import` stop until you do, naming the users. Auth0 ignores the strategy, as it links them.
+
+```yaml
+# mapping.yaml
+strategies:
+  identity.linked: {strategy: primary_password}
+```
+
+| Strategy | Effect |
+| --- | --- |
+| `primary_password` | The account keeps its own password, and takes over the linked identity's username, email or phone where it has none. With [`identity.secondary`](#several-emails-and-phones) set, it takes over every email and phone, which that strategy then keeps as logins, moves or drops. The others are listed in the report's `dropped_identifiers`, and the users whose linked password stops working in `requires_password_reset` and `linked_password_resets` |
+| `split` | Each linked identity is imported as a user of its own, with its password, a target ID derived from the account's, and `app_metadata.linked_to` naming the account, to merge them later. `rollback` with the import report deletes these users too |
+| `lazy` | The linked password is checked at the user's first sign-in: see [Keep passwords the target can't import](/docs/iamigrate/guides/lazy-passwords/) |
+
+## Several emails and phones
+
+Auth0, Cognito, Keycloak and Firebase log a user in with one email and one phone at most. When a user has more, `validate` asks what becomes of the others, with no default:
+
+```yaml
+# mapping.yaml
+strategies:
+  identity.secondary: {strategy: metadata}
+```
+
+| Strategy | Effect |
+| --- | --- |
+| `identifier` | Keep them as logins. Ory Kratos can, with an identity schema marking the items of an array trait as password identifiers. A SCIM provider is sent them all, and decides which sign in. SAP Customer Data Cloud signs in with every email, and one phone |
+| `metadata` | Keep the primary ones as identifiers, and the others in `app_metadata.secondary_emails` and `secondary_phones`, which nobody can log in with |
+| `drop` | Keep the primary ones only |
+
+The import report's `dropped_identifiers` lists every identifier an imported user can't log in with: the ones moved or dropped, and those a target keeps elsewhere (a phone as a Keycloak attribute) or has no room for (a username on Firebase). `validate` flags the last two as well, unless the strategy is `metadata` or `drop`.

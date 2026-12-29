@@ -1,0 +1,22 @@
+---
+title: diff contra una aplicación
+description: Contrasta un archivo CMF con la base de datos de una aplicación.
+---
+
+`diff devise`, `diff laravel`, `diff spring-security`, `diff aspnet-identity`, `diff django` y `diff better-auth` comprueban que los usuarios de un archivo CMF están en la base de datos de la aplicación.
+
+## Uso
+
+```sh
+export TARGET_SQL_DSN='postgres://user:password@db/app'
+iamigrate diff devise --driver postgres --in users.cmf.jsonl.gz
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta de `users.cmf.jsonl.gz` o `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--driver`, `--dsn`, `--dsn-file`, `--table`, `--table-prefix` | La base de datos de la aplicación, como en [`import`](/es/docs/iamigrate/reference/cli/import-application/) |
+| `--mapping` | Ruta de `mapping.yaml`: sus [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) `verify.lookup` y `verify.compare` (opcional) |
+| `--report` | `import-report.json` de la importación que se verifica: sus ID de destino, para `verify.lookup: {strategy: target_id}` (opcional) |

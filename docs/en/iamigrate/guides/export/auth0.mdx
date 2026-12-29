@@ -115,12 +115,18 @@ Because there are no passwords, there is no `hash_algorithm_counts`.
 
 The `password` of every CMF record is `null`, and there is no `mfa_factors`.
 
+### Organizations, roles and linked accounts
+
+`--with-organizations` also exports the tenant's organizations and roles, to `organizations.cmf.jsonl` and `roles.cmf.jsonl` next to the users file, and each user's memberships and global roles, so `import` recreates them on a target with organizations and roles. It needs the `read:organizations`, `read:organization_members`, `read:organization_member_roles`, `read:roles` and `read:role_members` scopes, and waits out the Management API's rate limits. A job takes `--export-organizations true`.
+
+Accounts linked into a user come out as its [linked identities](/docs/iamigrate/guides/linked-identities/): database and passwordless accounts as `local` ones, social and enterprise logins as `federated` ones. They are read from the `identities` field. When the export job doesn't return it whole, iamigrate reads it user by user, within the Management API's rate limits. In a password hash export from Auth0 support, a linked account's hash goes into the `password` of its linked identity, matched on `source_id`.
+
 ### Not exported
 
 - **Password hashes.** Auth0 doesn't return them through its API. See [Keeping your users' passwords](#keeping-your-users-passwords).
 - **MFA enrollments.** Users will have to enroll again.
-- **Linked identities.** A social or enterprise user keeps their `user_id` (for example `google-oauth2|1234`), email and profile, but the link to the identity provider isn't carried over. Reconnect that connection on the target to let them sign in the same way.
-- **Roles, permissions, organizations and memberships.**
+- **Links to identity providers on the target.** Linked accounts and social and enterprise logins are exported as [linked identities](/docs/iamigrate/guides/linked-identities/), with the connection's name as their `provider`, but the target needs that provider set up.
+- **Permissions**, and, without `--with-organizations`, **roles, organizations and memberships.**
 - **Timestamps**, such as creation and last login.
 
 ## Keeping your users' passwords
@@ -202,7 +208,7 @@ Here is what else can export users from a tenant, who maintains it, and where it
 | [Password hash export](https://auth0.com/docs/manage-users/user-migration/export-password-hashes-and-mfa-secrets) | Auth0 support (official, on request) | A PGP-encrypted file with password hashes and MFA secrets. | Auth0 reviews each request for eligibility ("not all requests qualify") and gives no delivery estimate. The download link expires after 3 days. |
 | Auth0 CLI | Auth0 (official) | Has `users import` but no matching user export command. | — |
 | Community scripts, such as [`djsd123/auth0-bulk-user-exports`](https://github.com/djsd123/auth0-bulk-user-exports) | Community | Drive the export job and convert the result. | They wrap the same job, so the same limits apply. This one is archived. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Runs the export job and writes CMF, with `--fields` and `--connection-id`, a scaffolded `mapping.yaml` for metadata keys, and a documented way to merge in the support file's hashes. | Runs the same job, so the same limits apply. Exports no password hashes, MFA, linked identities, roles or organizations. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Runs the export job and writes CMF, with `--fields` and `--connection-id`, a scaffolded `mapping.yaml` for metadata keys, and a documented way to merge in the support file's hashes. | Runs the same job, so the same limits apply. Exports no password hashes or MFA. |
 
 Auth0's own job is the only way to reach everything the tenant exposes. iamigrate adds the canonical format, so what comes out can go straight to `validate` and an import into any supported target.
 

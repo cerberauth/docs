@@ -1,0 +1,44 @@
+---
+title: import firebase
+description: Créez des utilisateurs Firebase Authentication à partir d'un fichier CMF via l'API Identity Toolkit.
+---
+
+import { Aside } from '@/components/docs';
+
+Lit un fichier CMF en flux et crée les utilisateurs avec l'endpoint en masse `accounts:batchCreate`, jusqu'à 1 000 par requête. Une requête ne peut déclarer qu'un algorithme de hachage et un jeu de paramètres, les utilisateurs sont donc regroupés selon les leurs. Un utilisateur en échec est consigné dans `import-report.json` sans arrêter l'exécution, et une requête limitée (`429`) ou indisponible (`503`) est réessayée jusqu'à cinq fois.
+
+L'uid d'un utilisateur est son `target_ids.firebase` lorsque le fichier des utilisateurs en a un (voir [`ids assign`](/fr/docs/iamigrate/reference/cli/ids/)), sinon son `source_id`. `target_ids` du rapport associe le `source_id` de chaque utilisateur importé à son uid.
+
+Avec un `--mapping`, l'import applique ses `target_fields`, routes `metadata`, `conflict` et [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) d'import. Les utilisateurs ignorés volontairement, par un hook `import.user` ou `conflict: {on_duplicate: skip}`, sont listés sous `skipped` dans le rapport plutôt que sous `failed`.
+
+Pour un parcours pas à pas, avec la vérification des connexions, voir [Importer des utilisateurs dans Firebase](/fr/docs/iamigrate/guides/import/firebase/).
+
+Les connexions sociales parmi les [identités liées](/fr/docs/iamigrate/guides/linked-identities/) d'un utilisateur sont rattachées pour les fournisseurs que nomme `providers` dans le mapping ; les autres sont listées dans `pending_links` du rapport.
+
+## Usage
+
+```sh
+iamigrate import firebase --in users.cmf.jsonl.gz \
+  --project acme-prod --service-account ./service-account.json
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--project` | ID du projet Firebase (ou `$FIREBASE_PROJECT_ID` ; par défaut : le projet du compte de service) |
+| `--service-account` | Chemin du JSON de clé du compte de service (ou `$GOOGLE_APPLICATION_CREDENTIALS`) |
+| `--access-token` | Token d'accès OAuth2, par exemple issu de `gcloud auth print-access-token` (ou `$FIREBASE_ACCESS_TOKEN`) ; exclusif avec `--service-account` |
+| `--upsert` | Écraser les utilisateurs existants de même uid au lieu de les mettre en échec |
+| `--report` | Chemin de sortie de `import-report.json` (par défaut : à côté de `--in`) |
+| `--mapping` | Chemin du `mapping.yaml` : ses `target_fields`, `metadata`, `conflict`, `transforms` et stratégies d'import (facultatif ; voir [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |
+
+Un compte de service ou un token d'accès est obligatoire. Lorsque `$FIREBASE_AUTH_EMULATOR_HOST` est définie, la commande dialogue avec l'émulateur Auth à cette adresse et n'a besoin que d'un ID de projet.
+
+Le `source_id` de chaque utilisateur CMF devient l'uid Firebase ; le premier e-mail devient `email`/`emailVerified` ; le premier numéro de téléphone devient `phoneNumber` ; `profile.name` (sinon le prénom et le nom) devient `displayName` ; `profile.picture` devient `photoUrl` ; `blocked: true` correspond à `disabled` ; et `app_metadata` devient les claims personnalisés. `username`, `user_metadata`, les e-mails et numéros de téléphone supplémentaires et les organisations/rôles ne sont pas importés.
+
+<Aside type="caution">
+  Seuls les hachages de mots de passe `bcrypt` et `scrypt` sont convertis (y compris le scrypt modifié d'un export Firebase). Un utilisateur avec un autre algorithme n'est pas créé et est signalé sous `failed` avec `TRANSLATION_ERROR`, de même qu'un utilisateur sans e-mail ni numéro de téléphone. Seuls les facteurs MFA `sms` sont importés ; tout autre facteur est abandonné et l'utilisateur est listé sous `requires_reenrollment`. Lancez d'abord `iamigrate validate --target firebase` pour les détecter avant l'import.
+</Aside>

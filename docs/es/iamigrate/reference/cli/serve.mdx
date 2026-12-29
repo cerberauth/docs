@@ -37,7 +37,7 @@ curl -X POST http://127.0.0.1:8080/jobs -d '{
 }'
 ```
 
-Las claves son `target`, `users`, `source`, `mapping`, `connection_id`, `upsert`, `in`, `format`, `source_mapping`, `admin_url`, `schema_id`, `schema_file`, `connection`, `connection_config`, `export_connection_id`, `export_fields`, `export_limit`, `tenant`, `filter`, `extension_attributes`, `hash_rounds` y `hash_mem_cost`, cada una correspondiente a la opción de `job create` del mismo nombre. Los parámetros se comprueban igual que en `job create`, y un error es un `400`. Consulta `GET /jobs/{id}` hasta que `state` sea `done` o `failed`.
+Las claves son `target`, `users`, `source`, `mapping`, `connection_id`, `upsert`, `in`, `format`, `source_mapping`, `admin_url`, `schema_id`, `schema_file`, `connection`, `connection_config`, `export_connection_id`, `export_fields`, `export_limit`, `tenant`, `filter`, `extension_attributes`, `hash_rounds`, `hash_mem_cost`, `organizations`, `roles`, `memberships`, `driver`, `dsn_file`, `query`, `organizations_query`, `roles_query`, `memberships_query`, `user_pool_id`, `region`, `endpoint_url`, `url`, `base_dn`, `bind_dn`, `starttls`, `insecure`, `ca_file`, `groups_as`, `group_base_dn`, `group_filter`, `token_url`, `api_key`, `data_center`, `user_key`, `table_prefix`, `target_driver`, `target_dsn_file`, `target_table_prefix`, `target_tables`, `export_organizations`, `export_groups_as_organizations`, `export_client_roles`, `publish` y `encrypt`, cada una correspondiente a la opción de `job create` del mismo nombre. Los parámetros se comprueban igual que en `job create`, y un error es un `400`. Consulta `GET /jobs/{id}` hasta que `state` sea `done` o `failed`.
 
 Los errores son `{"error": "..."}` con el estado correspondiente: `400` para una solicitud incorrecta, `401` si falta el token o es erróneo, `404` para un job desconocido y `409` para una solicitud que el estado del job no permite.
 
@@ -141,3 +141,7 @@ Con un `--store` remoto, como `gs://bucket/prefix`, `s3://bucket/prefix` o `azbl
 ## Hooks
 
 Un servidor dispara en todos los jobs los hooks del `hooks.yaml` con el que se arrancó. Solo proceden de `--hooks`: una solicitud no puede añadir un hook ni cambiar adónde apunta. Los parámetros de un job no tienen ninguna clave de hooks, y el mapping que indica el parámetro `mapping` de un job solo puede seleccionar por nombre handlers que declare ese archivo, nunca contener una URL. Consulta [Hooks](/es/docs/iamigrate/reference/hooks/) para saber qué se dispara y cuándo, y cómo verificar la firma de una solicitud.
+
+## Telemetría
+
+`serve` se registra en las estadísticas de uso anónimas como un proceso de larga duración: un arranque, una señal cada 15 minutos con su tiempo en marcha y su uso de memoria y CPU, y una parada con su motivo. También envía los ajustes con los que se ejecuta (tipo de almacén de jobs, si hay token, hooks, watchers y rescan activados, cada uno como un valor fijo), cuántos jobs está ejecutando, cómo terminaron los que ejecutó, y las solicitudes a la API que atiende por ruta (`GET /jobs/{id}`, nunca un ID) con su duración. Se desactiva con `--sqa-opt-out` o `DO_NOT_TRACK=1`.

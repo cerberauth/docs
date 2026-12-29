@@ -46,13 +46,31 @@ Handlers are declared in `hooks.yaml` and selected here by name; a mapping can't
 
 ## `target`, `connection_id`
 
-The target connector the mapping is for (`auth0`, `kratos`, `keycloak`, `firebase`, `cognito`), required by `validate --mapping` and by `ids.target`, and the Auth0 database connection to import into (`--connection-id` wins over it).
+The target connector the mapping is for (`auth0`, `kratos`, `keycloak`, `firebase`, `cognito`, `scim`, `sap-cdc` or an [application](/docs/iamigrate/guides/import/applications/)), required by `validate --mapping` and by `ids.target`, and the Auth0 database connection to import into (`--connection-id` wins over it).
 
 ## `fields`, `records_path`
 
 How a flat file's own columns become CMF fields, on `export --source flatfile` (and [`prepare`](/docs/iamigrate/reference/cli/prepare/)). See [`export`](/docs/iamigrate/reference/cli/export/) for the column convention and [`prepare`](/docs/iamigrate/reference/cli/prepare/) for the full options of a field: `source`, `cmf`, `pattern`, `values`, `transform` and `default`. `records_path` is the dotted path to the array of users in a JSON file whose root is an object.
 
 A `transform` is a pipeline of transforms joined with `|`, run left to right: the built-ins `trim`, `lowercase`, `uppercase`, `bool` (true/false, yes/no, 1/0, on/off... into `true` or `false`) and `not` (`bool`, inverted), and the custom ones under `transforms`. An empty value stays empty.
+
+## `identities`
+
+Says what the source's own sign-in types are (`email`, `username` or `phone`), on `export --source azure-ad-b2c`:
+
+```yaml
+identities:
+  employeeId: username
+```
+
+## `providers`
+
+Names the target's identity provider for each of the source's, to attach [federated identities](/docs/iamigrate/guides/linked-identities/) on import:
+
+```yaml
+providers:
+  google-oauth2: google
+```
 
 ## `organizations`, `roles`, `memberships`
 
@@ -95,7 +113,7 @@ transforms:
 
 ## `ids`
 
-`ids.target` decides the user ID each user gets in the target: `preserve` (the source ID, the default), `prefix`, `template`, `uuidv5`, or a handler. It is assigned once into the users file's `target_ids`, by a job's export or [`ids assign`](/docs/iamigrate/reference/cli/ids/), and only Auth0 and Firebase accept it. See [`id.target`](/docs/iamigrate/reference/hooks/strategies/).
+`ids.target` decides the user ID each user gets in the target: `preserve` (the source ID, the default), `prefix`, `template`, `uuidv5`, or a handler. It is assigned once into the users file's `target_ids`, by a job's export or [`ids assign`](/docs/iamigrate/reference/cli/ids/), and only Auth0, Firebase, SAP Customer Data Cloud, ASP.NET Core Identity and Better Auth accept it. See [`id.target`](/docs/iamigrate/reference/hooks/strategies/).
 
 ## `target_fields`
 
@@ -119,6 +137,10 @@ target_fields:
 | `keycloak` | `firstName`, `lastName`, `attributes.<key>` (a one-element list; a non-string value in JSON) |
 | `cognito` | Standard attributes (`name`, `given_name`, `family_name`, `birthdate`, `locale`, ...) by name, and `custom:<name>` (the attribute has to be in the pool's schema) |
 | `firebase` | `displayName`, `photoUrl`, `custom_claims.<key>` (not a reserved claim name; merged with the claims from `app_metadata`, within Firebase's 1000 bytes) |
+| `sap-cdc` | `data.<key>`, `profile.<key>`, `preferences.<key>` |
+| Applications | `columns.<name>`, a column of the application's users table other than its key |
+
+A SCIM provider takes no `target_fields`.
 
 `validate --mapping` rejects a path the target doesn't accept.
 
@@ -144,7 +166,7 @@ What an import does with a user the target already has:
 | --- | --- |
 | `fail` (the default) | The user is reported as failed, as without the section |
 | `skip` | The user is reported under the report's `skipped` instead of `failed`, and still verified |
-| `upsert` | The user is **replaced**: the target's user is updated to match the incoming one, as with `--upsert`. Auth0, Firebase, Cognito, Kratos and Keycloak can; `validate` rejects it for a target that can't |
+| `upsert` | The user is **replaced**: the target's user is updated to match the incoming one, as with `--upsert`. Auth0, Firebase, Cognito, Kratos, Keycloak, SCIM, SAP Customer Data Cloud and the applications can; `validate` rejects it for a target that can't |
 | `merge` | The user is **merged**: the target's user is updated with what the incoming one brings, and keeps the rest. Kratos and Keycloak can; `validate` rejects it for the others |
 
 Both are reported under the report's `upserted` or `merged` (and `succeeded`), and in [`import.user.result`](/docs/iamigrate/reference/hooks/events/#importuserresult-notify) as the outcome `upserted` or `merged`. To decide per user instead of for all of them, use the [`import.conflict`](/docs/iamigrate/reference/hooks/strategies/#importconflict) strategy.
@@ -166,7 +188,9 @@ The details per target:
 
 ## `strategies`
 
-The strategies handed to handlers, by name, and the built-in alternatives of `verify.lookup` and `identity.primary` (`email_first`, `username_first`, `phone_first`). See [Strategies](/docs/iamigrate/reference/hooks/strategies/) for each: `export.record`, `id.source`, `hash.detect`, `export.user`, `validate.user`, `validate.dedup_key`, `import.user`, `identity.primary`, `hash.translate`, `mfa.translate`, `metadata.place`, `import.payload`, `org.resolve`, `role.resolve`, `verify.lookup`, `verify.compare`, `import.conflict`.
+The strategies handed to handlers, by name, and the built-in alternatives of `verify.lookup` and `identity.primary` (`email_first`, `username_first`, `phone_first`). See [Strategies](/docs/iamigrate/reference/hooks/strategies/) for each: `export.record`, `id.source`, `hash.detect`, `export.user`, `validate.user`, `validate.dedup_key`, `import.user`, `identity.primary`, `hash.translate`, `mfa.translate`, `metadata.place`, `import.payload`, `org.resolve`, `role.resolve`, `verify.lookup`, `verify.compare`, `import.conflict`, `identity.linked`, `identity.secondary`.
+
+`identity.linked` (`primary_password`, `split` or `lazy`) and `identity.secondary` (`identifier`, `metadata` or `drop`) have no default: see [Linked identities and several identifiers](/docs/iamigrate/guides/linked-identities/). `hash.translate: {strategy: lazy}` [keeps the passwords the target can't import](/docs/iamigrate/guides/lazy-passwords/).
 
 ```yaml
 strategies:

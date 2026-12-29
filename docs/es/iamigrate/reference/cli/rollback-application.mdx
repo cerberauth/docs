@@ -1,0 +1,30 @@
+---
+title: rollback en una aplicación
+description: Elimina los usuarios que una importación creó en la base de datos de una aplicación.
+---
+
+`rollback devise`, `rollback laravel`, `rollback spring-security`, `rollback aspnet-identity`, `rollback django` y `rollback better-auth` eliminan los usuarios que creó una importación, que figuran en el informe de esa importación.
+
+## Uso
+
+```sh
+# list what would be deleted
+iamigrate rollback devise --driver postgres --in users.cmf.jsonl.gz --report import-report.json --dry-run
+# delete
+iamigrate rollback devise --driver postgres --in users.cmf.jsonl.gz --report import-report.json
+```
+
+Con `--report`, los usuarios que la importación solo actualizó (`upserted` o `merged` en el informe) se conservan: ya estaban antes.
+
+Un borrado real pide confirmación. Cuando no se ejecuta de forma interactiva, pasa `--yes`.
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta de `users.cmf.jsonl.gz` o `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--report` | `import-report.json` de la importación que se deshace: solo se eliminan los usuarios que creó |
+| `--driver`, `--dsn`, `--dsn-file`, `--table`, `--table-prefix` | La base de datos de la aplicación, como en [`import`](/es/docs/iamigrate/reference/cli/import-application/) |
+| `--out` | Ruta de salida de `rollback-report.json` (predeterminada: junto a `--in`) |
+| `--dry-run` | Lista los usuarios que se eliminarían, sin eliminarlos |
+| `--yes`, `-y` | Elimina sin pedir confirmación (obligatoria cuando no se ejecuta de forma interactiva) |

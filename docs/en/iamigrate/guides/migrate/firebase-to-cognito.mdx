@@ -11,15 +11,15 @@ This guide covers moving users from Firebase to AWS Cognito: what carries over a
 
 | | Firebase to AWS Cognito |
 | --- | --- |
-| **Passwords** | Not carried over: Cognito can't import a hash. Users reset their password, or a Lambda trigger checks it at first sign-in. |
+| **Passwords** | Not carried over: Cognito can't import a hash. Users reset their password, or a Lambda trigger checks it at first sign-in with [`iamigrate verifier`](/docs/iamigrate/guides/lazy-passwords/). |
 | **Second factors** | Not carried over: users enroll again on AWS Cognito. |
 | **User IDs** | AWS Cognito generates new IDs. The report's `target_ids` maps each `source_id` to its new one. |
 
 The Firebase export leaves behind:
 
-- Linked sign-in providers (only the email and phone number they carry are kept)
+- Links to sign-in providers such as Google or Apple, unless you name the target's provider for each in the `providers` section of `mapping.yaml` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - Timestamps
-- Tenants (only the project's default tenant is read)
+- Tenants, unless you export with `--with-organizations`, which reads each tenant's users as members of an organization
 - Anonymous and custom-token users, which the export skips
 
 ## Before you start
@@ -49,7 +49,7 @@ Cognito has no API that takes a password hash, so Firebase's modified scrypt has
 
 Tell them to use **Forgot password**, or trigger the reset yourself with `AdminResetUserPassword`, which sends a code to a verified email or phone number.
 
-To keep the old password working instead, use Cognito's **Migrate user** Lambda trigger, which checks the password the user types against the old system on their first sign-in. iamigrate doesn't create it: see [Keep passwords with a Lambda trigger](/docs/iamigrate/guides/import/cognito/#keep-passwords-with-a-lambda-trigger).
+To keep the old password working instead, use Cognito's **Migrate user** Lambda trigger, which checks the password the user types against the old system on their first sign-in. iamigrate doesn't deploy it, but with `hash.translate: {strategy: lazy}` the import writes the accounts to check, and `iamigrate verifier serve` answers the trigger: see [Keep passwords the target can't import](/docs/iamigrate/guides/lazy-passwords/).
 
 The export doesn't need the project's hash parameters for this move, so you can skip step 2 of the Firebase export guide.
 
@@ -130,7 +130,7 @@ Cognito generates each user's `sub`. The report's `target_ids` maps every `sourc
 ## Cutover
 
 - Freeze changes in Firebase, re-export, and import the final file.
-- Reconnect what the export doesn't carry: the linked sign-in providers such as Google or Apple, which users have to link again. Then point every application at AWS Cognito.
+- Reconnect what the export doesn't carry: the sign-in providers such as Google or Apple (name each in `providers` to carry the links). Then point every application at AWS Cognito.
 - Tell users what to expect. They need to set a new password. A second factor that didn't move has to be enrolled again.
 - Clean up the rehearsal. Delete the rehearsal users from the user pool, or use a disposable pool.
 

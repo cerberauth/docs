@@ -99,16 +99,25 @@ The `password` of every CMF record is `null`, and there is no `mfa_factors`.
 | `mobilePhone` | `phones[0]`, marked primary |
 | `givenName`, `surname`, `displayName`, `preferredLanguage` | `profile.given_name`, `family_name`, `name`, `locale` |
 | `accountEnabled` | `blocked`, inverted |
-| Sign-in identities of type `federated` | `app_metadata.federated_identities`, a list of `{issuer, id}` |
+| Sign-in identities of type `federated` | [`linked_identities`](/docs/iamigrate/guides/linked-identities/) of kind `federated`, their `provider` the issuer |
 | Custom attributes you asked for | `user_metadata` |
 
 Email addresses and phone numbers are all exported as **not verified**, because Graph doesn't say whether they were.
+
+### Several identifiers and custom sign-in types
+
+Every local identity is kept: the sign-in emails come first in `emails`, phone numbers in `phones`, the first `userName` is the `username`, and further ones are [linked identities](/docs/iamigrate/guides/linked-identities/). Say what your own sign-in types are in a `mapping.yaml` passed with `--mapping`. The others are left out and listed in the manifest's `dropped_identifiers`.
+
+```yaml
+identities:
+  employeeId: username
+```
 
 ### Not exported
 
 - **Password hashes.** Graph doesn't return them.
 - **MFA enrollments.** Users will have to enroll again.
-- **Federated identity links.** The issuer and ID of each social or enterprise identity are kept in `app_metadata.federated_identities`, but nothing links them to an identity provider on the target. Set that provider up there, and re-link the users.
+- **The provider configuration** behind federated identities. They are exported as linked identities, but the target needs the provider set up and named in [`providers`](/docs/iamigrate/guides/linked-identities/).
 - **Groups, directory roles and application role assignments.**
 - **Custom policies** and user flows.
 - **Timestamps**, such as creation and last sign-in.

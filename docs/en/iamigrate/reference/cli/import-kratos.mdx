@@ -30,10 +30,11 @@ iamigrate import kratos --in users.cmf.jsonl.gz --schema-id default
 | `--admin-url` | Kratos Admin API base URL (or `$KRATOS_ADMIN_URL`) |
 | `--upsert` | Replace identities that already exist with the incoming ones instead of failing them (see [`conflict`](/docs/iamigrate/reference/mapping/#conflict) for what that and `merge` do) |
 | `--report` | `import-report.json` output path (default: alongside `--in`) |
+| `--verifiers` | `verifiers.jsonl` output path for the [`lazy`](/docs/iamigrate/guides/lazy-passwords/) strategies (default: alongside `--in`) |
 | `--mapping` | `mapping.yaml` path: its `target_fields`, `metadata`, `conflict`, `transforms` and import strategies (optional; see [`mapping.yaml`](/docs/iamigrate/reference/mapping/)) |
 | `--hooks` | `hooks.yaml` path: the [hooks](/docs/iamigrate/reference/hooks/) this command fires (optional) |
 
-Each CMF user's first email becomes the `email` trait and, if present, `username` becomes the `username` trait and the first phone number becomes the `phone` trait; every other identity schema trait comes from `user_metadata`. `app_metadata` maps to `metadata_admin`, `user_metadata` to `metadata_public`, and `blocked: true` maps to Kratos' `inactive` state.
+Each CMF user's first email becomes the `email` trait and, if present, `username` becomes the `username` trait and the first phone number becomes the `phone` trait; every other identity schema trait comes from `user_metadata`. When the identity schema marks the items of an array trait as password identifiers, every email and phone is written into it, the primary one first. Social logins among a user's [linked identities](/docs/iamigrate/guides/linked-identities/) are attached for the providers the mapping's `providers` names. `app_metadata` maps to `metadata_admin`, `user_metadata` to `metadata_public`, and `blocked: true` maps to Kratos' `inactive` state.
 
 <Aside type="caution">
   Only `bcrypt` and `argon2id` password hashes are translated. A user with any other algorithm is not created and is reported under `failed` with `TRANSLATION_ERROR`. `sms`, `email`, `push`, and `webauthn` factors are dropped and the user is listed under `requires_reenrollment`. `totp` and `recovery_codes` factors are sent to Kratos, but Kratos v1.3.1 rejects them, so those users fail. Run `iamigrate validate --target kratos` first to catch unsupported hashes before importing.

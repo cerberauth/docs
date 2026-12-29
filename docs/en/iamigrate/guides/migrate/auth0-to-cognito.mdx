@@ -19,7 +19,7 @@ The Auth0 export leaves behind:
 
 - Password hashes (Auth0 never returns them through its API)
 - MFA enrollments
-- Linked identities: a social or enterprise user keeps its `user_id`, email and profile, but the link to the identity provider isn't carried over
+- Links to social and enterprise identity providers, unless you name the target's provider for each in the `providers` section of `mapping.yaml` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - Roles, permissions, organizations and memberships
 - Timestamps
 
@@ -124,7 +124,7 @@ Cognito generates each user's `sub`. The report's `target_ids` maps every `sourc
 ## Cutover
 
 - Freeze changes in Auth0, re-export, and import the final file.
-- Reconnect what the export doesn't carry: the social and enterprise identity providers users were linked to, and roles and organizations. Then point every application at AWS Cognito.
+- Reconnect what the export doesn't carry: the social and enterprise identity providers users were linked to (name each in `providers` to carry the links), and roles and organizations. Then point every application at AWS Cognito.
 - Tell users what to expect. They need to set a new password. Second factors aren't exported, so users enroll them again.
 - Clean up the rehearsal. Delete the rehearsal users from the user pool, or use a disposable pool.
 

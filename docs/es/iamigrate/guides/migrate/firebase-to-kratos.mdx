@@ -11,15 +11,15 @@ Esta guía trata el traslado de usuarios de Firebase a Ory Kratos: qué se trasl
 
 | | De Firebase a Ory Kratos |
 | --- | --- |
-| **Contraseñas** | No se trasladan: solo Firebase puede verificar su scrypt modificado. Los usuarios restablecen su contraseña. |
+| **Contraseñas** | No se importan: Ory Kratos no puede verificar el scrypt modificado de Firebase. Se [comprueban en el primer inicio de sesión](/es/docs/iamigrate/guides/lazy-passwords/) con `iamigrate verifier`, o los usuarios restablecen su contraseña. |
 | **Segundos factores** | No se trasladan: los usuarios vuelven a registrarse en Ory Kratos. |
 | **ID de usuario** | Ory Kratos genera ID nuevos. `target_ids` del informe asocia cada `source_id` con su nuevo ID. |
 
 La exportación de Firebase deja fuera:
 
-- Proveedores de inicio de sesión vinculados (solo se conservan el correo y el número de teléfono que aportan)
+- Los vínculos con proveedores de inicio de sesión como Google o Apple, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Marcas de tiempo
-- Tenants (solo se lee el tenant predeterminado del proyecto)
+- Tenants, a menos que exportes con `--with-organizations`, que lee los usuarios de cada tenant como miembros de una organización
 - Usuarios anónimos y de custom token, que la exportación omite
 
 ## Antes de empezar
@@ -58,6 +58,8 @@ gunzip -c export/users.cmf.jsonl.gz \
 Los usuarios que solo inician sesión con Google, Apple o un número de teléfono no pierden ninguna contraseña. Los demás tienen que definir una nueva. Deja que usen el flujo de recuperación de Kratos. El esquema de identidad mínimo de la guía de importación permite la recuperación por correo.
 
 En los pasos siguientes, lee desde `export/users.ready.cmf.jsonl.gz`.
+
+Para conservar las contraseñas antiguas, define `hash.translate: {strategy: lazy}` y apunta el web hook de migración de contraseñas de Kratos a `iamigrate verifier serve`: consulta [Conservar las contraseñas que el destino no puede importar](/es/docs/iamigrate/guides/lazy-passwords/).
 
 ## 3. Resuelve los segundos factores
 
@@ -137,7 +139,7 @@ Kratos genera el UUID de cada identidad y rechaza uno elegido. `target_ids` del 
 ## Cambio definitivo
 
 - Congela los cambios en Firebase, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión vinculados, como Google o Apple, que los usuarios tienen que vincular de nuevo. Después apunta todas las aplicaciones a Ory Kratos.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión como Google o Apple (indica cada uno en `providers` para trasladar los vínculos). Después apunta todas las aplicaciones a Ory Kratos.
 - Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
 - Limpia el ensayo. Elimina las identidades de prueba con [`rollback kratos`](/es/docs/iamigrate/reference/cli/rollback-kratos/), o desecha la instancia desechable.
 

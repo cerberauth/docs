@@ -19,7 +19,7 @@ import { Card, CardGrid, LinkCard } from '@/components/docs';
 
 <CardGrid stagger>
   <Card title="Export" icon="magnifier">
-    Export identities from a synthetic fixture, a flat CSV/JSON file, a running Ory Kratos instance, a Keycloak realm export, a Firebase project, an Auth0 tenant or an Azure AD B2C tenant (both without passwords) into the Canonical Migration Format (CMF).
+    Export identities from a synthetic fixture, a flat CSV/JSON file, a running Ory Kratos instance, a Keycloak realm export, a Firebase project, an Auth0 tenant or an Azure AD B2C tenant (both without passwords), LDAP and Active Directory, SCIM 2.0, SAP Customer Data Cloud or an application's database into the Canonical Migration Format (CMF).
   </Card>
   <Card title="Map" icon="pencil">
     Scaffold a mapping.yaml from source fields to CMF, with custom metadata flagged for review rather than guessed at.
@@ -75,5 +75,10 @@ iamigrate import keycloak --in ./fixtures/users.cmf.jsonl.gz \
   <LinkCard title="Export users from Auth0" description="Export users without passwords, choose the attributes, and get the hashes from Auth0 support." href="/docs/iamigrate/guides/export/auth0/" />
   <LinkCard title="Export users from Azure AD B2C" description="Export users through Microsoft Graph without passwords, choose the users and custom attributes." href="/docs/iamigrate/guides/export/azure-ad-b2c/" />
   <LinkCard title="Generate test fixtures" description="Synthetic users with every hash algorithm and MFA factor type, plus an answer key." href="/docs/iamigrate/guides/generate-test-fixtures/" />
+  <LinkCard title="Export from LDAP and Active Directory" description="Users and groups from a directory server." href="/docs/iamigrate/guides/export/ldap/" />
+  <LinkCard title="Export from an application's database" description="Drupal, Django, Devise, Laravel, GitLab and others, with no mapping to write." href="/docs/iamigrate/guides/export/applications/" />
+  <LinkCard title="Linked identities" description="Social logins, second passwords, and extra emails and phones." href="/docs/iamigrate/guides/linked-identities/" />
+  <LinkCard title="Keep passwords the target can't import" description="Check them at the user's first sign-in." href="/docs/iamigrate/guides/lazy-passwords/" />
+  <LinkCard title="Files, secrets and encryption" description="Object storage and SFTP, secret managers, and encrypted files." href="/docs/iamigrate/reference/files/" />
   <LinkCard title="CLI reference" description="All commands and flags." href="/docs/iamigrate/reference/cli/" />
 </CardGrid>

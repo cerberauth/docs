@@ -19,7 +19,7 @@ La exportación de Ory Kratos deja fuera:
 
 - Todos los traits salvo `email`, `username` y `phone`: nombres y traits personalizados, así que `profile` queda vacío
 - MFA (TOTP, códigos de recuperación y WebAuthn)
-- Vínculos de inicio de sesión social
+- Los vínculos con proveedores de inicio de sesión social: Auth0 solo los crea en el primer inicio de sesión social del usuario, y el informe de importación los lista en `pending_links` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Direcciones de recuperación y marcas de tiempo
 
 ## Antes de empezar
@@ -128,7 +128,7 @@ Auth0 construye el `user_id` como `auth0|<source_id>`, así que el ID de identid
 ## Cambio definitivo
 
 - Congela los cambios en Ory Kratos, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los vínculos de inicio de sesión social y lo que hubiera en traits distintos de `email`, `username` y `phone`. Kratos no tiene organizaciones ni roles propios, pero si los guardas en otro sitio, Auth0 puede tomarlos de archivos que escribas (consulta [Organizaciones, roles y grupos](/es/docs/iamigrate/guides/migrate/#organizaciones-roles-y-grupos)). Después apunta todas las aplicaciones a Auth0.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de inicio de sesión social y lo que hubiera en traits distintos de `email`, `username` y `phone`. Kratos no tiene organizaciones ni roles propios, pero si los guardas en otro sitio, Auth0 puede tomarlos de archivos que escribas (consulta [Organizaciones, roles y grupos](/es/docs/iamigrate/guides/migrate/#organizaciones-roles-y-grupos)). Después apunta todas las aplicaciones a Auth0.
 - Explica a los usuarios qué pueden esperar. Sus contraseñas siguen funcionando, salvo las de los usuarios que el informe enumere en `requires_password_reset`, que necesitan restablecerlas. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
 - Limpia el ensayo. Elimina los usuarios de prueba en **User Management → Users**, o elimina la conexión y vuelve a crearla, antes de importar los reales. Los usuarios eliminados de cualquier otra forma pueden quedarse en el almacén de usuarios de Auth0 y provocar después `DUPLICATED_USER`.
 

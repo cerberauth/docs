@@ -1,0 +1,79 @@
+---
+title: prepare
+description: Réécrivez un fichier CSV ou JSON, quels que soient ses noms de colonnes, formats de hachage et disposition, avec les colonnes que lit l'export de fichier plat.
+---
+
+Lit un fichier CSV ou JSON dont les colonnes sont nommées comme son système source les a nommées, et écrit un nouveau fichier suivant la convention de colonnes que lit [`export --source flatfile`](/fr/docs/iamigrate/reference/cli/export/). Un `mapping.yaml` décrit comment les colonnes d'un fichier correspondent à la convention, la même commande gère donc toute disposition : écrivez un mapping par source.
+
+L'entrée n'est jamais modifiée. Si vous préférez sauter le fichier intermédiaire, `export --source flatfile --mapping` applique le même mapping pendant l'export ; un fichier préparé s'exporte exactement comme l'original avec son mapping.
+
+## Usage
+
+```sh
+iamigrate prepare --in users.csv --mapping mapping.yaml --out users-prepared.csv
+iamigrate export --source flatfile --in users-prepared.csv --out ./export/
+
+# JSON in, CSV out
+iamigrate prepare --in users.json --format json --mapping mapping.yaml --out users-prepared.csv --out-format csv
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Fichier CSV ou JSON à lire (obligatoire) |
+| `--format` | Format d'entrée : `csv` \| `json` (par défaut `csv`) |
+| `--mapping` | `mapping.yaml` décrivant comment les colonnes du fichier correspondent aux champs CMF (obligatoire) |
+| `--out` | Fichier à écrire ; doit différer de `--in` (obligatoire). Créé avec le mode `0600`, car il peut contenir des hachages de mots de passe |
+| `--out-format` | Format de sortie : `csv` \| `json` (par défaut : le format d'entrée) |
+| `--encrypt` | Chiffrer les fichiers écrits pour ce destinataire, répétable (voir [Fichiers chiffrés](/fr/docs/iamigrate/reference/encryption/)) |
+| `--identity` | Fichier d'identité age, ou une [référence de secret](/fr/docs/iamigrate/reference/secrets/) vers celui-ci, pour lire des fichiers chiffrés, répétable |
+| `--allow-plaintext` | Autoriser l'écriture de mots de passe en clair ou du corrigé vers une URI distante sans `--encrypt` |
+
+Les enregistrements qu'`export` ignorerait sont écrits quand même, et listés dans un avertissement : pas de `source_id`, ou un hachage de mot de passe illisible (mauvais algorithme pour sa taille, mauvais encodage, sel sans encodage...). Corrigez le mapping ou les données et relancez `prepare` ; inutile d'attendre l'export ou l'import pour le découvrir.
+
+## Le fichier de mapping
+
+```yaml
+records_path: data.users        # JSON only: where the array of users is, when the root is an object
+fields:
+  - {source: UserID, cmf: source_id, transform: trim}
+  - {source: Mail, cmf: email, transform: "trim|lowercase"}
+  - {source: Active, cmf: blocked, transform: not}
+  - {cmf: password_algorithm, default: bcrypt}
+  - {source: Plan, cmf: app_metadata.plan}
+```
+
+Chaque entrée lit la colonne `source`, applique son `transform` et écrit le résultat dans son champ `cmf`.
+
+| Clé | Description |
+| --- | --- |
+| `source` | Colonne du fichier d'entrée. Pour du JSON, les valeurs imbriquées se désignent avec des points et des positions de tableau à partir de 0 : `profile.name.first`, `contacts.0.value` |
+| `cmf` | L'un de `source_id`, `email`, `email_verified`, `username`, `given_name`, `family_name`, `locale`, `blocked`, ou l'une des [colonnes de mot de passe](#colonnes-de-mot-de-passe), ou `app_metadata.<key>` / `user_metadata.<key>` pour placer une valeur dans un objet de métadonnées (obligatoire) |
+| `pattern` | Une expression régulière ([syntaxe Go](https://pkg.go.dev/regexp/syntax)) avec un groupe de capture. La valeur devient le premier groupe, ou rien lorsque l'expression ne correspond pas. Découpe un champ dans une valeur qui en regroupe plusieurs, comme `sha1$salt$hash` |
+| `values` | Traduit les valeurs source, par exemple `{"1": md5, "2": sha1}` pour des codes de schéma. Les valeurs non listées sont conservées |
+| `transform` | Un ou plusieurs de `trim`, `lowercase`, `uppercase`, `bool`, `not`, réunis par `\|` et appliqués de gauche à droite. `bool` transforme `true`/`false`, `yes`/`no`, `y`/`n`, `on`/`off`, `t`/`f`, `1`/`0` (toute casse) en `true`/`false` ; `not` fait de même et inverse le résultat, pour une colonne `active` ou `enabled` de la source qui est le `blocked` CMF |
+| `default` | Valeur à utiliser lorsque la source est absente ou vide (après `pattern` et `values`) ; sans `source`, une constante. Les transformations s'y appliquent aussi |
+
+Les entrées ont besoin d'une `source`, d'un `default`, ou des deux. Une valeur passe par `pattern`, puis `values`, puis `default`, puis `transform`.
+
+## Colonnes de mot de passe
+
+Un hachage de mot de passe est décrit par plusieurs colonnes. Seule `password` est nécessaire pour un hachage qui se décrit lui-même (bcrypt, `$argon2id$...`, `$pbkdf2-sha256$...`, LDAP `{SSHA}...`) : il est reconnu à partir de la chaîne. Un **condensat brut** (md5, sha1, sha256, sha512) ne peut pas être reconnu, indiquez donc ce que c'est :
+
+| Colonne | Signification |
+| --- | --- |
+| `password` | Le hachage lui-même |
+| `password_algorithm` | `md5`, `sha1`, `sha256`, `sha512`, `md4`, `bcrypt`, `scrypt`, `pbkdf2`, `argon2`, `ldap`. Écrit comme vous voulez, `SHA-256` ou `Sha_256` compris ; toute autre valeur arrête l'exécution. Obligatoire pour un condensat brut |
+| `password_encoding` | `hex` ou `base64` (alphabet standard ou compatible URL, avec ou sans remplissage). Facultative : sans elle, l'hexadécimal ou le base64 standard avec remplissage est détecté à partir des caractères |
+| `password_salt` | Le sel, lorsqu'il est stocké à part du hachage |
+| `password_salt_encoding` | `hex`, `base64` ou `utf8` (le sel est le texte lui-même). Obligatoire avec un sel : un sel ne se devine pas |
+| `password_salt_position` | `prefix` si le sel précède le mot de passe au hachage, `suffix` s'il le suit (par défaut `suffix`) |
+
+La taille d'un condensat brut est vérifiée par rapport à son algorithme (16 octets pour md5, 20 pour sha1, 32 pour sha256, 64 pour sha512), un hachage étiqueté avec le mauvais algorithme apparaît donc dans `prepare` plutôt que sous forme de connexions qui ne fonctionnent jamais. Voir [Préparer des hachages de mots de passe depuis un fichier plat](/fr/docs/iamigrate/guides/prepare-password-hashes/) pour des exemples détaillés.
+
+- **Replis.** Lorsque plusieurs entrées écrivent le même champ `cmf`, la première qui a une valeur l'emporte : mappez `id` vers `source_id`, puis `mail` vers `source_id`, pour utiliser l'e-mail des utilisateurs sans identifiant.
+- **Colonnes non mappées.** Une colonne qui n'est la `source` d'aucune entrée est conservée telle quelle, un mapping n'a donc à couvrir que ce qui diffère de la convention. Une colonne que l'export de fichier plat ne reconnaît pas finit dans `app_metadata` et est signalée comme étape manuelle. Une colonne qui *est* une `source` n'est disponible que sous les champs `cmf` auxquels elle est mappée ; pour la garder aussi sous son propre nom, ajoutez une entrée pour cela.
+- **Booléens.** Tout ce qui est écrit dans `blocked` ou `email_verified` doit être un booléen reconnaissable : une valeur comme `maybe` arrête la commande avec le numéro d'enregistrement au lieu de devenir `false`. Sans `email_verified`, les e-mails sont exportés comme vérifiés.
+- **JSON.** Les objets et tableaux imbriqués sont aplatis comme décrit ci-dessus ; les valeurs `null` sont omises. La racine est soit un tableau d'utilisateurs, soit un objet avec `records_path` désignant ce tableau.
+- **CSV.** Une marque d'ordre des octets UTF-8, comme en écrivent les exports de tableurs, est ignorée.

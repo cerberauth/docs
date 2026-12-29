@@ -28,6 +28,7 @@ iamigrate testdata generate \
 | --- | --- |
 | `--count` | Número de usuarios sintéticos que se generan (predeterminado `100`) |
 | `--hash` | Repetible: `<algo>:<params>`, por ejemplo `bcrypt:cost=10`. Los algoritmos se reparten por igual entre los usuarios generados. Se requiere al menos uno. |
+| `--linked` | Da [identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/) a los usuarios, repetible: `<kind>:rate=<0-1>`, con kind `local` o `federated`, por ejemplo `local:rate=0.2` |
 | `--mfa` | Repetible: `<type>:rate=<0-1>`, por ejemplo `totp:rate=0.3`. Un usuario puede tener varios factores a la vez. |
 | `--identifier` | Repetible: los identificadores de inicio de sesión que recibe un usuario, `<kind>[+<kind>...]`, con kind `email`, `username` o `phone`, por ejemplo `username` o `email+phone`. Se reparten por turnos entre los usuarios, como `--hash`. Predeterminado `email`. |
 | `--locale` | Se pasa al generador de datos ficticios (predeterminado `en`) |
@@ -35,6 +36,8 @@ iamigrate testdata generate \
 | `--out` | Directorio de salida (predeterminado `./fixtures/`) |
 | `--no-answer-key` | No escribir `answer-key.json` |
 | `--no-gzip` | Escribe `users.cmf.jsonl` sin comprimir en lugar de `users.cmf.jsonl.gz`. Sirve para conjuntos pequeños; todos los comandos que leen `--in` aceptan cualquiera de los dos. |
+| `--encrypt` | Cifra los archivos escritos para este destinatario, repetible (consulta [Archivos cifrados](/es/docs/iamigrate/reference/encryption/)) |
+| `--allow-plaintext` | Permite escribir contraseñas en texto plano o el archivo de respuestas en una URI remota sin `--encrypt` |
 
 ## Salida
 

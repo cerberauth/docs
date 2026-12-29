@@ -19,7 +19,7 @@ The Ory Kratos export leaves behind:
 
 - Every trait except `email`, `username` and `phone`: names and custom traits, so `profile` is empty
 - MFA (TOTP, recovery codes and WebAuthn)
-- Social sign-in links
+- Links to social sign-in providers, unless you name the target's provider for each in the `providers` section of `mapping.yaml` (see [Linked identities](/docs/iamigrate/guides/linked-identities/))
 - Recovery addresses and timestamps
 
 ## Before you start
@@ -136,7 +136,7 @@ Keycloak generates each user's UUID (`POST /users` ignores one it is given). The
 ## Cutover
 
 - Freeze changes in Ory Kratos, re-export, and import the final file.
-- Reconnect what the export doesn't carry: social sign-in links, and whatever lived in traits other than `email`, `username` and `phone`. Then point every application at Keycloak.
+- Reconnect what the export doesn't carry: social sign-in providers (name each in `providers` to carry the links), and whatever lived in traits other than `email`, `username` and `phone`. Then point every application at Keycloak.
 - Tell users what to expect. Users whose hash was imported keep their password. The others need a reset. Second factors aren't exported, so users enroll them again.
 - Clean up the rehearsal. Delete the rehearsal users, or throw the disposable instance away.
 

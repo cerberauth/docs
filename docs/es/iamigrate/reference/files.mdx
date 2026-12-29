@@ -1,0 +1,55 @@
+---
+title: Archivos y URI
+description: Lee y escribe los archivos de iamigrate en disco, por HTTPS o en Amazon S3, Google Cloud Storage, Azure Blob Storage y SFTP.
+---
+
+Todas las rutas de archivo que iamigrate recibe o produce (`--in`, `--out`, `--mapping`, `--hooks`, `--passwords-out`, los archivos de trabajo de un job) son una ruta local, una URI `file://` o una URI de uno de los esquemas de almacenamiento siguientes. No se presupone ningún esquema: uno desconocido es un error que lista los registrados.
+
+| Esquema | Acceso |
+| --- | --- |
+| ruta, `file://` | Lectura y escritura. Se escribe en un archivo temporal, que se renombra al completarse |
+| `https://` | Solo lectura |
+| `s3://bucket/key` | Amazon S3 y almacenes compatibles con S3 (MinIO, R2, Ceph, ...) |
+| `gs://bucket/key` | Google Cloud Storage |
+| `azblob://container/key` | Azure Blob Storage |
+| `sftp://user@host/path` | Servidores SSH. El archivo se escribe con un nombre temporal y se renombra al completarse |
+
+```sh
+iamigrate export --source flatfile --in s3://bucket/exports/users.csv --out s3://bucket/migration/
+iamigrate validate --target kratos --in s3://bucket/migration/users.cmf.jsonl.gz
+```
+
+## Cómo se leen y escriben los archivos
+
+- Una escritura solo es visible cuando está completa, así que una ejecución fallida nunca deja un archivo truncado.
+- Una escritura local crea los directorios superiores que falten, como hacen los almacenes de objetos.
+- Un archivo hermano se busca junto al indicado: `--in s3://bucket/exports/users.cmf.jsonl.gz` lee también `s3://bucket/exports/organizations.cmf.jsonl`.
+- Un comodín en el último elemento de la ruta (`--in 'users-*.cmf.jsonl.gz'`, o en un archivo plano `--in 'users-*.csv.gz'`) lee todas las coincidencias, en orden léxico, como un solo archivo.
+- `export` registra el SHA-256 de cada archivo que escribe en `manifest.json`. `validate` e `import` rechazan un archivo que ya no coincide.
+- Una URI nunca lleva credenciales: una contraseña en ella, o una cadena de consulta firmada, se rechaza. Las credenciales vienen de la cadena de credenciales estándar del proveedor.
+
+Para proteger los propios archivos, consulta [Archivos cifrados](/es/docs/iamigrate/reference/encryption/).
+
+## Amazon S3
+
+`s3://` toma sus credenciales de la cadena predeterminada del SDK de AWS (entorno, configuración compartida, IRSA, perfil de instancia). Las opciones van en la cadena de consulta:
+
+- `region`
+- `endpoint` y `use_path_style=true`, para un almacén compatible con S3
+- `ssetype` (`AES256` o `aws:kms`) con `kmskeyid`, para el cifrado en el servidor
+
+Los archivos grandes se suben por partes.
+
+## Google Cloud Storage
+
+`gs://` usa las Application Default Credentials (entorno, Workload Identity, servidor de metadatos). `kms_key=projects/P/locations/L/keyRings/R/cryptoKeys/K` en la cadena de consulta cifra los objetos escritos con una clave gestionada por el cliente. Los archivos grandes se suben en fragmentos reanudables.
+
+## Azure Blob Storage
+
+`azblob://` toma sus credenciales de `DefaultAzureCredential` (entorno, identidad de carga de trabajo, identidad administrada, Azure CLI). `storage_account=` en la cadena de consulta indica la cuenta. `encryption_scope=` cifra los blobs escritos con ese ámbito, y `$AZURE_STORAGE_CPK` (el base64 de una clave de 256 bits) con una clave proporcionada por el cliente. Los archivos grandes se suben en bloques.
+
+## SFTP
+
+`sftp://user@host[:port]/path` comprueba la clave de host del servidor contra un archivo `known_hosts` (`known_hosts=<file>` en la cadena de consulta, si no `$IAMIGRATE_SFTP_KNOWN_HOSTS`, si no `~/.ssh/known_hosts`) y rechaza un host que no figure en él: no se confía en el primer uso.
+
+Se autentica con `identity_file=<clave privada>` (o `$IAMIGRATE_SFTP_IDENTITY_FILE`), con su frase de contraseña en `$IAMIGRATE_SFTP_KEY_PASSPHRASE`; si no, con el agente SSH; si no, con `$IAMIGRATE_SFTP_PASSWORD`.

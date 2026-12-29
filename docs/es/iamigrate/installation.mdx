@@ -48,6 +48,13 @@ choco install iamigrate
 ```
 
   </TabItem>
+  <TabItem label="Nix">
+
+```sh
+nix-shell -p '(import (builtins.fetchTarball "https://github.com/cerberauth/nur-packages/archive/main.tar.gz") {}).iamigrate'
+```
+
+  </TabItem>
   <TabItem label="Paquetes de Linux">
 
 En cada [versión de GitHub](https://github.com/cerberauth/iamigrate/releases) se adjuntan paquetes precompilados `.deb`, `.rpm`, `.apk` y de Arch Linux.
@@ -64,7 +71,7 @@ Descarga el archivo correspondiente a tu plataforma desde la [página de version
 go install github.com/cerberauth/iamigrate@latest
 ```
 
-Requiere Go 1.24 o posterior.
+Requiere Go 1.27 o posterior.
 
   </TabItem>
 </Tabs>

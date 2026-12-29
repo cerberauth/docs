@@ -1,0 +1,233 @@
+---
+title: Générer des jeux de test
+description: Toutes les options de iamigrate testdata generate — algorithmes de hachage de mots de passe et leurs paramètres, types de facteurs MFA, déterminisme et fichiers écrits.
+---
+
+import { Aside } from '@/components/docs';
+
+`iamigrate testdata generate` crée des utilisateurs synthétiques directement au Canonical Migration Format (CMF). Le générateur de jeux de test est un connecteur source comme un autre, sa sortie suit donc le même chemin `validate` → `import` → `diff` qu'un export réel. Utilisez-le pour répéter une migration de bout en bout, avec des hachages de mots de passe et des enrôlements MFA semblables à ceux de votre vraie base d'utilisateurs, avant de toucher à des données réelles.
+
+À côté des utilisateurs, il écrit un corrigé avec le mot de passe en clair et le secret TOTP de chaque utilisateur. C'est ce qui vous permet de prouver que les utilisateurs importés peuvent réellement se connecter sur la cible.
+
+Cette page couvre toutes les options. Pour le résumé des options, voir la [référence de `testdata generate`](/fr/docs/iamigrate/reference/cli/testdata/).
+
+## Exemple rapide
+
+```sh
+iamigrate testdata generate \
+  --count 1000 \
+  --hash bcrypt:cost=10 \
+  --hash argon2:memory=65536,time=2,parallelism=1 \
+  --mfa totp:rate=0.3 \
+  --mfa recovery_codes:rate=0.1 \
+  --seed 42 \
+  --out ./fixtures/
+```
+
+## À quoi ressemble un utilisateur généré
+
+Chaque utilisateur reçoit :
+
+| Champ | Valeur |
+| --- | --- |
+| `source_id` | `fx_` suivi de 16 caractères hexadécimaux aléatoires |
+| `emails` | Un e-mail fictif, marqué `verified` et `primary`, **seulement si `email` fait partie des identifiants de l'utilisateur** (par défaut) |
+| `username` | Un nom d'utilisateur `given.family`, **seulement si `username` fait partie des identifiants de l'utilisateur** |
+| `phones` | Un numéro de téléphone fictif, marqué `verified` et `primary`, **seulement si `phone` fait partie des identifiants de l'utilisateur ou si celui-ci est enrôlé à la MFA `sms`** |
+| `profile` | `given_name` et `family_name` fictifs, `name` formé des deux réunis, `locale` égale à `--locale` |
+| `password` | Le hachage d'un mot de passe en clair aléatoire, avec l'une des spécifications `--hash` |
+| `mfa_factors` | Zéro ou plusieurs facteurs, tirés des spécifications `--mfa` |
+| `provenance` | `source_connector: fixture` et l'heure de génération |
+
+Les mots de passe en clair comptent 16 caractères mêlant minuscules, majuscules, chiffres et caractères spéciaux (sans espaces).
+
+## Options
+
+| Option | Par défaut | Description |
+| --- | --- | --- |
+| `--count` | `100` | Nombre d'utilisateurs à générer |
+| `--hash` | — (obligatoire) | Répétable. Une spécification de hachage de mot de passe, `<algo>` ou `<algo>:<key>=<value>,...` |
+| `--mfa` | aucun | Répétable. Une spécification MFA, `<type>:rate=<0-1>` |
+| `--identifier` | `email` | Répétable. Les identifiants de connexion d'un utilisateur, `<kind>[+<kind>...]` |
+| `--locale` | `en` | Valeur écrite dans le `profile.locale` de chaque utilisateur |
+| `--seed` | `1` | Graine du générateur de fausses données. Voir [Déterminisme](#déterminisme) |
+| `--out` | `./fixtures/` | Répertoire de sortie, créé s'il n'existe pas |
+| `--no-answer-key` | `false` | Ne pas écrire `answer-key.json` |
+
+## Identifiants de connexion (`--identifier`)
+
+Par défaut, chaque utilisateur se connecte avec un e-mail. Pour tester des cibles où les utilisateurs se connectent avec un nom d'utilisateur ou un numéro de téléphone, passez `--identifier` avec un ou plusieurs des éléments `email`, `username` et `phone`, réunis par `+`. Comme pour `--hash`, les spécifications sont attribuées à tour de rôle, ceci donne donc chaque sorte à un tiers des utilisateurs :
+
+```sh
+iamigrate testdata generate --hash bcrypt:cost=10 \
+  --identifier username \
+  --identifier phone \
+  --identifier email+username+phone
+```
+
+- **`username`** est le nom de l'utilisateur, en minuscules, au format `given.family`, coupé à 15 caractères (la limite par défaut d'Auth0) et rendu unique par un compteur.
+- **`phone`** est un numéro unique avec un indicatif régional américain attribué et un numéro de ligne entre 555-0100 et 555-0199, une plage réservée à la fiction. Il existe 3 500 numéros de ce type, la génération échoue donc si plus d'utilisateurs que cela ont besoin d'un identifiant téléphonique.
+- Un utilisateur sans l'identifiant `email` n'a aucun `emails`.
+
+<Aside type="caution">
+  L'import en masse d'Auth0 exige un e-mail, Auth0 signale donc un utilisateur n'ayant qu'un nom d'utilisateur ou un téléphone dans `failed` avec `TRANSLATION_ERROR`. Pour Kratos, le schéma d'identité doit déclarer les traits `username` et `phone` comme identifiants de mot de passe.
+</Aside>
+
+## Hachages de mots de passe (`--hash`)
+
+Passez `--hash` au moins une fois. Lorsque vous la passez plusieurs fois, les spécifications sont attribuées à tour de rôle : l'utilisateur 1 reçoit la première, l'utilisateur 2 la deuxième, et ainsi de suite, en bouclant. Avec 4 spécifications et `--count 1000`, chacune couvre 250 utilisateurs.
+
+Un même algorithme peut apparaître plusieurs fois avec des paramètres différents, par exemple `--hash bcrypt:cost=10 --hash bcrypt:cost=12`. C'est utile lorsqu'une cible traite certaines valeurs de paramètres différemment des autres. Le manifeste compte uniquement par algorithme, les deux apparaissent donc sous `bcrypt`.
+
+Les paramètres omis prennent leur valeur par défaut. Chaque hachage généré reçoit un nouveau sel aléatoire.
+
+### Algorithmes pris en charge
+
+| Algorithme | Paramètres (par défaut) | Ce qui est généré |
+| --- | --- | --- |
+| `bcrypt` | `cost` (`10`) | Hachage bcrypt standard `$2a$` |
+| `scrypt` | `cost` (`16384`), `blockSize` (`8`), `parallelization` (`1`), `keylen` (`32`) | scrypt avec un sel de 16 octets |
+| `pbkdf2` | `digest` (`sha256`), `iterations` (`100000`), `keylen` (`32`) | PBKDF2 avec un sel de 16 octets |
+| `argon2` | `memory` en Kio (`65536`), `time` (`2`), `parallelism` (`1`) | Argon2id avec un sel de 16 octets et une clé de 32 octets |
+| `md5` | aucun | Condensat hexadécimal non salé |
+| `md4` | aucun | Condensat hexadécimal non salé |
+| `sha1` | aucun | Condensat hexadécimal non salé |
+| `sha256` | aucun | Condensat hexadécimal non salé |
+| `sha512` | aucun | Condensat hexadécimal non salé |
+| `hmac` | aucun | HMAC-SHA256, encodé en hexadécimal, avec une clé de test fixe |
+| `ldap` | aucun | `{SSHA}` de la RFC 2307 (SHA-1 salé, sel de 4 octets), tel qu'on le trouve dans les exports d'annuaires LDAP |
+
+### Règles sur les paramètres
+
+- **Le `cost` de `bcrypt`** doit être de `31` au plus. Les valeurs inférieures à `4` retombent sans avertissement sur `10`.
+- **Le `cost` de `scrypt`** doit être une puissance de deux (`16384`, `32768`, ...). Le hachage le stocke sous forme d'exposant en base 2, toute autre valeur produit donc un hachage qui ne se vérifiera pas.
+- **Le `digest` de `pbkdf2`** doit être `sha1`, `sha256` ou `sha512`. Toute autre valeur fait échouer la génération.
+- **`keylen`** sur `scrypt` et `pbkdf2` est la longueur de la clé dérivée en octets. Elle est aussi enregistrée dans les `params` CMF, car certaines cibles en ont besoin pour vérifier le hachage.
+- **Les paramètres numériques qui ne s'analysent pas comme des entiers** (`cost=abc`) retombent sans avertissement sur leur valeur par défaut. Consultez `manifest.json` ou un enregistrement d'exemple si un résultat semble anormal.
+- **Les noms de paramètres inconnus** sont ignorés.
+- **`hmac`** utilise toujours SHA-256 et la clé `iamigrate-fixture-hmac-key`. La clé accompagne chaque enregistrement CMF, la cible peut donc vérifier le hachage.
+
+<Aside type="caution">
+  Des paramètres à coût élevé ralentissent la génération. Quelques milliers d'utilisateurs en `bcrypt:cost=14` ou `argon2:memory=262144` peuvent prendre plusieurs minutes. Utilisez des valeurs réalistes pour une répétition finale, et des valeurs moins coûteuses pendant les itérations.
+</Aside>
+
+### Reproduire votre vraie base d'utilisateurs
+
+Choisissez des spécifications qui reflètent ce que votre système source stocke réellement :
+
+| Si votre source stocke... | Utilisez |
+| --- | --- |
+| Les valeurs par défaut des frameworks modernes (Rails, Laravel, Devise) | `bcrypt:cost=10` à `bcrypt:cost=12` |
+| Django | `pbkdf2:digest=sha256` avec le nombre d'itérations de votre version de Django (par exemple `iterations=600000`) |
+| Des bibliothèques récentes de hachage de mots de passe | `argon2` ou `scrypt` |
+| D'anciennes applications PHP ou maison | `md5`, `sha1`, `sha256` |
+| Un hachage avec clé (poivré) | `hmac` |
+| Un export d'annuaire LDAP ou Active Directory | `ldap` |
+
+## Facteurs MFA (`--mfa`)
+
+Chaque spécification `--mfa` a la forme `<type>:rate=<0-1>`. Pour chaque utilisateur, iamigrate tire indépendamment pour chaque spécification s'il est enrôlé, avec la probabilité `rate`. Cela signifie que :
+
+- Un utilisateur peut se retrouver avec plusieurs facteurs, par exemple `totp` et `recovery_codes`.
+- `rate=1` enrôle tous les utilisateurs, et `rate=0` n'en enrôle aucun.
+- Les taux sont des probabilités, pas des proportions exactes. Avec `--count 100` et `totp:rate=0.3`, attendez-vous à environ 30 utilisateurs TOTP, pas exactement 30.
+
+### Types de facteurs pris en charge
+
+| Type | Valeur stockée dans le CMF | Portable | Notes |
+| --- | --- | --- | --- |
+| `totp` | Un secret aléatoire de 160 bits, en Base32 sans remplissage | Oui | Le secret est aussi écrit dans le corrigé, vous pouvez donc calculer des codes pour les tests de connexion |
+| `sms` | Le numéro de téléphone de l'utilisateur | Oui | Ajoute aussi le numéro aux `phones` de l'utilisateur |
+| `email` | L'adresse e-mail de l'utilisateur | Oui | |
+| `push` | Valeur de substitution `opaque-device-token` | Oui | |
+| `webauthn` | Valeur de substitution `opaque-credential-id` | Non | |
+| `recovery_codes` | Valeur de substitution `opaque-recovery-codes` | Non | |
+
+Les facteurs **portables** peuvent, en principe, être transférés vers une cible. `iamigrate validate` vérifie si une cible donnée les accepte. Les facteurs **non portables** sont liés au système source (un credential WebAuthn est lié au relying party ID de la source, et les codes de récupération sont généralement stockés hachés), les utilisateurs concernés doivent donc s'enrôler à nouveau. Ils sont comptés dans `manifest.json` sous `non_portable_mfa_counts`, ce qui vous permet de dimensionner ce suivi.
+
+<Aside type="caution">
+  Les types de facteurs ne sont pas validés. Une faute de frappe comme `--mfa topt:rate=0.3` est acceptée et n'enrôle simplement personne. S'il manque un facteur dans la sortie, vérifiez l'orthographe.
+</Aside>
+
+Passer deux fois le même type (par exemple `totp` à deux taux) donne à chaque spécification son propre tirage, un utilisateur peut donc être enrôlé deux fois. Seul le dernier secret TOTP est écrit dans le corrigé, évitez donc de le faire avec `totp`.
+
+## Déterminisme
+
+`--seed` pilote le générateur de fausses données. Pour une graine, un nombre et un ensemble de spécifications donnés, les éléments suivants sont identiques d'une exécution à l'autre :
+
+- les noms, e-mails et numéros de téléphone
+- les mots de passe en clair
+- les utilisateurs enrôlés à chaque facteur MFA
+- la spécification de hachage que reçoit chaque utilisateur
+
+Les éléments suivants ne sont **pas** reproductibles, car ils proviennent d'une source aléatoire cryptographique :
+
+- `source_id`
+- les sels des mots de passe, et donc les valeurs de hachage elles-mêmes
+- les secrets TOTP
+- `provenance.exported_at`
+
+Une nouvelle exécution avec la même graine vous donne donc les mêmes personnes avec les mêmes mots de passe, mais des identifiants et des hachages différents. Si un test doit désigner un utilisateur précis, basez-le sur l'e-mail, ou réutilisez les mêmes fichiers générés au lieu de les régénérer.
+
+## Fichiers de sortie
+
+```
+fixtures/
+├── users.cmf.jsonl.gz   # the generated users, one CMF record per line, gzipped (users.cmf.jsonl with --no-gzip)
+├── manifest.json        # counts per hash algorithm and non-portable MFA type
+├── answer-key.json      # cleartext credentials per user
+└── .gitignore           # ignores answer-key.json
+```
+
+### `manifest.json`
+
+```json
+{
+  "record_count": 1000,
+  "hash_algorithm_counts": {
+    "argon2": 500,
+    "bcrypt": 500
+  },
+  "non_portable_mfa_counts": {
+    "recovery_codes": 103
+  }
+}
+```
+
+### `answer-key.json`
+
+```json
+{
+  "entries": [
+    {
+      "source_id": "fx_f19993393c955beb",
+      "email": "logancooper@fox.info",
+      "password": "vV9fl_gz!5rN-964",
+      "totp_secret": "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    }
+  ]
+}
+```
+
+`email`, `username` et `phone` sont présents pour les identifiants avec lesquels l'utilisateur a été généré. `totp_secret` n'est présent que pour les utilisateurs enrôlés à `totp`. Le corrigé n'est jamais fusionné dans `users.cmf.jsonl.gz`, et est écrit avec les permissions `0600`.
+
+<Aside>
+  iamigrate n'écrit un `.gitignore` que si le répertoire de sortie n'en a pas déjà un. Si vous générez dans un répertoire avec un `.gitignore` existant, assurez-vous vous-même qu'il exclut `answer-key.json`. Passez `--no-answer-key` lorsque vous n'avez besoin que du fichier CMF, par exemple pour des tests de validation seule.
+</Aside>
+
+## Utiliser le jeu de test
+
+Le fichier généré s'insère directement dans le reste de la chaîne :
+
+```sh
+# Check the fixture against a target's capabilities, no network calls
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target <target>
+
+# Import into a disposable environment of your target
+iamigrate import <target> --in ./fixtures/users.cmf.jsonl.gz ...
+
+# Reconcile what landed
+iamigrate diff <target> --in ./fixtures/users.cmf.jsonl.gz ...
+```
+
+Connectez-vous ensuite avec quelques utilisateurs de `answer-key.json`, dont au moins un par algorithme de hachage et un avec TOTP, pour prouver que les credentials convertis se vérifient. Pour un parcours complet sur une cible réelle, voir [Importer des utilisateurs dans Auth0](/fr/docs/iamigrate/guides/import/auth0/).

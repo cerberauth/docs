@@ -115,12 +115,18 @@ Como no hay contraseñas, no hay `hash_algorithm_counts`.
 
 El `password` de todos los registros CMF es `null` y no hay `mfa_factors`.
 
+### Organizaciones, roles y cuentas vinculadas
+
+`--with-organizations` exporta además las organizaciones y los roles del tenant a `organizations.cmf.jsonl` y `roles.cmf.jsonl`, junto al archivo de usuarios, y las pertenencias y los roles globales de cada usuario, para que `import` los vuelva a crear en un destino con organizaciones y roles. Necesita los scopes `read:organizations`, `read:organization_members`, `read:organization_member_roles`, `read:roles` y `read:role_members`, y espera cuando la Management API limita las solicitudes. Un job usa `--export-organizations true`.
+
+Las cuentas vinculadas a un usuario salen como sus [identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/): las cuentas de base de datos y sin contraseña como `local`, y los inicios de sesión sociales y corporativos como `federated`. Se leen del campo `identities`. Cuando el trabajo de exportación no lo devuelve completo, iamigrate lo lee usuario por usuario, respetando los límites de la Management API. En una exportación de hashes de contraseñas del soporte de Auth0, el hash de una cuenta vinculada va en el `password` de su identidad vinculada, emparejado por `source_id`.
+
 ### No se exporta
 
 - **Hashes de contraseñas.** Auth0 no los devuelve a través de su API. Consulta [Conservar las contraseñas de tus usuarios](#conservar-las-contraseñas-de-tus-usuarios).
 - **Inscripciones de MFA.** Los usuarios tendrán que volver a registrarse.
-- **Identidades vinculadas.** Un usuario social o corporativo conserva su `user_id` (por ejemplo, `google-oauth2|1234`), su correo y su perfil, pero no se traslada el vínculo con el proveedor de identidad. Vuelve a conectar esa conexión en el destino para que pueda iniciar sesión de la misma forma.
-- **Roles, permisos, organizaciones y pertenencias.**
+- **Los vínculos con proveedores de identidad en el destino.** Las cuentas vinculadas y los inicios de sesión sociales y corporativos se exportan como [identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/), con el nombre de la conexión como `provider`, pero el destino necesita que ese proveedor esté configurado.
+- **Los permisos** y, sin `--with-organizations`, **los roles, las organizaciones y las pertenencias.**
 - **Marcas de tiempo**, como la de creación y la del último inicio de sesión.
 
 ## Conservar las contraseñas de tus usuarios
@@ -202,7 +208,7 @@ Esto es lo que además puede exportar usuarios de un tenant, quién lo mantiene 
 | [Exportación de hashes de contraseñas](https://auth0.com/docs/manage-users/user-migration/export-password-hashes-and-mfa-secrets) | Soporte de Auth0 (oficial, bajo solicitud) | Un archivo cifrado con PGP con los hashes de las contraseñas y los secretos de MFA. | Auth0 revisa la elegibilidad de cada solicitud ("no todas cumplen los requisitos") y no da un plazo estimado. El enlace de descarga caduca a los 3 días. |
 | Auth0 CLI | Auth0 (oficial) | Tiene `users import`, pero ningún comando equivalente para exportar usuarios. | — |
 | Scripts de la comunidad, como [`djsd123/auth0-bulk-user-exports`](https://github.com/djsd123/auth0-bulk-user-exports) | Comunidad | Lanzan el trabajo de exportación y convierten el resultado. | Envuelven el mismo trabajo, así que tienen las mismas limitaciones. Este está archivado. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Ejecuta el trabajo de exportación y escribe CMF, con `--fields` y `--connection-id`, un `mapping.yaml` generado para las claves de metadatos y una forma documentada de combinar los hashes del archivo de soporte. | Ejecuta el mismo trabajo, así que tiene las mismas limitaciones. No exporta hashes de contraseñas, MFA, identidades vinculadas, roles ni organizaciones. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Ejecuta el trabajo de exportación y escribe CMF, con `--fields` y `--connection-id`, un `mapping.yaml` generado para las claves de metadatos y una forma documentada de combinar los hashes del archivo de soporte. | Ejecuta el mismo trabajo, así que tiene las mismas limitaciones. No exporta hashes de contraseñas ni MFA. |
 
 El trabajo del propio Auth0 es la única forma de llegar a todo lo que expone el tenant. iamigrate aporta el formato canónico, de modo que el resultado puede pasar directamente a `validate` y a una importación en cualquier destino admitido.
 

@@ -145,8 +145,8 @@ cat fixtures/manifest.json
     "sha256": 22
   },
   "non_portable_mfa_counts": {
-    "recovery_codes": 48,
-    "webauthn": 14
+    "recovery_codes": 38,
+    "webauthn": 6
   }
 }
 ```
@@ -166,7 +166,7 @@ checked 200 users against auth0: 0 problem(s)
 `validate` checks every user against what Auth0 can import:
 
 - **Password algorithms:** all eleven `custom_password_hash` algorithms are supported: `bcrypt`, `scrypt`, `pbkdf2`, `argon2`, `md4`, `md5`, `sha1`, `sha256`, `sha512`, `hmac`, `ldap`. Any other algorithm is reported as a problem.
-- **MFA:** a portable factor Auth0 can't import is reported. For example, `push` enrollments fail with `unsupported MFA type "push"`. A TOTP secret that isn't unpadded Base32, a phone or email factor value in the wrong format, or more than 10 importable factors are reported too.
+- **MFA:** a portable factor Auth0 can't import is reported. For example, `push` enrollments fail with `mfa_factors.type unsupported by target (value="push")`. A TOTP secret that isn't unpadded Base32, a phone or email factor value in the wrong format, or more than 10 importable factors are reported too.
 - **`app_metadata`:** a top-level key Auth0 reserves, such as `email` or `blocked`, is reported.
 
 Factors marked non-portable in CMF (`webauthn`, `recovery_codes`) are not validation errors. By definition they can't move to any provider, so the import skips them and lists the affected users in the report (see [Step 7](#7-handle-users-that-need-follow-up)).
@@ -224,13 +224,10 @@ iamigrate import auth0 \
 ```
 
 ```
-imported: 173 succeeded, 27 failed -> report fixtures/import-report.json
-  27 failed: MFA_FACTORS_FAILED
+imported: 200 succeeded, 0 failed -> report fixtures/import-report.json
 ```
 
 Users that already exist in the connection aren't counted as failures. They're listed on a separate line, for example `12 already exist: not updated; re-run with --upsert to update them`.
-
-The test data generator currently writes SMS phone numbers without the `+<country code>` prefix Auth0 requires, so expect the 27 users with an `sms` factor to fail with `MFA_FACTORS_FAILED`. This is a useful dry run of the format issue described in [Step 4](#4-validate-against-auth0-no-network-calls). To get a clean run, leave out `--mfa sms:rate=0.1` when you generate the fixture.
 
 iamigrate runs up to two chunks at a time, which is Auth0's limit of concurrent import jobs per tenant, and polls each job until it finishes. That uses the tenant's whole allowance, so don't run another import job against the same tenant (a second iamigrate import, or an import or export from the Auth0 dashboard) while one is running: Auth0 rejects the extra job with a rate limit error, and iamigrate waits and retries a few times before giving up.
 
@@ -319,6 +316,10 @@ Once the rehearsal passes, repeat steps 3–8 with your real data:
 3. Run `validate` and fix every reported problem at the source.
 4. Import a small canary batch first, and verify logins for it.
 5. Import the rest, then run `diff auth0` and handle the follow-up lists.
+
+## Linked identities
+
+`import auth0` imports each `local` linked identity as a database user of its own and links it into the account, so either password signs in to the same profile. `federated` identities can't be created: the report lists them in `pending_links`. See [Linked identities](/docs/iamigrate/guides/linked-identities/).
 
 ## Troubleshooting
 

@@ -19,7 +19,7 @@ Cognito is a **destination only**. It has no API that returns a password hash, a
 
 The pool's admin API is rate limited. A throttled request is retried up to six times, doubling the delay, before the user is reported as failed.
 
-Cognito has no organizations or roles, so `organizations.cmf.jsonl` and `roles.cmf.jsonl` are ignored.
+Cognito has no organizations or roles, so `organizations.cmf.jsonl` and `roles.cmf.jsonl` are ignored, and `validate` reports users' memberships as problems.
 
 ## Prerequisites
 
@@ -98,7 +98,13 @@ This looks every user up and reports those missing, and drift in the blocked sta
 
 When users must keep their current password, Cognito's own mechanism is the **Migrate user Lambda trigger**: a user signs in against the pool, Cognito finds nobody, and calls your Lambda, which checks the credentials against the old system and returns the user's attributes for Cognito to create it with the password they typed. That Lambda is deployed in your AWS account; iamigrate does not create it.
 
+When the source export has the password hashes, iamigrate can do the checking: with `hash.translate: {strategy: lazy}`, `import` writes the accounts to `verifiers.jsonl` instead of creating them, and `iamigrate verifier serve` answers the trigger. See [Keep passwords the target can't import](/docs/iamigrate/guides/lazy-passwords/).
+
 Use the two together: import with iamigrate the users that can reset by email, or all of them to have their attributes, and leave the trigger to migrate the rest on their first sign-in. A user the trigger creates first can't be created again by the import: it fails with `UsernameExistsException`, so run the import first.
+
+## Linked identities and several identifiers
+
+A user's social logins are linked, at most five, for the providers named in the mapping's `providers`, which have to exist in the user pool. Second passwords and extra emails and phones need a strategy: see [Linked identities and several identifiers](/docs/iamigrate/guides/linked-identities/).
 
 ## Troubleshooting
 

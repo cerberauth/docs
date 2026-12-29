@@ -1,0 +1,47 @@
+---
+title: import keycloak
+description: Créez des utilisateurs Keycloak à partir d'un fichier CMF via l'Admin API.
+---
+
+import { Aside } from '@/components/docs';
+
+Lit un fichier CMF en flux et crée un utilisateur par enregistrement via `POST /admin/realms/{realm}/users`. Keycloak n'a pas de job d'import en masse, les utilisateurs sont donc créés un à un ; un utilisateur en échec est consigné dans `import-report.json` sans arrêter l'exécution.
+
+Keycloak génère l'identifiant de chaque utilisateur (`POST /users` ignore celui qu'on lui donne), un `target_ids` CMF ne peut donc pas le choisir (`validate` en rejette un). `target_ids` du rapport associe le `source_id` de chaque utilisateur importé à l'identifiant que Keycloak lui a donné, lu dans le `Location` de la réponse.
+
+Avec un `--mapping`, l'import applique ses `target_fields`, routes `metadata`, `conflict` et [stratégies](/fr/docs/iamigrate/reference/hooks/strategies/) d'import. Les utilisateurs ignorés volontairement, par un hook `import.user` ou `conflict: {on_duplicate: skip}`, sont listés sous `skipped` dans le rapport plutôt que sous `failed`.
+
+Pour un parcours pas à pas, avec la configuration du realm et la vérification des connexions, voir [Importer des utilisateurs dans Keycloak](/fr/docs/iamigrate/guides/import/keycloak/).
+
+Les connexions sociales parmi les [identités liées](/fr/docs/iamigrate/guides/linked-identities/) d'un utilisateur sont rattachées pour les fournisseurs que nomme `providers` dans le mapping ; les autres sont listées dans `pending_links` du rapport.
+
+## Usage
+
+```sh
+iamigrate import keycloak --in users.cmf.jsonl.gz \
+  --url http://127.0.0.1:8080 --realm acme \
+  --username admin --password admin
+```
+
+## Options
+
+| Option | Description |
+| --- | --- |
+| `--in` | Chemin d'un `users.cmf.jsonl.gz` CMF ou d'un `users.cmf.jsonl` non compressé ; gzip est détecté automatiquement (obligatoire) |
+| `--url` | URL du serveur Keycloak, par exemple `https://keycloak.example.com` (ou `$KEYCLOAK_URL`) |
+| `--realm` | Realm dans lequel importer les utilisateurs (ou `$KEYCLOAK_REALM`) |
+| `--auth-realm` | Realm dans lequel l'utilisateur administrateur ou le client s'authentifie (ou `$KEYCLOAK_AUTH_REALM` ; par défaut : `--realm`) |
+| `--username` / `--password` | Identifiants administrateur, pour le grant password (ou `$KEYCLOAK_USERNAME`/`$KEYCLOAK_PASSWORD`) |
+| `--client-id` / `--client-secret` | Identifiants d'un client à compte de service, pour le grant `client_credentials` (ou `$KEYCLOAK_CLIENT_ID`/`$KEYCLOAK_CLIENT_SECRET`) ; également le client ID avec lequel `--username` s'authentifie (par défaut `admin-cli`) |
+| `--upsert` | Remplacer les utilisateurs existants par les nouveaux au lieu de les mettre en échec (voir [`conflict`](/fr/docs/iamigrate/reference/mapping/#conflict) pour ce que font cela et `merge`) |
+| `--report` | Chemin de sortie de `import-report.json` (par défaut : à côté de `--in`) |
+| `--mapping` | Chemin du `mapping.yaml` : ses `target_fields`, `metadata`, `conflict`, `transforms` et stratégies d'import (facultatif ; voir [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)) |
+| `--hooks` | Chemin du `hooks.yaml` : les [hooks](/fr/docs/iamigrate/reference/hooks/) que cette commande déclenche (facultatif) |
+
+`--username`/`--password` ou `--client-id`/`--client-secret` est obligatoire.
+
+Le `username` de chaque utilisateur CMF, sinon son premier e-mail, sinon son premier numéro de téléphone, devient le nom d'utilisateur Keycloak ; le premier e-mail devient `email` ; le premier numéro de téléphone devient l'attribut `phoneNumber` ; et `user_metadata`/`app_metadata` deviennent d'autres attributs (`app_metadata` l'emporte en cas de collision de clés). `blocked: true` correspond à `enabled: false`.
+
+<Aside type="caution">
+  Seuls les hachages de mots de passe `pbkdf2` et `argon2` sont convertis, les deux fournisseurs de hachage intégrés de Keycloak. Un utilisateur avec un autre algorithme n'est pas créé et est signalé sous `failed` avec `TRANSLATION_ERROR`. Seuls les facteurs MFA `totp` sont importés ; `sms`, `email`, `push` et `webauthn` sont abandonnés et l'utilisateur est listé sous `requires_reenrollment`, et `recovery_codes` sous `requires_recovery_code_regen`, car Keycloak les hache avec son propre schéma. Lancez d'abord `iamigrate validate --target keycloak` pour détecter les hachages non pris en charge avant l'import.
+</Aside>

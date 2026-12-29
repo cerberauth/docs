@@ -1,0 +1,34 @@
+---
+title: verifier
+description: Check, at sign-in, the passwords an import couldn't carry.
+---
+
+Serves the accounts an import with the `lazy` strategy wrote to `verifiers.jsonl`, so the target can check a password at the user's first sign-in. See [Keep passwords the target can't import](/docs/iamigrate/guides/lazy-passwords/).
+
+## Usage
+
+```sh
+export IAMIGRATE_VERIFIER_TOKEN=$(openssl rand -hex 32)
+iamigrate verifier serve --table ./export/verifiers.jsonl --migrated ./migrated.jsonl
+
+iamigrate verifier pending --table ./export/verifiers.jsonl --migrated ./migrated.jsonl
+```
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `verifier serve` | Answer the target's login hook: `POST /kratos`, `POST /auth0` and `POST /cognito`. Requests carry `Authorization: Bearer <token>` |
+| `verifier pending` | List the accounts that haven't signed in yet |
+
+`verifier serve` serves plain HTTP: put it behind TLS.
+
+## Flags
+
+| Flag | Command | Description |
+| --- | --- | --- |
+| `--table` | both | The `verifiers.jsonl` an import wrote (required) |
+| `--migrated` | both | File each successful sign-in is appended to (default `migrated.jsonl`) |
+| `--listen` | `serve` | Address to listen on (default `127.0.0.1:8090`) |
+| `--token-file` | `serve` | File holding the token the login hooks send (or `$IAMIGRATE_VERIFIER_TOKEN`, or a [secret reference](/docs/iamigrate/reference/secrets/)) |
+| `--identity` | both | age identity file, to read an [encrypted](/docs/iamigrate/reference/encryption/) table |

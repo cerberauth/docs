@@ -100,11 +100,15 @@ Skipped identities aren't migrated at all. If you need them on the target, recre
 
 The Kratos identity UUID becomes `source_id`, and is what import reports refer to. Some targets reuse it as the user ID; for example, Auth0 turns it into `auth0|<uuid>`.
 
+### Several emails and phones
+
+When the identity schema marks the items of an array trait as password identifiers (Ory's "multiple emails" schema), the export reads every email and phone back.
+
 ### Not exported
 
 - **Other traits.** Only `email`, `username` and `phone` are read. Names and any custom traits are dropped, so `profile` is empty on every exported user.
 - **MFA.** TOTP, recovery codes (`lookup_secret`), and WebAuthn credentials aren't exported. Users have to set up a second factor again on the target.
-- **Social sign-in links** (`oidc` credentials).
+- **The provider configuration** behind social sign-in. `oidc` credentials are exported as `federated` [linked identities](/docs/iamigrate/guides/linked-identities/), but the target needs the provider set up.
 - **Recovery addresses** and **timestamps** such as creation date.
 
 If you need any of these, fetch them from the Admin API yourself and merge them into the CMF records, for example adding names to `profile` with `jq`, before you import.
@@ -148,7 +152,7 @@ Here is what else can export identities, who maintains it, and where it stops.
 | --- | --- | --- | --- |
 | [`kratos list identities`](https://www.ory.com/docs/kratos/cli/kratos-list-identities) | Ory (official) | Pages through identities, with table, JSON or YAML output. | There is no dedicated export command, and the documented flags don't include credentials. |
 | Admin API `GET /admin/identities` | Ory (official) | Returns identities, with the credentials you request, such as the password hash. | You write the paging and the file. |
-| iamigrate | [Cerberauth](https://www.cerberauth.com) | Pages through the Admin API, 250 identities at a time, requests the password credential and writes CMF with a manifest of skipped identities. | Self-hosted instances only, since it calls the Admin API without credentials. Doesn't export MFA or social links, and skips identities without a password hash. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Pages through the Admin API, 250 identities at a time, requests the password credential and writes CMF with a manifest of skipped identities. | Self-hosted instances only, since it calls the Admin API without credentials. Doesn't export MFA, and skips identities without a password hash. |
 
 Ory's tools can return more of an identity than iamigrate exports. iamigrate adds the canonical format, the hash detection and the manifest, so the result can go straight to `validate` and an import into any supported target.
 

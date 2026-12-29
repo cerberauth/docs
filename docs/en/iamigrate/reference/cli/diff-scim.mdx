@@ -1,0 +1,23 @@
+---
+title: diff scim
+description: Reconcile a CMF file against a SCIM 2.0 provider.
+---
+
+Checks that the users of a CMF file are in the provider, with the same attributes.
+
+## Usage
+
+```sh
+export SCIM_TOKEN=...
+iamigrate diff scim --url https://example.com/scim/v2 --in users.cmf.jsonl.gz
+```
+
+## Flags
+
+| Flag | Description |
+| --- | --- |
+| `--in` | CMF `users.cmf.jsonl.gz` or uncompressed `users.cmf.jsonl` path; gzip is detected automatically (required) |
+| `--url` | SCIM base URL (or `$SCIM_URL`) |
+| `--token`, `--token-url`, `--client-id`, `--client-secret`, `--scope` | Credentials, as for [`import scim`](/docs/iamigrate/reference/cli/import-scim/) |
+| `--mapping` | `mapping.yaml` path: its `verify.lookup` and `verify.compare` [strategies](/docs/iamigrate/reference/hooks/strategies/) (optional) |
+| `--report` | `import-report.json` of the import to verify: its target IDs, for `verify.lookup: {strategy: target_id}` (optional) |

@@ -1,0 +1,141 @@
+---
+title: Migrer d'Azure AD B2C vers Keycloak
+description: Exportez les utilisateurs d'Azure AD B2C sans mots de passe, vérifiez ce que Keycloak peut prendre, importez-les avec iamigrate et vérifiez le résultat.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide couvre le transfert d'utilisateurs d'Azure AD B2C vers Keycloak : ce qui est transféré ou non, comment leurs mots de passe et seconds facteurs sont traités, et les commandes à exécuter. Il s'en tient à ce qui est propre à cette paire. Le [guide d'export d'Azure AD B2C](/fr/docs/iamigrate/guides/export/azure-ad-b2c/) et le [guide d'import de Keycloak](/fr/docs/iamigrate/guides/import/keycloak/) couvrent chaque côté en entier, avec une répétition avec des utilisateurs synthétiques.
+
+## Ce qui est transféré
+
+| | Azure AD B2C vers Keycloak |
+| --- | --- |
+| **Mots de passe** | Non transférés : B2C ne renvoie jamais les hachages. Les utilisateurs réinitialisent leur mot de passe, ou vous vérifiez les mots de passe auprès de B2C à la connexion. |
+| **Seconds facteurs** | Non exportés : les utilisateurs s'enrôlent à nouveau sur Keycloak. |
+| **Identifiants d'utilisateur** | Keycloak génère de nouveaux identifiants. `target_ids` du rapport associe chaque `source_id` au nouveau. |
+
+L'export d'Azure AD B2C laisse de côté :
+
+- Les hachages de mots de passe (Microsoft Graph ne les renvoie jamais)
+- Les enrôlements MFA
+- Les liens vers les fournisseurs d'identité fédérés, sauf si vous nommez le fournisseur de la cible pour chacun dans la section `providers` de `mapping.yaml` (voir [Identités liées](/fr/docs/iamigrate/guides/linked-identities/))
+- Les groupes, les rôles d'annuaire et les attributions de rôles d'application
+- Les stratégies personnalisées et les user flows
+- Les horodatages
+
+## Avant de commencer
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Une inscription d'application dans le tenant B2C avec la permission **d'application** Microsoft Graph `User.Read.All`, le consentement administrateur accordé et un secret client.
+- Les noms des attributs personnalisés que vous voulez exporter, de la forme `extension_<app ID>_<name>`.
+- **Keycloak.** Un realm Keycloak auto-hébergé avec les **attributs non gérés** activés, pour que Keycloak n'abandonne pas les numéros de téléphone et les métadonnées (**utilisez une instance jetable pour la répétition**), et un utilisateur administrateur, ou un compte de service avec les rôles `manage-users` et `view-users`. Le [guide d'import](/fr/docs/iamigrate/guides/import/keycloak/#1-préparer-le-realm) le détaille.
+
+<Aside type="caution">
+  L'export contient des données personnelles. Écrivez-le dans un emplacement à accès contrôlé, et supprimez-le une fois la migration terminée.
+</Aside>
+
+## 1. Exporter depuis Azure AD B2C
+
+```sh
+export AZURE_TENANT_ID=your-tenant.onmicrosoft.com   # the B2C tenant's domain or directory ID
+export AZURE_CLIENT_ID=...       # the app registration's Application (client) ID
+export AZURE_CLIENT_SECRET=...   # and its client secret
+
+iamigrate export --source azure-ad-b2c \
+  --filter "creationType eq 'LocalAccount'" \
+  --out ./export/
+```
+
+Le `--filter` ci-dessus exclut les administrateurs et les invités du tenant. Ajoutez `--extension-attributes` pour exporter des attributs personnalisés dans `user_metadata`, et `--limit` pour essayer d'abord l'export sur un échantillon.
+
+L'export est un instantané : les utilisateurs créés et les mots de passe modifiés ensuite n'y figurent pas, prévoyez donc un gel ou un dernier réexport avant la bascule. Vérifiez `skipped_records` dans `export/manifest.json`, car la commande se termine avec le code `0` même lorsque des utilisateurs sont ignorés.
+
+## 2. Gérer les mots de passe
+
+Azure AD B2C ne renvoie jamais les hachages de mots de passe, les utilisateurs sont donc créés dans Keycloak sans mot de passe. Pour éviter de demander à tout le monde de le réinitialiser, il faut vérifier chaque mot de passe auprès de B2C à la connexion des utilisateurs. Dans Keycloak, cela signifie un authenticator personnalisé qui vérifie chaque mot de passe auprès de B2C ([le tutoriel de Skycloak](https://skycloak.io/blog/migrate-azure-ad-b2c-to-keycloak/)). iamigrate ne fait pas lui-même cette partie, puisqu'elle s'exécute dans Keycloak. L'approche, y compris le choix du moment où s'arrêter, est décrite dans [Migrating from Azure AD B2C without password export](https://www.cerberauth.com/blog/migrating-from-azure-b2c-without-password-export/).
+
+Quel que soit votre choix, les utilisateurs qui ne se sont pas connectés avant la bascule doivent définir un nouveau mot de passe. Laissez-les le réinitialiser depuis la page de connexion : activez **Forgot password** sous **Realm settings → Login** et configurez les réglages e-mail du realm.
+
+## 3. Adapter les données à Keycloak
+
+- **Les attributs non gérés doivent être activés.** Sinon Keycloak abandonne sans avertissement `phoneNumber` et tous les attributs `user_metadata` et `app_metadata` qu'iamigrate écrit.
+- **Nom d'utilisateur.** Keycloak connecte les utilisateurs par `username`, qu'iamigrate tire du `username` CMF, sinon du premier e-mail, sinon du premier numéro de téléphone.
+- **Noms.** `given_name` et `family_name` deviennent `firstName` et `lastName`. `profile.name` et `nickname` ne sont pas importés. Si votre realm exige les deux noms non vides, vérifiez que votre export les renseigne.
+- **Métadonnées.** Les attributs personnalisés que vous demandez arrivent dans `user_metadata`, et chaque identité de connexion fédérée dans `app_metadata.federated_identities`. Dans Keycloak ils deviennent des attributs d'utilisateur. `app_metadata` l'emporte lorsqu'une clé apparaît dans les deux. `validate` signale une clé d'attribut de plus de 255 caractères, ou nommée `username`, `email`, `firstName` ou `lastName`.
+
+## 4. Valider par rapport à Keycloak
+
+Définissez la cible dans le mapping généré, puis vérifiez l'export par rapport à ce que la cible peut importer. `validate` n'effectue aucun appel réseau :
+
+```sh
+iamigrate map --target keycloak --mapping ./export/mapping.yaml
+iamigrate validate --in ./export/users.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target keycloak
+```
+
+Corrigez chaque problème signalé à la source, ou dans les enregistrements CMF, et relancez jusqu'à un résultat sans erreur. Relisez aussi `mapping.yaml` : les clés de métadonnées personnalisées sont signalées sous `manual_steps` pour que vous les placiez, au lieu d'être devinées.
+
+## 5. Répéter, puis importer
+
+Faites d'abord une répétition. Suivez le [guide d'import de Keycloak](/fr/docs/iamigrate/guides/import/keycloak/) avec un petit jeu de test, sur une cible jetable, et connectez-vous avec quelques-uns des utilisateurs (voir [Générer des jeux de test](/fr/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Pour l'exécution réelle, pointez iamigrate vers Keycloak :
+
+```sh
+export KEYCLOAK_URL=http://127.0.0.1:8080
+export KEYCLOAK_REALM=acme
+export KEYCLOAK_AUTH_REALM=master
+export KEYCLOAK_USERNAME=admin
+export KEYCLOAK_PASSWORD=...
+```
+
+Prélevez un petit lot pilote, importez-le et vérifiez le résultat avant d'importer le reste :
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import keycloak \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/canary-report.json
+```
+
+Connectez-vous avec quelques utilisateurs pilotes, puis importez le reste :
+
+```sh
+iamigrate import keycloak \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/rest-report.json
+```
+
+La commande se termine avec le code `0` même lorsque des utilisateurs échouent. Lisez toujours les rapports : chaque utilisateur en échec est listé sous `failed` avec un code, et les listes de suivi (`requires_password_reset`, `requires_reenrollment`, etc.) indiquent qui doit avoir de vos nouvelles. Le [guide d'import](/fr/docs/iamigrate/guides/import/keycloak/) explique chaque code.
+
+## 6. Vérifier
+
+Rapprochez le fichier avec la cible en service. La commande signale les utilisateurs qui y manquent et les écarts sur les champs qu'elle peut relire :
+
+```sh
+iamigrate diff keycloak --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Il n'y a pas de mot de passe à prouver ici, vérifiez donc plutôt le parcours de réinitialisation : assurez-vous qu'un utilisateur de test peut définir un nouveau mot de passe sur Keycloak et se connecter.
+
+Keycloak génère l'UUID de chaque utilisateur (`POST /users` ignore celui qu'on lui donne). `target_ids` du rapport associe chaque `source_id` à celui-ci. Si vos applications référencent les utilisateurs par l'ancien identifiant, conservez cette correspondance.
+
+## Bascule
+
+- Gelez les modifications dans Azure AD B2C, réexportez et importez le fichier final.
+- Reconnectez ce que l'export ne transporte pas : les fournisseurs d'identité fédérés (nommez chacun dans `providers` pour transférer les liens), les groupes et les rôles. Pointez ensuite toutes les applications vers Keycloak.
+- Prévenez les utilisateurs de ce qui les attend. Ils doivent définir un nouveau mot de passe, sauf si vous vérifiez les mots de passe auprès de B2C à la connexion. Les seconds facteurs ne sont pas exportés, les utilisateurs les enrôlent donc à nouveau.
+- Nettoyez la répétition. Supprimez les utilisateurs de répétition, ou jetez l'instance jetable.
+
+## Voir aussi
+
+- [Exporter les utilisateurs d'Azure AD B2C](/fr/docs/iamigrate/guides/export/azure-ad-b2c/)
+- [Importer des utilisateurs dans Keycloak](/fr/docs/iamigrate/guides/import/keycloak/)
+- Références de [`export`](/fr/docs/iamigrate/reference/cli/export/), [`validate`](/fr/docs/iamigrate/reference/cli/validate/) et [`map`](/fr/docs/iamigrate/reference/cli/map/)
+- [`import keycloak`](/fr/docs/iamigrate/reference/cli/import-keycloak/) et [`diff keycloak`](/fr/docs/iamigrate/reference/cli/diff-keycloak/)
+- [`mapping.yaml`](/fr/docs/iamigrate/reference/mapping/)

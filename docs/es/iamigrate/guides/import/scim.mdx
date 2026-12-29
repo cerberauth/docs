@@ -1,0 +1,28 @@
+---
+title: Importar usuarios mediante SCIM 2.0
+description: Crea con iamigrate usuarios y grupos en cualquier proveedor SCIM 2.0 a partir de un archivo CMF.
+---
+
+import { Aside } from '@/components/docs';
+
+`import scim` crea los usuarios de un archivo CMF, y sus grupos, en un proveedor SCIM 2.0 (RFC 7643, RFC 7644).
+
+<Aside type="caution">
+  SCIM no admite ningún hash de contraseña: `validate` señala las contraseñas de un archivo como no admitidas, e `import` crea los usuarios sin ellas y los lista en `requires_password_reset`.
+</Aside>
+
+```sh
+export SCIM_TOKEN=...   # or --token-url with --client-id and --client-secret
+iamigrate validate --in ./export/users.cmf.jsonl.gz --target scim
+iamigrate import scim --url https://other.example.com/scim/v2 --in ./export/users.cmf.jsonl.gz
+iamigrate diff scim --url https://other.example.com/scim/v2 --in ./export/users.cmf.jsonl.gz
+```
+
+- Al importar, de `app_metadata` solo se envían los atributos de empresa: SCIM no tiene dónde poner los demás.
+- Las organizaciones y los roles se crean como grupos, distinguidos por su `externalId`.
+- `--upsert` sustituye los usuarios que el proveedor ya tiene.
+
+## Siguientes pasos
+
+- [Referencia de `import scim`](/es/docs/iamigrate/reference/cli/import-scim/)
+- [Referencia de `diff scim`](/es/docs/iamigrate/reference/cli/diff-scim/)

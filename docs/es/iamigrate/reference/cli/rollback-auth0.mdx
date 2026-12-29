@@ -5,7 +5,7 @@ description: Elimina de un tenant de Auth0 los usuarios de un archivo CMF.
 
 Elimina del tenant los usuarios de un archivo CMF, cada uno por el `user_id` que le dio `import auth0`: el que figure en `target_ids` de `--report` y, si no, aquel al que lleva su registro CMF (`auth0|` seguido de su `target_ids.auth0` o, en su defecto, de su `source_id`). Antes se comprueba que cada usuario exista; el que no exista figura como `not found`. No se elimina nada más, y nunca una conexión completa.
 
-Úsalo para limpiar un ensayo o una migración fallida. Con `--report`, solo se eliminan los usuarios que creó esa importación, no los que ya encontró allí.
+Úsalo para limpiar un ensayo o una migración fallida. Con `--report`, solo se eliminan los usuarios que creó esa importación, no los que ya encontró allí. Los usuarios que la importación solo actualizó (`upserted` o `merged` en el informe) se conservan: ya estaban antes. Las cuentas que vinculó la importación también se desvinculan y eliminan.
 
 ## Uso
 

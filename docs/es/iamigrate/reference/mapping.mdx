@@ -46,13 +46,31 @@ Los handlers se declaran en `hooks.yaml` y se seleccionan aquí por nombre; un m
 
 ## `target`, `connection_id`
 
-El conector de destino para el que es el mapeo (`auth0`, `kratos`, `keycloak`, `firebase`, `cognito`), requerido por `validate --mapping` y por `ids.target`, y la conexión de base de datos de Auth0 en la que importar (`--connection-id` tiene prioridad sobre ella).
+El conector de destino para el que es el mapeo (`auth0`, `kratos`, `keycloak`, `firebase`, `cognito`, `scim`, `sap-cdc` o una [aplicación](/es/docs/iamigrate/guides/import/applications/)), requerido por `validate --mapping` y por `ids.target`, y la conexión de base de datos de Auth0 en la que importar (`--connection-id` tiene prioridad sobre ella).
 
 ## `fields`, `records_path`
 
 Cómo las columnas propias de un archivo plano se convierten en campos CMF, en `export --source flatfile` (y [`prepare`](/es/docs/iamigrate/reference/cli/prepare/)). Consulta [`export`](/es/docs/iamigrate/reference/cli/export/) para la convención de columnas y [`prepare`](/es/docs/iamigrate/reference/cli/prepare/) para todas las opciones de un campo: `source`, `cmf`, `pattern`, `values`, `transform` y `default`. `records_path` es la ruta con puntos hasta el array de usuarios en un archivo JSON cuya raíz es un objeto.
 
 Un `transform` es una cadena de transformaciones unidas con `|`, que se ejecutan de izquierda a derecha: las integradas `trim`, `lowercase`, `uppercase`, `bool` (true/false, yes/no, 1/0, on/off... a `true` o `false`) y `not` (`bool`, invertido), y las personalizadas definidas en `transforms`. Un valor vacío sigue vacío.
+
+## `identities`
+
+Indica qué son los tipos de inicio de sesión propios del origen (`email`, `username` o `phone`), en `export --source azure-ad-b2c`:
+
+```yaml
+identities:
+  employeeId: username
+```
+
+## `providers`
+
+Nombra el proveedor de identidad del destino para cada uno de los del origen, para asociar las [identidades federadas](/es/docs/iamigrate/guides/linked-identities/) al importar:
+
+```yaml
+providers:
+  google-oauth2: google
+```
 
 ## `organizations`, `roles`, `memberships`
 
@@ -95,7 +113,7 @@ transforms:
 
 ## `ids`
 
-`ids.target` decide el ID de usuario que recibe cada usuario en el destino: `preserve` (el ID de origen, por defecto), `prefix`, `template`, `uuidv5` o un handler. Se asigna una sola vez en los `target_ids` del archivo de usuarios, mediante la exportación de un job o [`ids assign`](/es/docs/iamigrate/reference/cli/ids/), y solo Auth0 y Firebase lo aceptan. Consulta [`id.target`](/es/docs/iamigrate/reference/hooks/strategies/).
+`ids.target` decide el ID de usuario que recibe cada usuario en el destino: `preserve` (el ID de origen, por defecto), `prefix`, `template`, `uuidv5` o un handler. Se asigna una sola vez en los `target_ids` del archivo de usuarios, mediante la exportación de un job o [`ids assign`](/es/docs/iamigrate/reference/cli/ids/), y solo Auth0, Firebase, SAP Customer Data Cloud, ASP.NET Core Identity y Better Auth lo aceptan. Consulta [`id.target`](/es/docs/iamigrate/reference/hooks/strategies/).
 
 ## `target_fields`
 
@@ -119,6 +137,10 @@ target_fields:
 | `keycloak` | `firstName`, `lastName`, `attributes.<key>` (una lista de un elemento; un valor que no sea cadena, en JSON) |
 | `cognito` | Atributos estándar (`name`, `given_name`, `family_name`, `birthdate`, `locale`, ...) por su nombre, y `custom:<name>` (el atributo tiene que estar en el esquema del pool) |
 | `firebase` | `displayName`, `photoUrl`, `custom_claims.<key>` (no un nombre de claim reservado; se combinan con los claims de `app_metadata`, dentro de los 1000 bytes de Firebase) |
+| `sap-cdc` | `data.<key>`, `profile.<key>`, `preferences.<key>` |
+| Aplicaciones | `columns.<name>`, una columna de la tabla de usuarios de la aplicación que no sea su clave |
+
+Un proveedor SCIM no admite `target_fields`.
 
 `validate --mapping` rechaza una ruta que el destino no acepte.
 
@@ -144,7 +166,7 @@ Qué hace una importación con un usuario que el destino ya tiene:
 | --- | --- |
 | `fail` (por defecto) | El usuario se notifica como fallido, igual que sin la sección |
 | `skip` | El usuario se notifica en `skipped` del informe en lugar de en `failed`, y aun así se verifica |
-| `upsert` | El usuario se **reemplaza**: el usuario del destino se actualiza para coincidir con el entrante, como con `--upsert`. Auth0, Firebase, Cognito, Kratos y Keycloak pueden; `validate` lo rechaza para un destino que no pueda |
+| `upsert` | El usuario se **reemplaza**: el usuario del destino se actualiza para coincidir con el entrante, como con `--upsert`. Auth0, Firebase, Cognito, Kratos, Keycloak, SCIM, SAP Customer Data Cloud y las aplicaciones pueden; `validate` lo rechaza para un destino que no pueda |
 | `merge` | El usuario se **combina**: el usuario del destino se actualiza con lo que aporta el entrante y conserva el resto. Kratos y Keycloak pueden; `validate` lo rechaza para los demás |
 
 Ambos se notifican en `upserted` o `merged` del informe (y en `succeeded`), y en [`import.user.result`](/es/docs/iamigrate/reference/hooks/events/#importuserresult-notify) con el resultado `upserted` o `merged`. Para decidir por usuario en lugar de para todos, usa la estrategia [`import.conflict`](/es/docs/iamigrate/reference/hooks/strategies/#importconflict).
@@ -166,7 +188,9 @@ Los detalles según el destino:
 
 ## `strategies`
 
-Las estrategias delegadas en handlers, por nombre, y las alternativas integradas de `verify.lookup` e `identity.primary` (`email_first`, `username_first`, `phone_first`). Consulta [Estrategias](/es/docs/iamigrate/reference/hooks/strategies/) para cada una: `export.record`, `id.source`, `hash.detect`, `export.user`, `validate.user`, `validate.dedup_key`, `import.user`, `identity.primary`, `hash.translate`, `mfa.translate`, `metadata.place`, `import.payload`, `org.resolve`, `role.resolve`, `verify.lookup`, `verify.compare`, `import.conflict`.
+Las estrategias delegadas en handlers, por nombre, y las alternativas integradas de `verify.lookup` e `identity.primary` (`email_first`, `username_first`, `phone_first`). Consulta [Estrategias](/es/docs/iamigrate/reference/hooks/strategies/) para cada una: `export.record`, `id.source`, `hash.detect`, `export.user`, `validate.user`, `validate.dedup_key`, `import.user`, `identity.primary`, `hash.translate`, `mfa.translate`, `metadata.place`, `import.payload`, `org.resolve`, `role.resolve`, `verify.lookup`, `verify.compare`, `import.conflict`, `identity.linked`, `identity.secondary`.
+
+`identity.linked` (`primary_password`, `split` o `lazy`) e `identity.secondary` (`identifier`, `metadata` o `drop`) no tienen valor predeterminado: consulta [Identidades vinculadas y varios identificadores](/es/docs/iamigrate/guides/linked-identities/). `hash.translate: {strategy: lazy}` [conserva las contraseñas que el destino no puede importar](/es/docs/iamigrate/guides/lazy-passwords/).
 
 ```yaml
 strategies:

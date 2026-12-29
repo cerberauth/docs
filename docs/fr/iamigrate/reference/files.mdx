@@ -1,0 +1,55 @@
+---
+title: Fichiers et URI
+description: Lisez et écrivez les fichiers d'iamigrate sur disque, en HTTPS, ou dans Amazon S3, Google Cloud Storage, Azure Blob Storage et SFTP.
+---
+
+Chaque chemin de fichier qu'iamigrate prend ou produit (`--in`, `--out`, `--mapping`, `--hooks`, `--passwords-out`, les fichiers de travail d'un job) est un chemin local, une URI `file://`, ou une URI de l'un des schémas de stockage ci-dessous. Aucun schéma n'est supposé : un schéma inconnu est une erreur qui liste ceux enregistrés.
+
+| Schéma | Accès |
+| --- | --- |
+| chemin, `file://` | Lecture et écriture. Une écriture va dans un fichier temporaire, renommé une fois complet |
+| `https://` | Lecture seule |
+| `s3://bucket/key` | Amazon S3 et les stockages compatibles S3 (MinIO, R2, Ceph, ...) |
+| `gs://bucket/key` | Google Cloud Storage |
+| `azblob://container/key` | Azure Blob Storage |
+| `sftp://user@host/path` | Serveurs SSH. Le fichier est écrit sous un nom temporaire, renommé une fois complet |
+
+```sh
+iamigrate export --source flatfile --in s3://bucket/exports/users.csv --out s3://bucket/migration/
+iamigrate validate --target kratos --in s3://bucket/migration/users.cmf.jsonl.gz
+```
+
+## Comment les fichiers sont lus et écrits
+
+- Une écriture ne devient visible qu'une fois complète, une exécution en échec ne laisse donc jamais un fichier tronqué.
+- Une écriture locale crée les répertoires parents manquants, comme le font les stockages objet.
+- Un fichier voisin est trouvé à côté de celui fourni : `--in s3://bucket/exports/users.cmf.jsonl.gz` lit aussi `s3://bucket/exports/organizations.cmf.jsonl`.
+- Un joker dans le dernier élément du chemin (`--in 'users-*.cmf.jsonl.gz'`, ou un fichier plat `--in 'users-*.csv.gz'`) lit toutes les correspondances, dans l'ordre lexical, comme un seul fichier.
+- `export` enregistre le SHA-256 de chaque fichier qu'il écrit dans `manifest.json`. `validate` et `import` refusent un fichier qui n'y correspond plus.
+- Une URI ne porte jamais d'identifiant d'accès : un mot de passe qui y figure, ou une chaîne de requête signée, est rejeté. Les identifiants viennent de la chaîne d'identifiants standard du fournisseur.
+
+Pour protéger les fichiers eux-mêmes, voir [Fichiers chiffrés](/fr/docs/iamigrate/reference/encryption/).
+
+## Amazon S3
+
+`s3://` prend ses identifiants de la chaîne par défaut du SDK AWS (environnement, configuration partagée, IRSA, profil d'instance). Les options vont dans la chaîne de requête :
+
+- `region`
+- `endpoint` et `use_path_style=true`, pour un stockage compatible S3
+- `ssetype` (`AES256` ou `aws:kms`) avec `kmskeyid`, pour le chiffrement côté serveur
+
+Les gros fichiers sont téléversés en plusieurs parties.
+
+## Google Cloud Storage
+
+`gs://` prend les Application Default Credentials (environnement, Workload Identity, serveur de métadonnées). `kms_key=projects/P/locations/L/keyRings/R/cryptoKeys/K` dans la chaîne de requête chiffre les objets écrits avec une clé gérée par le client. Les gros fichiers sont téléversés en segments pouvant être repris.
+
+## Azure Blob Storage
+
+`azblob://` prend ses identifiants de `DefaultAzureCredential` (environnement, identité de charge de travail, identité managée, Azure CLI). `storage_account=` dans la chaîne de requête désigne le compte. `encryption_scope=` chiffre les blobs écrits avec cette étendue, et `$AZURE_STORAGE_CPK` (le base64 d'une clé de 256 bits) avec une clé fournie par le client. Les gros fichiers sont téléversés en blocs intermédiaires.
+
+## SFTP
+
+`sftp://user@host[:port]/path` vérifie la clé d'hôte du serveur par rapport à un fichier `known_hosts` (`known_hosts=<file>` dans la chaîne de requête, sinon `$IAMIGRATE_SFTP_KNOWN_HOSTS`, sinon `~/.ssh/known_hosts`) et refuse un hôte qui n'y figure pas : il n'y a pas de confiance à la première utilisation.
+
+Il s'authentifie avec `identity_file=<private key>` (ou `$IAMIGRATE_SFTP_IDENTITY_FILE`), avec sa phrase de passe dans `$IAMIGRATE_SFTP_KEY_PASSPHRASE`, sinon avec l'agent SSH, sinon avec `$IAMIGRATE_SFTP_PASSWORD`.

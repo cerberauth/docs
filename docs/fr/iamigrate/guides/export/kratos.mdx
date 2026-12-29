@@ -1,0 +1,163 @@
+---
+title: Exporter les utilisateurs d'Ory Kratos
+description: Exportez les identités et les hachages de mots de passe d'une instance Ory Kratos auto-hébergée au format CMF avec iamigrate, et sachez ce qui est laissé de côté.
+---
+
+import { Aside } from '@/components/docs';
+
+Ce guide explique comment exporter les identités d'une instance Ory Kratos auto-hébergée au Canonical Migration Format (CMF), vérifier ce qui en est sorti, et préparer le résultat pour l'importer chez un autre fournisseur.
+
+## Comment fonctionne l'export depuis Kratos
+
+`iamigrate export --source kratos` lit toutes les identités par l'Admin API (`GET /admin/identities`), 250 par page, en suivant les liens de pagination de Kratos jusqu'à la dernière page. Il demande le credential de mot de passe de chaque identité, les hachages de mots de passe sont donc exportés et les utilisateurs peuvent conserver leur mot de passe sur la cible.
+
+Chaque identité devient un utilisateur CMF. Les identités qui ne peuvent pas être converties sont ignorées et listées dans `manifest.json` au lieu de faire échouer l'export.
+
+## Prérequis
+
+- iamigrate installé (voir [Installation](/fr/docs/iamigrate/installation/)).
+- Un accès réseau à l'**Admin API** de l'instance, généralement sur le port `4434`.
+
+<Aside type="caution">
+  iamigrate appelle l'Admin API sans identifiants. Kratos n'authentifie pas lui-même son Admin API, cela fonctionne donc pour une instance auto-hébergée jointe par un réseau privé ou un port-forward. Les projets Ory Network, dont l'Admin API exige une clé d'API, ne sont pas encore pris en charge.
+</Aside>
+
+L'export contient des hachages de mots de passe et des données personnelles. Écrivez-le dans un emplacement à accès contrôlé, et supprimez-le une fois la migration terminée.
+
+## 1. Lancer l'export
+
+```sh
+export KRATOS_ADMIN_URL=http://127.0.0.1:4434
+
+iamigrate export --source kratos --out ./export/
+```
+
+```
+exported 1250 users -> export/users.cmf.jsonl.gz (3 skipped)
+```
+
+Vous pouvez passer `--admin-url` au lieu de définir `$KRATOS_ADMIN_URL`. La commande écrit :
+
+```
+export/
+├── users.cmf.jsonl.gz   # one CMF user per exported identity
+├── manifest.json        # counts per hash algorithm, plus skipped identities
+└── mapping.yaml         # scaffolded mapping, with no target set yet
+```
+
+L'export est un instantané. Les identités créées et les mots de passe modifiés après son exécution n'y figurent pas, prévoyez donc un gel ou un dernier réexport avant la bascule.
+
+## 2. Examiner le manifeste
+
+```sh
+cat export/manifest.json
+```
+
+```json
+{
+  "record_count": 1250,
+  "hash_algorithm_counts": {
+    "argon2": 120,
+    "bcrypt": 1130
+  },
+  "skipped_records": [
+    {
+      "source_id": "140625ed-95b8-41b3-8882-c3adee5833f8",
+      "reason": "missing hashed_password on identity's password credential"
+    }
+  ]
+}
+```
+
+- **`hash_algorithm_counts`** vous indique les algorithmes que la cible doit accepter. Kratos stocke des hachages `bcrypt` ou `argon2` (argon2id), selon sa configuration `hashers`.
+- **`skipped_records`** liste les identités absentes de `users.cmf.jsonl.gz`, par ID d'identité Kratos.
+
+<Aside type="caution">
+  La commande se termine avec le code `0` même lorsque des identités sont ignorées. Vérifiez toujours `skipped_records`.
+</Aside>
+
+| Raison de l'exclusion | Cause |
+| --- | --- |
+| `missing hashed_password on identity's password credential` | L'identité n'a pas de hachage de mot de passe, par exemple parce qu'elle a été créée par l'Admin API sans mot de passe |
+| `unrecognized password hash format: ...` | Le hachage stocké n'est pas dans un format qu'iamigrate reconnaît |
+
+Les identités ignorées ne sont pas migrées du tout. Si vous en avez besoin sur la cible, recréez-les et faites-leur définir un mot de passe, ou se connecter avec la même méthode que sur Kratos.
+
+## 3. Comprendre ce qui est exporté
+
+### Exporté
+
+| Champ Kratos | Champ CMF |
+| --- | --- |
+| `id` | `source_id` |
+| `traits.email` | `emails[0]`, marqué comme principal. Vérifié si une entrée correspondante de `verifiable_addresses` est vérifiée. |
+| `traits.username` | `username` |
+| `traits.phone` | `phones[0]`, marqué comme principal. Vérifié si une entrée correspondante de `verifiable_addresses` est vérifiée. |
+| `state: inactive` | `blocked: true` |
+| `metadata_admin` | `app_metadata` |
+| `metadata_public` | `user_metadata` |
+| `credentials.password.config.hashed_password` | `password`, avec l'algorithme et les paramètres détectés à partir du hachage |
+
+L'UUID de l'identité Kratos devient le `source_id`, auquel se réfèrent les rapports d'import. Certaines cibles le réutilisent comme identifiant d'utilisateur ; Auth0 en fait par exemple `auth0|<uuid>`.
+
+### Plusieurs e-mails et téléphones
+
+Lorsque le schéma d'identité marque les éléments d'un trait tableau comme identifiants de mot de passe (le schéma « multiple emails » d'Ory), l'export relit chaque e-mail et chaque téléphone.
+
+### Non exporté
+
+- **Les autres traits.** Seuls `email`, `username` et `phone` sont lus. Les noms et les traits personnalisés sont abandonnés, `profile` est donc vide pour chaque utilisateur exporté.
+- **La MFA.** Les credentials TOTP, codes de récupération (`lookup_secret`) et WebAuthn ne sont pas exportés. Les utilisateurs doivent configurer à nouveau un second facteur sur la cible.
+- **La configuration des fournisseurs** derrière la connexion sociale. Les credentials `oidc` sont exportés comme [identités liées](/fr/docs/iamigrate/guides/linked-identities/) `federated`, mais la cible a besoin que le fournisseur soit configuré.
+- **Les adresses de récupération** et les **horodatages** comme la date de création.
+
+Si vous avez besoin de l'un de ces éléments, récupérez-le vous-même par l'Admin API et fusionnez-le dans les enregistrements CMF, par exemple en ajoutant les noms à `profile` avec `jq`, avant l'import.
+
+## 4. Préparer l'import
+
+`mapping.yaml` est généré avec `target: ""`. Définissez la cible avant de valider avec ce fichier :
+
+```sh
+iamigrate map --target <target> --mapping ./export/mapping.yaml
+```
+
+Vérifiez ensuite l'export par rapport aux capacités de la cible. Aucun appel réseau n'est effectué :
+
+```sh
+iamigrate validate --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml --target <target>
+```
+
+À partir de là, suivez le guide d'import de votre cible :
+
+- [Importer des utilisateurs dans Auth0](/fr/docs/iamigrate/guides/import/auth0/)
+- [Importer des utilisateurs dans Ory Kratos](/fr/docs/iamigrate/guides/import/kratos/), par exemple pour passer d'une instance Kratos à une autre
+
+## Répéter avec des données de test
+
+Pour essayer l'export sans instance réelle, importez un jeu de test dans un Kratos jetable (voir [Importer des utilisateurs dans Ory Kratos](/fr/docs/iamigrate/guides/import/kratos/)), puis réexportez-le :
+
+```sh
+iamigrate testdata generate --count 50 --hash bcrypt:cost=10 --hash argon2 --out ./fixtures/
+iamigrate import kratos --in ./fixtures/users.cmf.jsonl.gz
+iamigrate export --source kratos --out ./export/
+```
+
+Chaque utilisateur de test revient avec le même e-mail et le même hachage de mot de passe, mais avec un UUID Kratos comme `source_id` et un `profile` vide. C'est la perte de données décrite à l'[étape 3](#3-comprendre-ce-qui-est-exporté).
+
+## Autres outils pour exporter depuis Ory Kratos
+
+Voici ce qui peut aussi exporter les identités, qui le maintient et où cela s'arrête.
+
+| Outil | Maintenu par | Ce qu'il fait | Limites |
+| --- | --- | --- | --- |
+| [`kratos list identities`](https://www.ory.com/docs/kratos/cli/kratos-list-identities) | Ory (officiel) | Parcourt les identités page par page, avec une sortie en tableau, JSON ou YAML. | Il n'existe pas de commande d'export dédiée, et les options documentées n'incluent pas les credentials. |
+| Admin API `GET /admin/identities` | Ory (officiel) | Renvoie les identités, avec les credentials que vous demandez, comme le hachage du mot de passe. | Vous écrivez la pagination et le fichier. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Parcourt l'Admin API, 250 identités à la fois, demande le credential de mot de passe et écrit du CMF avec un manifeste des identités ignorées. | Instances auto-hébergées uniquement, car il appelle l'Admin API sans identifiants. N'exporte pas la MFA, et ignore les identités sans hachage de mot de passe. |
+
+Les outils d'Ory peuvent renvoyer davantage d'une identité que ce qu'iamigrate exporte. iamigrate ajoute le format canonique, la détection du hachage et le manifeste, de sorte que le résultat peut aller directement vers `validate` puis vers un import dans n'importe quelle cible prise en charge.
+
+## Voir aussi
+
+- [Référence de `export`](/fr/docs/iamigrate/reference/cli/export/)
+- [Référence de `map`](/fr/docs/iamigrate/reference/cli/map/)
+- [Référence de `validate`](/fr/docs/iamigrate/reference/cli/validate/)

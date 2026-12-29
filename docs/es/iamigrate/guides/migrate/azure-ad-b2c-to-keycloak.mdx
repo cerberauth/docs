@@ -19,7 +19,7 @@ La exportación de Azure AD B2C deja fuera:
 
 - Hashes de contraseñas (Microsoft Graph nunca los devuelve)
 - Inscripciones de MFA
-- Vínculos con proveedores de identidad federados (el emisor y el ID se conservan en `app_metadata.federated_identities`, nada más)
+- Los vínculos con proveedores de identidad federados, a menos que indiques el proveedor del destino para cada uno en la sección `providers` de `mapping.yaml` (consulta [Identidades vinculadas](/es/docs/iamigrate/guides/linked-identities/))
 - Grupos, roles de directorio y asignaciones de roles de aplicación
 - Políticas personalizadas y flujos de usuario
 - Marcas de tiempo
@@ -128,7 +128,7 @@ Keycloak genera el UUID de cada usuario (`POST /users` ignora el que se le indiq
 ## Cambio definitivo
 
 - Congela los cambios en Azure AD B2C, vuelve a exportar e importa el archivo definitivo.
-- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad federados (el emisor y el ID de cada uno están en `app_metadata.federated_identities`), los grupos y los roles. Después apunta todas las aplicaciones a Keycloak.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad federados (indica cada uno en `providers` para trasladar los vínculos), los grupos y los roles. Después apunta todas las aplicaciones a Keycloak.
 - Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva, salvo que compruebes las contraseñas contra B2C cuando inician sesión. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
 - Limpia el ensayo. Elimina los usuarios de prueba, o desecha la instancia desechable.
 

@@ -108,10 +108,10 @@ iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target keycloak
 
 `validate` comprueba cada usuario contra lo que Keycloak puede importar:
 
-- **Algoritmos de contraseña:** solo se admiten `pbkdf2` y `argon2`. Todos los demás se notifican, por ejemplo `unsupported password algorithm "bcrypt"`.
-- **MFA:** se notifica un factor portable que Keycloak no pueda importar. `sms` y `webauthn` fallan con `unsupported MFA type "sms"` y similares. Esos usuarios se importan igualmente, sin el factor.
+- **Algoritmos de contraseña:** solo se admiten `pbkdf2` y `argon2`. Todos los demás se notifican, por ejemplo `password.algorithm unsupported by target (value="bcrypt")`.
+- **MFA:** se notifica un factor portable que Keycloak no pueda importar: `sms` falla con `mfa_factors.type unsupported by target (value="sms")`. Esos usuarios se importan igualmente, sin el factor. Los factores no portables, como `webauthn`, no son errores de validación.
 
-Con los datos de prueba anteriores, espera problemas en los usuarios `sms` y `webauthn`. Aquí son previsibles, ya que te ocuparás de esos usuarios en el paso 7.
+Con los datos de prueba anteriores, espera dos problemas por cada usuario `sms`: el factor y su número de teléfono, que no sirve para iniciar sesión en Keycloak. Aquí son previsibles, ya que te ocuparás de esos usuarios en el paso 7.
 
 ### Comprueba tu base de datos de origen
 
@@ -258,6 +258,10 @@ Cuando el ensayo salga bien, repite los pasos 3 a 8 con tus datos reales:
 4. Ejecuta `validate` y revisa todos los problemas que notifique.
 5. Importa primero un pequeño lote canario y verifica sus inicios de sesión.
 6. Importa el resto, ejecuta `diff keycloak` y ocúpate de las listas de seguimiento.
+
+## Identidades vinculadas y varios identificadores
+
+Los inicios de sesión sociales de un usuario se asocian para los proveedores nombrados en `providers` del mapping, que deben existir en el realm. Las segundas contraseñas y los correos y teléfonos adicionales necesitan una estrategia: consulta [Identidades vinculadas y varios identificadores](/es/docs/iamigrate/guides/linked-identities/).
 
 ## Resolución de problemas
 

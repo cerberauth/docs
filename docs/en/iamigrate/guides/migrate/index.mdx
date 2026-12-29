@@ -35,7 +35,7 @@ Kratos takes `argon2id` only. Firebase's own scrypt variant, which is what a Fir
 
 ## Organizations, roles and groups
 
-No source reads organizations, roles or groups, so they never travel with the users, whichever pair you pick. Auth0 is the only target that can receive them, from files you write. Cognito, Firebase, Keycloak and Ory Kratos ignore those files: recreate groups and roles on the target yourself (Kratos has none of its own, they live in Ory Permissions).
+An export only reads organizations, roles or groups when you ask it to: `--with-organizations` for Auth0, Keycloak and Firebase, `--groups-as` for LDAP, Active Directory and SCIM, and the files or queries of the flat-file and SQL sources. Among the targets of these guides, only Auth0 receives them ([SCIM](/docs/iamigrate/guides/import/scim/) providers do too, as groups). Cognito, Firebase, Keycloak and Ory Kratos ignore those files, and `validate` reports their users' memberships as problems: recreate groups and roles on the target yourself (Kratos has none of its own, they live in Ory Permissions).
 
 To create organizations and roles in Auth0, build the files from the source's own API or database, and put them in the directory of the users file:
 
@@ -82,10 +82,10 @@ in `roles.cmf.jsonl`. Then give each user record its place in them, using those 
 
 | To | Passwords | Second factors |
 | --- | --- | --- |
-| [Auth0](/docs/iamigrate/guides/migrate/firebase-to-auth0/) | Reset | SMS carries over |
+| [Auth0](/docs/iamigrate/guides/migrate/firebase-to-auth0/) | Reset, or checked at first sign-in | SMS carries over |
 | [AWS Cognito](/docs/iamigrate/guides/migrate/firebase-to-cognito/) | Reset, or Lambda trigger | Re-enroll |
 | [Keycloak](/docs/iamigrate/guides/migrate/firebase-to-keycloak/) | Reset | Re-enroll |
-| [Ory Kratos](/docs/iamigrate/guides/migrate/firebase-to-kratos/) | Reset | Re-enroll |
+| [Ory Kratos](/docs/iamigrate/guides/migrate/firebase-to-kratos/) | Reset, or checked at first sign-in | Re-enroll |
 
 ### From Keycloak
 
@@ -94,7 +94,7 @@ in `roles.cmf.jsonl`. Then give each user record its place in them, using those 
 | [Auth0](/docs/iamigrate/guides/migrate/keycloak-to-auth0/) | Kept | TOTP carries over |
 | [AWS Cognito](/docs/iamigrate/guides/migrate/keycloak-to-cognito/) | Reset, or Lambda trigger | Re-enroll |
 | [Firebase](/docs/iamigrate/guides/migrate/keycloak-to-firebase/) | Reset | Re-enroll |
-| [Ory Kratos](/docs/iamigrate/guides/migrate/keycloak-to-kratos/) | Partly kept (Argon2 only) | TOTP blocks the import, re-enroll |
+| [Ory Kratos](/docs/iamigrate/guides/migrate/keycloak-to-kratos/) | Argon2 kept, the rest checked at first sign-in or reset | TOTP blocks the import, re-enroll |
 
 ### From Ory Kratos
 
