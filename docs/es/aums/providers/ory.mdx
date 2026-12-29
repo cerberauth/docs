@@ -1,0 +1,174 @@
+---
+title: Ory
+description: Configura AUMS para gestionar usuarios en un despliegue autoalojado de Ory Kratos o en Ory Network con la API de administración de Kratos.
+sidebar:
+  order: 7
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                                   |
+| ----------------------- | ------------------------------------------------ |
+| Gestión de usuarios     | ✅ Completa                                      |
+| Organizaciones          | ✅ Solo en Ory Network (requiere `ORY_API_KEY`)  |
+| Registros de auditoría  | ❌ No admitidos                                  |
+
+<Aside type="caution">
+  Ory Kratos no expone una API nativa de registros de auditoría. Usa una
+  solución de registro externa (por ejemplo, los registros de tu infraestructura
+  o una plataforma de observabilidad) si necesitas trazas de auditoría.
+</Aside>
+
+## Configuración
+
+<Steps>
+
+1. **Ejecuta Ory Kratos (autoalojado) o crea un proyecto de Ory Network**
+
+   **Autoalojado:** descarga Ory Kratos desde [GitHub releases](https://github.com/ory/kratos/releases) y
+   ejecútalo con tu esquema de identidad. La API de administración escucha de forma predeterminada en el puerto `4434`.
+
+   ```bash
+   # Example: run Kratos with Docker
+   docker run -d \
+     -p 4434:4434 \
+     oryd/kratos:latest serve --config /etc/config/kratos/kratos.yml
+   ```
+
+   **Ory Network:** crea un proyecto en [console.ory.sh](https://console.ory.sh).
+   La URL de tu proyecto es `https://<slug>.projects.oryapis.com`.
+
+2. **Crea una clave de API (solo Ory Network)**
+
+   En la consola de Ory, ve a **Project Settings → API Keys** y crea un nuevo
+   token de acceso personal. Permite que AUMS se autentique y además habilita la
+   gestión de organizaciones.
+
+3. **Configura tu esquema de identidad**
+
+   AUMS espera que las identidades guarden la dirección de correo en
+   `traits.email` y, opcionalmente, el nombre en `traits.name.first` /
+   `traits.name.last`. Usa el esquema integrado `preset://email` o un esquema
+   propio con esta estructura.
+
+   ```json
+   {
+     "$id": "https://schemas.ory.sh/presets/kratos/identity.email.schema.json",
+     "type": "object",
+     "properties": {
+       "traits": {
+         "type": "object",
+         "properties": {
+           "email": { "type": "string", "format": "email" },
+           "name": {
+             "type": "object",
+             "properties": {
+               "first": { "type": "string" },
+               "last": { "type": "string" }
+             }
+           }
+         },
+         "required": ["email"]
+       }
+     }
+   }
+   ```
+
+4. **Define las variables de entorno**
+
+   **Kratos autoalojado:**
+
+   ```bash
+   PROVIDER=ory
+   ORY_ADMIN_URL=http://localhost:4434
+   ```
+
+   **Ory Network:**
+
+   ```bash
+   PROVIDER=ory
+   ORY_ADMIN_URL=https://<your-slug>.projects.oryapis.com
+   ORY_API_KEY=ory_pat_XXXXXXXXXXXXXXXX
+   ```
+
+   **Opcionales:**
+
+   ```bash
+   ORY_SCHEMA_ID=default   # identity schema ID used when creating users (default: default)
+   ```
+
+</Steps>
+
+<Aside type="note">
+  En los despliegues autoalojados, `ORY_ADMIN_URL` debe apuntar al puerto de la
+  **API de administración** (predeterminado `4434`), no al de la API pública
+  (`4433`). No expongas nunca la API de administración a internet.
+</Aside>
+
+## Organizaciones
+
+Las organizaciones solo están disponibles en **Ory Network** (define
+`ORY_API_KEY` para activarlas). Ory Kratos autoalojado no incluye la API de
+organizaciones.
+
+Cuando se define `ORY_API_KEY`, AUMS hace corresponder las organizaciones de Ory
+Network con las organizaciones de AUMS:
+
+| Operación de AUMS       | Llamada a la API de Ory Network    |
+| ----------------------- | ---------------------------------- |
+| Listar organizaciones   | `GET /admin/organizations`         |
+| Crear organización      | `POST /admin/organizations`        |
+| Actualizar organización | `PUT /admin/organizations/{id}`    |
+| Eliminar organización   | `DELETE /admin/organizations/{id}` |
+
+<Aside type="note">
+  La gestión de miembros e invitaciones de las organizaciones de Ory todavía no
+  se admite desde la interfaz de AUMS. Gestiona la pertenencia directamente en
+  la consola de Ory o con el SDK de Ory.
+</Aside>
+
+## Notas sobre la gestión de usuarios
+
+- **Estado de la identidad**: bloquear a un usuario pone el `state` de la
+  identidad de Ory en `inactive`. Las identidades inactivas no pueden iniciar
+  sesión.
+- **Verificación del correo**: se gestiona con el campo `verifiable_addresses`
+  de la identidad. AUMS puede marcar los correos como verificados o no
+  verificados al crear y actualizar.
+- **Nombre visible**: se guarda en `traits.name.first` y `traits.name.last`.
+  Requiere que tu esquema de identidad incluya el objeto `name` en los traits.
+- **Contraseña**: se define con el campo `credentials.password` al crear o
+  actualizar. Déjalo vacío para crear una identidad sin contraseña (solo
+  OIDC/WebAuthn).
+- **ID del esquema**: AUMS usa `ORY_SCHEMA_ID` (predeterminado: `default`) al
+  crear identidades. Asegúrate de que ese ID de esquema exista en tu
+  configuración de Ory.
+- **Paginación**: los resultados de las listas se paginan por cursor con el
+  `page_token` de Ory. El recuento total refleja solo el tamaño de la página
+  actual (Ory no devuelve un total global en todas las versiones).
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de AUMS con SSO de Ory, crea un cliente OAuth2 en Ory y
+configúralo como proveedor OIDC:
+
+**Kratos autoalojado + Hydra:**
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://your-hydra-instance/.well-known/openid-configuration
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+**Ory Network:**
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://<your-slug>.projects.oryapis.com/.well-known/openid-configuration
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a los URI de redirección permitidos de
+tu cliente OAuth2 de Ory.

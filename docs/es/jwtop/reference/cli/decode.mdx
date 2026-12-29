@@ -1,0 +1,83 @@
+---
+title: decode
+description: Decodifica y muestra con formato un JWT sin verificar la firma.
+---
+
+Analiza y muestra la cabecera, los claims y la firma de un JWT sin verificar la firma. Es útil para inspeccionar rápidamente un token, tengas o no la clave de firma.
+
+De forma predeterminada, cada campo de la cabecera o de los claims que coincide con un nombre registrado de JWT (por ejemplo, `alg`, `typ`, `iss`, `sub`, `exp`) recibe una breve descripción como `// comentario` en línea, justo al lado de su valor. `exp`/`nbf`/`iat` muestran además una fecha legible y una diferencia relativa ("2 days ago"). Si el token tiene un claim `exp` o `nbf`, después de la firma se imprime una línea que indica si el token está caducado, aún no es válido o es válido.
+
+## Uso
+
+```sh
+jwtop decode <token>
+echo <token> | jwtop decode
+jwtop find --file page.html | jwtop decode
+jwtop decode --raw <token>
+```
+
+## Opciones
+
+| Opción  | Descripción                                                                                            |
+| ------- | ------------------------------------------------------------------------------------------------------- |
+| `--raw` | Imprime solo el JSON válido de cabecera, claims y firma, sin descripciones en línea ni estado de expiración. Útil para pasarlo a `jq` o a otra herramienta. |
+
+## Ejemplo
+
+```sh
+jwtop decode eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U
+```
+
+Salida:
+
+```
+Header:
+{
+  "alg": "HS256",  // Algorithm — how the token is signed (or "none")
+  "typ": "JWT"  // Type — media type of the token, typically "JWT"
+}
+
+Claims:
+{
+  "sub": "1234567890"  // Subject — the principal the token is about
+}
+
+Signature:
+dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U
+```
+
+Con `--raw`, el mismo token imprime en cambio JSON válido sin comentarios ni estado de expiración:
+
+```sh
+jwtop decode --raw eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U
+```
+
+```
+Header:
+{
+  "alg": "HS256",
+  "typ": "JWT"
+}
+
+Claims:
+{
+  "sub": "1234567890"
+}
+
+Signature:
+dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U
+```
+
+import { Aside } from '@/components/docs';
+
+## Notas
+
+<Aside type="note">
+  La firma **no** se verifica. Usa [`verify`](/es/docs/jwtop/reference/cli/verify/) para validar un token.
+</Aside>
+
+<Aside type="note">
+  La salida anotada predeterminada no es JSON válido (los sufijos `// comentario` no forman parte de la gramática de JSON). Usa `--raw` cuando pases el resultado a `jq` o a otro consumidor de JSON.
+</Aside>
+
+El comando termina con `1` si la estructura del token está mal formada (no es un JWT válido).

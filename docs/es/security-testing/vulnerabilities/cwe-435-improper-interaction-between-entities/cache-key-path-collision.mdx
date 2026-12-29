@@ -1,0 +1,53 @@
+---
+title: "Colisión de rutas en la clave de caché mediante path traversal"
+description: "La caché normaliza ../ antes de calcular su clave mientras el origen enruta la ruta sin procesar, así que una petición puede sobrescribir la entrada de caché de cualquier otra ruta."
+vulnerability:
+  finding: "cache-key-path-collision"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-436: Interpretation Conflict","href":"https://cwe.mitre.org/data/definitions/436.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.key_collision"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+Es el equivalente de envenenamiento del [cache deception por directorio estático](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/static-directory-path-traversal-deception/), descrito en [Gotta cache ’em all](https://portswigger.net/research/gotta-cache-em-all): la caché normaliza `../` antes de calcular su clave, mientras que el origen enruta la ruta sin procesar. El origen sirve `/static/x/../../account` como contenido estático, pero se almacena bajo la clave `/account`.
+
+## Ejemplo
+
+La caché normaliza los puntos antes de construir la clave, mientras que el origen los trata como parte de la ruta:
+
+```bash
+curl "https://app.example.com/static/..%2fpublic/home" -H "X-Evil: <script>..."
+# cache key: /public/home   origin response: for /static/..%2fpublic/home (attacker-controlled)
+curl https://app.example.com/public/home        # serves the poisoned entry
+```
+
+## ¿Cuál es el impacto?
+
+Una petición sobrescribe la entrada de caché de cualquier otra ruta con contenido influido por el atacante («cache what/where»).
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+La sonda nunca toca una entrada real. Provoca la colisión sobre una ruta aleatoria que nunca se ha pedido: solicita `/static/<seg>/../../<rand>` y, si el origen responde con un contenido distinto del de una ruta inexistente, solicita `/<rand>` sin más. Recibir el contenido estático desde una ruta que nada ha servido nunca demuestra que la caché guardó la primera petición como `/<rand>`. Se prueban los separadores sin codificar y codificados como `%2f` contra `/static` y `/assets`. Necesita una ruta estática que devuelva `2xx` para un nombre de archivo arbitrario.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Haz que la caché y el origen resuelvan las rutas del mismo modo: normaliza antes de enrutar y antes de calcular la clave, o rechaza las secuencias de traversal en el borde.
+
+## Referencias
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

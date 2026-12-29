@@ -1,0 +1,45 @@
+---
+title: testdata generate
+description: Genera un conjunto de datos CMF sintéticos y answer-key.json.
+---
+
+Genera usuarios sintéticos directamente en el Canonical Migration Format (CMF). Es un `SourceConnector` como cualquier otro, así que desde el primer día se ejercita el mismo camino `validate`/`import`/`diff` que recorre una exportación real.
+
+Para ver un recorrido detallado por todos los algoritmos de hash, tipos de factor de MFA y parámetros, consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/).
+
+Además escribe `answer-key.json`, que asocia el `source_id` de cada usuario generado con sus identificadores de inicio de sesión y la contraseña en texto plano (y el secreto TOTP, si está inscrito) que se usaron para producir su registro. Este archivo se excluye de git de forma predeterminada y es lo que permite a la prueba de integración en vivo demostrar que un hash traducido se verifica de verdad.
+
+## Uso
+
+```sh
+iamigrate testdata generate \
+  --count 5000 \
+  --hash bcrypt:cost=10 \
+  --hash scrypt:cost=16384,blockSize=8,parallelization=1,keylen=32 \
+  --hash pbkdf2:digest=sha256,iterations=100000,keylen=32 \
+  --hash argon2:memory=65536,time=2,parallelism=1 \
+  --mfa totp:rate=0.3 --mfa sms:rate=0.1 --mfa recovery_codes:rate=0.2 \
+  --locale en --seed 42 --out ./fixtures/
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--count` | Número de usuarios sintéticos que se generan (predeterminado `100`) |
+| `--hash` | Repetible: `<algo>:<params>`, por ejemplo `bcrypt:cost=10`. Los algoritmos se reparten por igual entre los usuarios generados. Se requiere al menos uno. |
+| `--mfa` | Repetible: `<type>:rate=<0-1>`, por ejemplo `totp:rate=0.3`. Un usuario puede tener varios factores a la vez. |
+| `--identifier` | Repetible: los identificadores de inicio de sesión que recibe un usuario, `<kind>[+<kind>...]`, con kind `email`, `username` o `phone`, por ejemplo `username` o `email+phone`. Se reparten por turnos entre los usuarios, como `--hash`. Predeterminado `email`. |
+| `--locale` | Se pasa al generador de datos ficticios (predeterminado `en`) |
+| `--seed` | Semilla para una salida determinista (predeterminado `1`) |
+| `--out` | Directorio de salida (predeterminado `./fixtures/`) |
+| `--no-answer-key` | No escribir `answer-key.json` |
+| `--no-gzip` | Escribe `users.cmf.jsonl` sin comprimir en lugar de `users.cmf.jsonl.gz`. Sirve para conjuntos pequeños; todos los comandos que leen `--in` aceptan cualquiera de los dos. |
+
+## Salida
+
+| Archivo | Contenido |
+| --- | --- |
+| `users.cmf.jsonl.gz` | Los registros CMF generados (`users.cmf.jsonl` con `--no-gzip`) |
+| `manifest.json` | Recuentos de registros, recuentos de hashes por algoritmo y recuentos de MFA no portable |
+| `answer-key.json` | Identificadores de inicio de sesión, contraseña en texto plano y secreto TOTP por `source_id` (excluido de git) |

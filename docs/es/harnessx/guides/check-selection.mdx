@@ -1,0 +1,80 @@
+---
+title: Selección de comprobaciones
+description: Limita una sola ejecución a un subconjunto de las comprobaciones registradas, por ID o por metadatos de seguridad
+sidebar:
+  order: 10
+---
+
+## Visión general
+
+Las `RunOption` que se pasan a `Engine.Run` restringen esa única llamada a un subconjunto de las comprobaciones registradas en el motor. El registro no se toca — el siguiente `Run` sin opciones vuelve a ejecutarlo todo.
+
+El grafo de dependencias se sigue construyendo a partir de las comprobaciones que sobreviven al filtrado, así que el conjunto seleccionado debe ser autónomo. Los filtros por ID (`WithOnly` / `WithExclude`) dejan eso en tus manos; los filtros por metadatos vuelven a incorporar automáticamente las dependencias que falten.
+
+## Por ID
+
+```go
+// Only these checks this run.
+summary, err := engine.Run(ctx, target, harnessx.WithOnly("auth-check", "schema-check"))
+
+// Everything except these.
+summary, err := engine.Run(ctx, target, harnessx.WithExclude("slow-check"))
+```
+
+`WithExclude` prevalece sobre `WithOnly` cuando un ID aparece en ambos. Eliminar una comprobación de la que otra seleccionada depende (`DependsOn`) hace fallar la ejecución con `ErrUnknownDependency`.
+
+## Por metadatos de seguridad
+
+Cada hallazgo lleva `CVSSVector`, `CVSSScore`, `CWEID`, `CAPECID` y `OWASP`. Una comprobación coincide cuando al menos uno de los hallazgos que declara coincide; una comprobación sin hallazgos nunca coincide. Cuando una comprobación se construye a partir de un `checkdef.CheckDef`, los hallazgos vienen de los archivos de definición de hallazgos; en caso contrario, define `Check.Findings` en el literal.
+
+| Opción | Mantiene las comprobaciones con un hallazgo en el que |
+| --- | --- |
+| `WithMinCVSSScore(min)` | `CVSSScore >= min` |
+| `WithMaxCVSSScore(max)` | `CVSSScore <= max` |
+| `WithCVSSScoreRange(min, max)` | `min <= CVSSScore <= max` |
+| `WithCVSSVector(v...)` | `CVSSVector` es exactamente igual a uno de `v` |
+| `WithCWEID(id...)` | `CWEID` es igual a uno de `id` (sin distinguir mayúsculas) |
+| `WithCAPECID(id...)` | `CAPECID` es igual a uno de `id` (sin distinguir mayúsculas) |
+| `WithOWASP(id...)` | `OWASP` es igual a uno de `id` (sin distinguir mayúsculas) |
+| `WithFindingID(id...)` | `ID` es uno de `id` |
+
+`WithFilter(fn)` mantiene las comprobaciones para las que `fn(check)` devuelve true, y `WithoutIntrusive()` deja fuera las comprobaciones marcadas como `Intrusive`. Los hallazgos cuyas comprobaciones se hayan filtrado todas se notifican como `not_tested: filtered` en `ScanSummary.Coverage`.
+
+```go
+// Critical-only sweep.
+summary, err := engine.Run(ctx, target, harnessx.WithMinCVSSScore(9.0))
+
+// Checks mapped to a given OWASP API category or CWE.
+summary, err := engine.Run(ctx, target,
+    harnessx.WithOWASP("API2:2023"),
+    harnessx.WithCWEID("CWE-287", "CWE-345"),
+)
+
+// Anything else, via a predicate.
+summary, err := engine.Run(ctx, target, harnessx.WithFilter(func(c harnessx.Check) bool {
+    return strings.HasPrefix(c.CAPECID, "CAPEC-1")
+}))
+```
+
+## Combinar opciones y dependencias
+
+Todos los filtros se **combinan con AND** — entre sí y con `WithOnly`. Una comprobación solo se ejecuta si pasa todos.
+
+Las dependencias son la excepción. Cuando una comprobación sobrevive al filtro pero depende (`DependsOn`) de una que no, esa dependencia se vuelve a añadir para que el grafo siga siendo válido — se ejecuta, pero sus propias observaciones siguen contando. Solo `WithExclude` elimina una dependencia; un ID excluido explícitamente nunca se vuelve a incorporar.
+
+```go
+// "token-replay" (CVSS 9.1) depends on "discover-endpoints" (no score).
+// discover-endpoints runs too, even though it fails WithMinCVSSScore.
+summary, err := engine.Run(ctx, target, harnessx.WithMinCVSSScore(9.0))
+
+// ...unless you exclude it explicitly, which then fails the run if
+// token-replay still needs it.
+summary, err := engine.Run(ctx, target,
+    harnessx.WithMinCVSSScore(9.0),
+    harnessx.WithExclude("discover-endpoints"),
+)
+```
+
+## Elegir entre RunOption y Scenario
+
+Usa un `Scenario` cuando el subconjunto necesite su propio cableado de dependencias o se reutilice en muchas ejecuciones. Usa `RunOption` para una reducción rápida y puntual de las comprobaciones ya registradas en el motor.

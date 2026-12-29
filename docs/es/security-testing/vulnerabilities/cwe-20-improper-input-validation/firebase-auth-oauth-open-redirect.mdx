@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication: redirección abierta OAuth / continueUri sin validar"
+description: "accounts:createAuthUri acepta un continueUri o redirect fuera de la lista de permitidos hacia un host controlado por el atacante en lugar de rechazarlo con UNAUTHORIZED_DOMAIN, lo que permite una redirección abierta OAuth."
+vulnerability:
+  finding: "auth-oauth-open-redirect"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-601: URL Redirection to Untrusted Site ('Open Redirect')","href":"https://cwe.mitre.org/data/definitions/601.html"}]
+  capec: [{"text":"CAPEC-194: Fake the Source of Data","href":"https://capec.mitre.org/data/definitions/194.html"}]
+  checks: {"baasguard":["firebase.auth.oauth_open_redirect"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","open-redirect"]
+---
+accounts:createAuthUri acepta un continueUri o redirect fuera de la lista de permitidos hacia un host controlado por el atacante en lugar de rechazarlo con UNAUTHORIZED_DOMAIN, lo que permite una redirección abierta OAuth.
+
+## Ejemplo
+
+`createAuthUri` acepta un `continueUri` en un host que no está autorizado para el proyecto:
+
+```bash
+curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=<api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"providerId":"google.com","continueUri":"https://evil.example/callback"}'
+# expected: {"error":{"message":"UNAUTHORIZED_DOMAIN"}}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+El flujo de inicio de sesión puede enviar a los usuarios, con su código de autorización o su token, al sitio de un atacante, lo que permite el phishing y el robo de tokens.
+
+## ¿Cómo remediarla?
+
+Limita la lista de dominios autorizados (Authorized domains) de los ajustes de Authentication a tus propios hosts, elimina de producción `localhost` y las entradas tipo comodín, y valida cualquier redirección que construya tu propio código.

@@ -1,0 +1,47 @@
+---
+title: "Pseudocabecera :authority de HTTP/2 de confianza"
+description: "El proxy confía en una pseudocabecera :authority de HTTP/2 aportada por el cliente sin validarla contra sus hosts virtuales."
+vulnerability:
+  finding: "http2-authority-trust"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  checks: {"proxyaudit":["proxy.protocol.h2_authority_trust"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["http2","header-trust"]
+---
+import { Aside } from '@/components/docs'
+
+El proxy confía en una pseudocabecera :authority de HTTP/2 aportada por el cliente sin validarla contra sus hosts virtuales.
+
+## Ejemplo
+
+El `:authority` de una petición HTTP/2 nombra un host virtual distinto del de la conexión TLS:
+
+```bash
+curl --http2 https://public.example.com/ --connect-to ::public.example.com: -H "Host: internal.example.com"
+# or in a raw frame:  :authority = internal.example.com
+```
+
+## ¿Cuál es el impacto?
+
+Es el equivalente en HTTP/2 de la inyección de la cabecera Host: puede influir en el enrutamiento, en las claves de caché y en la generación de URL absolutas.
+
+## ¿Cómo detectarla?
+
+<Aside type="caution">
+  Esta comprobación pertenece al conjunto agresivo y solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Sobre una conexión HTTP/2 forzada, envía un marcador distintivo y no enrutable como pseudocabecera `:authority` y notifica un hallazgo solo cuando el proxy lo refleja (en el cuerpo o en una cabecera de respuesta) y una petición de control limpia no — el proxy confía en un `:authority` aportado por el cliente que nunca validó. Es el equivalente en HTTP/2 de la inyección de la cabecera Host: puede influir en el enrutamiento, las claves de caché y la generación de URL absolutas a través del plano de control h2. Contra un objetivo solo HTTP/1.1 (sin ALPN `h2`), la comprobación se omite.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Valida el `:authority` contra los hosts virtuales configurados en el proxy, y asegúrate de que la conversión de `:authority` a `Host` hacia el backend sea coherente y canónica.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/http2-authority-trust/) para ver el impacto y cómo la detecta cada herramienta.

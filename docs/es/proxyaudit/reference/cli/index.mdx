@@ -1,0 +1,32 @@
+---
+title: Referencia de la CLI
+description: Vista general de todos los comandos de la CLI de ProxyAudit.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid } from '@/components/docs';
+
+La CLI `proxyaudit` escanea un proxy inverso o un gateway de API en busca de configuraciones de seguridad incorrectas.
+
+<CardGrid>
+  <LinkCard title="scan" description="Escanea un proxy inverso o un gateway de API con todas las comprobaciones de ProxyAudit." href="/es/docs/proxyaudit/reference/cli/scan/" />
+</CardGrid>
+
+## Uso global
+
+```sh
+proxyaudit <command> [flags]
+proxyaudit --help
+proxyaudit --version
+```
+
+Todos los comandos terminan con `0` si tienen éxito y con `1` si hay un error. `scan` también termina con `1` cuando hay hallazgos y con `2` si se produce un error de ejecución o de conexión.
+
+## Opciones globales
+
+| Opción | Descripción |
+|---|---|
+| `--sqa-opt-out` | Desactiva las estadísticas de uso anónimas y el envío de informes de fallos |
+| `-h, --help` | Muestra la ayuda de cualquier comando |
+| `-v, --version` | Imprime la versión y termina |

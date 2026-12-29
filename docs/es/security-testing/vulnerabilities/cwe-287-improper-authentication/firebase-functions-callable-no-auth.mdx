@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Functions: función callable que no exige context.auth"
+description: "Una función callable (POST {\\\"data\\\":{}} sin Authorization) devuelve un resultado en lugar de {\\\"error\\\":{\\\"status\\\":\\\"UNAUTHENTICATED\\\"}}, así que no exige context.auth."
+vulnerability:
+  finding: "functions-callable-no-auth"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-306: Missing Authentication for Critical Function","href":"https://cwe.mitre.org/data/definitions/306.html"}]
+  capec: [{"text":"CAPEC-12: Choosing Message Identifier","href":"https://capec.mitre.org/data/definitions/12.html"}]
+  checks: {"baasguard":["firebase.functions.callable_no_auth"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","access-control"]
+---
+Una función callable (POST \{"data":\{\}\} sin Authorization) devuelve un resultado en lugar de \{"error":\{"status":"UNAUTHENTICATED"\}\}, así que no exige context.auth.
+
+## Ejemplo
+
+Una función callable se ejecuta para quien llama sin cabecera `Authorization`:
+
+```bash
+$ curl -X POST "https://us-central1-<project-id>.cloudfunctions.net/getUserData" \
+    -H "Content-Type: application/json" -d '{"data":{"uid":"alice"}}'
+{ "result": { "email": "alice@example.com" } }      # expected: UNAUTHENTICATED
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquiera puede llamar a la función, así que todas las acciones o datos que expone son públicos.
+
+## ¿Cómo remediarla?
+
+Comprueba `request.auth` al principio de cada función callable y usa el `uid` verificado para la autorización, nunca uno enviado en la carga.
+
+```js
+exports.getUserData = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in first')
+  return getUser(request.auth.uid)
+})
+```

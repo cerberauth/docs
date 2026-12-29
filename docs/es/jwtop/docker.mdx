@@ -1,0 +1,126 @@
+---
+title: Docker
+description: Ejecuta JWTop desde un contenedor, sin instalar nada localmente.
+sidebar:
+  order: 11
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@/components/docs';
+
+`jwtop` se publica en Docker Hub y en GHCR. El entrypoint es el propio binario `jwtop`, así que cualquier comando de la CLI funciona escrito después del nombre de la imagen.
+
+## Inicio rápido
+
+```sh
+docker run --rm ghcr.io/cerberauth/jwtop decode $TOKEN
+```
+
+```sh
+docker run --rm cerberauth/jwtop decode $TOKEN
+```
+
+## Montar claves y listas de palabras
+
+Los comandos que leen una clave PEM o un archivo de lista de palabras (`verify --key`, `create --key`, `crack --wordlist`, ...) necesitan tener ese archivo dentro del contenedor. Monta como volumen el directorio que lo contiene y usa la ruta dentro del contenedor:
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/jwtop \
+  verify $TOKEN --key /data/public.pem
+```
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/jwtop \
+  crack $TOKEN --wordlist /data/secrets.txt
+```
+
+## Etiquetas de imagen para `--john` / `--hashcat`
+
+La imagen predeterminada es `distroless` (sin shell ni gestor de paquetes), así que `--john`/`--hashcat` (consulta la [referencia de crack](/es/docs/jwtop/reference/cli/crack/#herramientas-externas-de-descifrado)) no pueden ejecutarse dentro de ella. Hay dos etiquetas adicionales que traen cada herramienta preinstalada: `:hashcat` (hashcat + un entorno OpenCL para CPU) y `:john` (la versión "jumbo" de John the Ripper, con los formatos HMAC-SHA* que necesita esta función).
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/jwtop:hashcat \
+  crack $TOKEN --wordlist /data/secrets.txt --hashcat
+```
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/jwtop:john \
+  crack $TOKEN --wordlist /data/secrets.txt --john
+```
+
+Se publican tanto para `cerberauth/jwtop` como para `ghcr.io/cerberauth/jwtop`, para `linux/amd64`, `linux/arm64` y `linux/arm/v7`, junto con sus equivalentes con versión fija (`vX.Y.Z-hashcat`/`vX-hashcat` y los equivalentes `-john`).
+
+## Sondear un servidor en funcionamiento
+
+<Aside type="caution">
+  Ejecuta `crack` y `exploit` únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+```sh
+docker run --rm ghcr.io/cerberauth/jwtop \
+  crack $TOKEN --url https://api.example.com/protected
+```
+
+Cuando sondees un servidor que se ejecuta en otro contenedor, únete a su red:
+
+```sh
+docker run --rm --network container:api ghcr.io/cerberauth/jwtop \
+  crack $TOKEN --url http://localhost:8080/protected
+```
+
+## Docker Compose
+
+Ejecuta `jwtop` como un paso puntual junto al servicio que se está probando:
+
+```yaml
+services:
+  api:
+    build: .
+    ports:
+      - '8080:8080'
+
+  jwtop:
+    image: ghcr.io/cerberauth/jwtop
+    depends_on:
+      - api
+    volumes:
+      - ./keys:/data
+    command: ['crack', '${TOKEN}', '--url', 'http://api:8080/protected', '--key', '/data/public.pem']
+```
+
+```sh
+docker compose run --rm jwtop
+```
+
+## Compilar desde el código fuente
+
+<Steps>
+
+1. Clona el repositorio:
+
+   ```sh
+   git clone https://github.com/cerberauth/jwtop.git
+   cd jwtop
+   ```
+
+2. Construye la imagen con el Dockerfile de desarrollo:
+
+   ```sh
+   docker build -f .docker/Dockerfile-build -t jwtop .
+   ```
+
+3. Ejecútala:
+
+   ```sh
+   docker run --rm jwtop decode $TOKEN
+   ```
+
+</Steps>
+
+## GitHub Actions
+
+Para ejecutar `jwtop` en CI sin descargar la imagen manualmente, consulta la [guía de GitHub Actions](/es/docs/jwtop/github-actions/): `cerberauth/jwtop-action` se encarga de la instalación. Para usar la imagen del contenedor directamente en un paso de un workflow:
+
+```yaml
+- name: Scan for JWT vulnerabilities
+  run: docker run --rm ghcr.io/cerberauth/jwtop crack "${{ secrets.TEST_TOKEN }}" --url https://staging.example.com/protected
+```

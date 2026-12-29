@@ -1,0 +1,124 @@
+---
+title: Biblioteca de Go
+description: Integra un servidor SCIM 2.0 (y 1.1) completo en tu aplicación Go con la biblioteca scimply. Instalación, inicio rápido, paquetes y guías.
+sidebar:
+  order: 1
+---
+
+import { Aside, Card, CardGrid, LinkCard } from '@/components/docs'
+
+scimply es una biblioteca de Go que implementa el protocolo SCIM: [RFC 7642](https://www.rfc-editor.org/rfc/rfc7642) (conceptos), [RFC 7643](https://www.rfc-editor.org/rfc/rfc7643) (esquema) y [RFC 7644](https://www.rfc-editor.org/rfc/rfc7644) (protocolo). Te da un `http.Handler` que sirve `/Users`, `/Groups`, `/Bulk` y los endpoints de descubrimiento sobre una interfaz de almacenamiento que tú controlas.
+
+<Aside type="tip">
+  ¿Solo necesitas un endpoint SCIM delante de una base de datos, sin código Go?
+  Usa en su lugar [scimply como servicio independiente](/es/docs/scimply/). Está
+  construido sobre esta biblioteca.
+</Aside>
+
+## Cuándo usar la biblioteca
+
+Usa la biblioteca cuando SCIM forme parte de una aplicación que ya escribes en Go:
+
+- Tu servicio es propietario de su almacén de usuarios y debe aceptar aprovisionamiento desde Okta, Microsoft Entra ID, Google Workspace, OneLogin, JumpCloud o cualquier otro cliente SCIM.
+- Necesitas un comportamiento a medida que el servicio independiente no ofrece: tu propia autenticación, tipos de recurso o extensiones de esquema personalizados, hooks de validación o una capa de almacenamiento propia.
+- Quieres montar SCIM en un router existente junto a tus propias rutas.
+
+Si te basta con un archivo de configuración, el [servicio independiente](/es/docs/scimply/) supone menos código que mantener.
+
+## Qué obtienes
+
+<CardGrid stagger>
+  <Card title="SCIM 2.0 completo" icon="approve-check">
+    Filtros, PATCH, bulk, ordenación, paginación, ETags, selección de atributos
+    y los endpoints de descubrimiento.
+  </Card>
+  <Card title="Núcleo sin dependencias" icon="puzzle">
+    Los paquetes `schema`, `resource`, `protocol`, `store` y `server` usan solo
+    la biblioteca estándar de Go.
+  </Card>
+  <Card title="Almacenamiento intercambiable" icon="setting">
+    En memoria, PostgreSQL, MySQL/MariaDB, MongoDB y un proxy SCIM a SCIM, o
+    implementa una interfaz para usar el tuyo.
+  </Card>
+  <Card title="Batería de conformidad" icon="list-format">
+    Una batería de pruebas de caja negra que puedes ejecutar contra cualquier
+    servidor SCIM, incluido el tuyo.
+  </Card>
+</CardGrid>
+
+## Requisitos
+
+- Go 1.27 o posterior (el mínimo exacto es la línea `go` de [`go.mod`](https://github.com/cerberauth/scimply/blob/main/go.mod)).
+- La biblioteca es un único módulo de Go, `github.com/cerberauth/scimply`.
+
+## Inicio rápido
+
+```sh
+go get github.com/cerberauth/scimply
+```
+
+```go
+package main
+
+import (
+    "log"
+    "net/http"
+
+    "github.com/cerberauth/scimply/schema"
+    "github.com/cerberauth/scimply/server"
+    "github.com/cerberauth/scimply/store"
+)
+
+func main() {
+    reg := schema.NewRegistry()
+    reg.RegisterDefaults() // User, Group, EnterpriseUser
+
+    srv, err := server.New(
+        server.WithStore(store.NewMemoryStore()),
+        server.WithSchemaRegistry(reg),
+        server.WithBasePath("/scim/v2"),
+        server.WithBearerTokens("my-secret-token"),
+    )
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    log.Fatal(http.ListenAndServe(":8080", srv))
+}
+```
+
+`server.New` devuelve un `http.Handler`, así que se monta en `net/http`, chi, gorilla/mux o cualquier router que acepte un handler. Lee la [guía de primeros pasos](/es/docs/scimply/library/guides/getting-started/) para ver el recorrido completo.
+
+## Cómo está organizada la biblioteca
+
+El recorrido de una solicitud es `server` (HTTP, autenticación, enrutamiento) → `protocol` y `resource` (análisis, filtros, PATCH) → `store` (persistencia).
+
+| Paquete                 | Función                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------- |
+| `server`                | El `http.Handler`, opciones funcionales, middleware, endpoints de descubrimiento y bulk |
+| `schema`                | Definiciones de esquemas y registro de tipos de recurso (User, Group, EnterpriseUser) |
+| `resource`              | El tipo `Resource`, el analizador de filtros de la RFC 7644 y el motor PATCH          |
+| `protocol`              | Mensajes SCIM, respuestas de error y constantes del protocolo                         |
+| `store`                 | La interfaz `ResourceStore`, el almacén en memoria y `ClientFilter`                   |
+| `connector/postgres`    | Almacén PostgreSQL (pgx/v5)                                                           |
+| `connector/mysql`       | Almacén MySQL y MariaDB (`database/sql`)                                              |
+| `connector/mongodb`     | Almacén MongoDB                                                                       |
+| `connector/scim`        | Almacén que reenvía a un servidor SCIM upstream                                       |
+| `v1`                    | Capa de conversión de SCIM 1.1                                                        |
+| `compliance`            | Batería de pruebas de caja negra reutilizable                                         |
+| `audit`                 | Registro de auditoría estructurado                                                    |
+
+Solo los cinco paquetes principales no tienen dependencias. Cada conector incorpora su propio driver, y solo cuando lo importas.
+
+## Guías y referencia
+
+<CardGrid>
+  <LinkCard title="Instalación" description="Añade scimply y el conector que necesites a tu módulo." href="/es/docs/scimply/library/installation/" />
+  <LinkCard title="Primeros pasos" description="Levanta un servidor SCIM con el backend en memoria." href="/es/docs/scimply/library/guides/getting-started/" />
+  <LinkCard title="Almacén personalizado" description="Implementa ResourceStore para conectar cualquier backend." href="/es/docs/scimply/library/guides/custom-store/" />
+  <LinkCard title="Opciones del servidor" description="Todas las opciones WithX para configurar el servidor." href="/es/docs/scimply/library/reference/server-options/" />
+  <LinkCard title="Conectores" description="Almacenes PostgreSQL, MySQL, MongoDB y proxy, con asignación de campos para esquemas existentes." href="/es/docs/scimply/library/reference/connectors/" />
+  <LinkCard title="Pruebas de conformidad" description="Ejecuta la batería RFC 7644 contra cualquier servidor SCIM." href="/es/docs/scimply/library/guides/compliance-testing/" />
+</CardGrid>
+
+Más guías: [Filtrado](/es/docs/scimply/library/guides/filtering/), [operaciones PATCH](/es/docs/scimply/library/guides/patch-operations/), [SCIM 1.1](/es/docs/scimply/library/guides/scim-1-1/) y la [interfaz del almacén](/es/docs/scimply/library/reference/store-interface/). La referencia de la API generada está en [pkg.go.dev](https://pkg.go.dev/github.com/cerberauth/scimply).

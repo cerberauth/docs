@@ -1,0 +1,65 @@
+---
+title: "La caché y el origen discrepan en los delimitadores o la normalización de rutas"
+description: "El origen y la caché tratan de forma distinta un carácter como delimitador de ruta, o resuelven de forma distinta los segmentos con puntos, lo que es la base del envenenamiento de caché y del cache deception."
+vulnerability:
+  finding: "cache-origin-delimiter-discrepancy"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.delimiter_mapper"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","caching"]
+---
+import { Aside } from '@/components/docs'
+
+El origen trunca su ruta en algunos caracteres mientras la caché frontal los usa literalmente en su clave (un **delimitador solo del origen**), o la caché trunca su clave donde el origen enruta con la ruta completa (un **delimitador solo de la caché**). La misma divergencia existe en la normalización de segmentos con puntos: si la caché normaliza `../` antes o después de aplicar sus reglas de caché. Esta es la base del [web cache deception](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/) y del envenenamiento de claves de caché, según [Gotta cache ’em all](https://portswigger.net/research/gotta-cache-em-all).
+
+## Ejemplo
+
+El origen ignora todo lo que hay tras un delimitador como `;` mientras que la caché usa la ruta completa como clave. El origen sirve la página privada y la caché la almacena bajo una URL con apariencia estática:
+
+```bash
+curl https://app.example.com/account;style.css -H "Cookie: session=<alice>"
+# origin: routes to /account (the ;style.css is a matrix parameter)
+# cache: sees a .css file and stores it
+```
+
+## ¿Cuál es el impacto?
+
+Con un delimitador solo del origen, la caché almacena la respuesta real del origen, posiblemente autenticada, bajo una URL distinta elegida por el atacante. Con un delimitador solo de la caché, cualquier respuesta que se consiga que el origen devuelva para la URL delimitada sustituye al recurso real para todos los visitantes. Los hallazgos van de severidad Informativa (el orden solo está documentado o el traversal sin codificar se normaliza) a Alta.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`. La cobertura completa necesita hasta 30 peticiones por recurso, así que sube `--max-aggressive-requests` por encima de su valor por defecto de `10`.
+</Aside>
+
+Cada delimitador candidato usa una sonda de referencia, de sufijo y de inserción: la referencia sin delimitar (R0), la ruta más un sufijo aleatorio (R1) y la ruta más el delimitador más el sufijo (R2). Si R2 coincide con R0, el origen ha truncado su ruta en el delimitador: un delimitador solo del origen. Para los candidatos en los que R2 difiere, la comprobación prueba el sentido contrario sobre una entrada aislada con un cache-buster para encontrar delimitadores solo de la caché. Los candidatos son `;`, `.`, `$`, `%00`, `%0a`, `%23` y `%5c`.
+
+También sondea el orden de normalización de rutas con traversal de segmentos con puntos, codificado (`..%2f`) y sin codificar (`../`), y mide sobre una entrada aislada con un cache-buster si la caché normaliza antes o después de calcular la clave. El orden medido se compara con el comportamiento documentado de la CDN detectada.
+
+| Hallazgo | Severidad |
+|---|---|
+| Delimitador de ruta solo del origen | Alta (cacheable) / Media |
+| El origen normaliza el path traversal codificado | Alta |
+| El origen normaliza el path traversal sin codificar | Informativa |
+| Delimitador de ruta solo de la caché | Alta |
+| La clave de caché incluye literalmente el traversal codificado `..%2f` | Alta |
+| La clave de caché incluye literalmente el traversal sin codificar `../` | Media |
+| La caché normaliza el traversal antes de aplicar las reglas de caché | Informativa |
+| No se puede observar el orden de normalización de rutas de la caché | Informativa |
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Configura el origen y la caché para que coincidan en los delimitadores y la normalización: rechaza las peticiones con delimitadores que la aplicación no use, decodifica y normaliza la ruta antes de aplicar las reglas de caché (o haz que el origen ignore los mismos caracteres que la caché), y nunca te fíes solo del sufijo de una ruta para decidir si es cacheable.
+
+## Referencias
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

@@ -1,0 +1,16 @@
+---
+title: Vulnerabilidades de API
+description: Lista de todas las vulnerabilidades que detecta VulnAPI.
+sidebar:
+  order: 100
+---
+
+import { VulnerabilityTable } from '@/components/docs'
+
+VulnAPI detecta una amplia variedad de vulnerabilidades de API, incluidas las del OWASP API Security Top 10. Cada una está documentada en el [catálogo de vulnerabilidades](/es/docs/security-testing/vulnerabilities/): qué es, su impacto, cómo detectarla y cómo remediarla.
+
+<VulnerabilityTable tool="vulnapi" />
+
+Las vulnerabilidades cuya página indica que VulnAPI aún no tiene un escaneo automatizado para ellas figuran para que la lista esté completa y hay que probarlas manualmente.
+
+Los escaneos de vulnerabilidades de JWT se basan en parte en el proyecto [CerberAuth JWTop](https://github.com/cerberauth/jwtop).

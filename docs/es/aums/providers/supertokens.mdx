@@ -1,0 +1,133 @@
+---
+title: SuperTokens
+description: Configura AUMS para gestionar usuarios y organizaciones en tu despliegue de SuperTokens a través de Core Driver Interface (CDI).
+sidebar:
+  order: 6
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                                                      |
+| ----------------------- | ------------------------------------------------------------------- |
+| Gestión de usuarios     | ✅ Completa                                                         |
+| Organizaciones          | ✅ Mediante multitenencia (cada tenant = una organización)          |
+| Registros de auditoría  | ❌ No admitidos                                                     |
+
+<Aside type="caution">
+  SuperTokens no expone una API nativa de registros de auditoría. Usa una
+  solución de registro externa (por ejemplo, el registro de auditoría de tu base
+  de datos o una plataforma de observabilidad) si necesitas trazas de auditoría.
+</Aside>
+
+## Configuración
+
+<Steps>
+
+1. **Ejecuta el core de SuperTokens**
+
+   Aloja tú mismo el core de SuperTokens o usa la [nube gestionada de SuperTokens](https://supertokens.com).
+
+   Para desarrollo local con Docker:
+
+   ```bash
+   docker run -d \
+     -p 3567:3567 \
+     registry.supertokens.io/supertokens/supertokens-postgresql
+   ```
+
+   Anota la **URI de conexión** (por ejemplo, `http://localhost:3567`) y, si has
+   configurado una, la **clave de API** de tu `config.yaml`.
+
+2. **Configura el SDK de backend de SuperTokens**
+
+   AUMS se conecta directamente al core de SuperTokens mediante CDI (Core Driver
+   Interface). El SDK de backend de tu aplicación (Node.js, Python, etc.) debe
+   estar ya inicializado con la receta **EmailPassword** y, opcionalmente, con
+   las recetas **EmailVerification**, **UserMetadata** y **Multitenancy**
+   activadas.
+
+   AUMS depende de estas recetas para la gestión completa de usuarios:
+
+   | Receta              | Para qué la usa AUMS                                                                              |
+   | ------------------- | ------------------------------------------------------------------------------------------------- |
+   | `EmailPassword`     | Crear y actualizar usuarios (obligatoria)                                                         |
+   | `EmailVerification` | Marcar correos como verificados o no verificados                                                  |
+   | `UserMetadata`      | Guardar el nombre visible (nombre y apellidos) y los metadatos de usuario que editan los administradores |
+   | `UserRoles`         | Asignar roles (opcional)                                                                          |
+   | `Session`           | Cerrar todas las sesiones de un usuario (opcional)                                                |
+   | `Multitenancy`      | Gestionar las organizaciones como tenants de SuperTokens                                          |
+
+3. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=supertokens
+   SUPERTOKENS_CONNECTION_URI=http://localhost:3567
+
+   # Required for SuperTokens managed cloud, optional for self-hosted
+   # SUPERTOKENS_API_KEY=your-api-key
+
+   # Tenant used for user operations (default: public)
+   # SUPERTOKENS_TENANT_ID=public
+   ```
+
+</Steps>
+
+<Aside type="note">
+  AUMS se comunica directamente con el core de SuperTokens mediante CDI.
+  `SUPERTOKENS_CONNECTION_URI` debe ser accesible desde el proceso del servidor
+  de AUMS; no lo expongas a internet.
+</Aside>
+
+## Organizaciones
+
+La multitenencia de SuperTokens se corresponde directamente con las
+organizaciones de AUMS: cada tenant de SuperTokens (salvo el tenant
+predeterminado que configura `SUPERTOKENS_TENANT_ID`) se trata como una
+organización.
+
+| Operación de AUMS       | Llamada a CDI de SuperTokens                                  |
+| ----------------------- | ------------------------------------------------------------- |
+| Listar organizaciones   | `GET /recipe/multitenancy/tenant/list/v2`                     |
+| Crear organización      | `PUT /recipe/multitenancy/tenant` (tenantId = slug del nombre) |
+| Eliminar organización   | `POST /recipe/multitenancy/tenant/remove`                     |
+| Listar miembros         | `GET /{tenantId}/users`                                       |
+| Añadir miembro          | `POST /recipe/multitenancy/tenant/user`                       |
+| Quitar miembro          | `DELETE /recipe/multitenancy/tenant/user`                     |
+
+<Aside type="caution">
+  Los nombres de las organizaciones se convierten en un ID de tenant apto para
+  URL (minúsculas, caracteres alfanuméricos y guiones). Los ID de tenant no se
+  pueden cambiar una vez creados: renombrar una organización en AUMS no cambia
+  el ID del tenant subyacente.
+</Aside>
+
+<Aside type="note">
+  No se admiten invitaciones. Añade usuarios desde la interfaz de gestión de
+  usuarios de AUMS y después asígnalos a una organización.
+</Aside>
+
+## Notas sobre la gestión de usuarios
+
+- **Contraseña obligatoria**: AUMS crea los usuarios con la receta
+  EmailPassword. Hay que indicar una contraseña al crear un usuario.
+- **Nombre visible**: el nombre y los apellidos se guardan en la receta
+  UserMetadata con las claves `first_name` y `last_name`.
+- **Usuarios bloqueados**: SuperTokens no tiene un concepto nativo de bloqueo o
+  suspensión. El campo `blocked` siempre devuelve `false`; las operaciones de
+  bloqueo se ignoran sin avisar.
+- **Verificación del correo**: requiere que la receta EmailVerification esté
+  activada en tu SDK de backend de SuperTokens.
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de AUMS con SSO de SuperTokens, configura un proveedor
+OIDC que envuelva tu despliegue de SuperTokens (por ejemplo, con la receta de
+proveedor OAuth2):
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://your-supertokens-app/.well-known/openid-configuration
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```

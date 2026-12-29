@@ -1,0 +1,43 @@
+---
+title: "WAF eludido mediante la codificación de la carga"
+description: "Una carga que el WAF bloquea en su forma simple pasa cuando se alternan mayúsculas y minúsculas, se codifica dos veces como URL o se escribe con caracteres Unicode de ancho completo."
+vulnerability:
+  finding: "waf-encoding-bypass"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  checks: {"proxyaudit":["proxy.waf.encoding_bypass"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["waf","access-control"]
+---
+Una carga que el WAF bloquea en su forma simple pasa cuando se alternan mayúsculas y minúsculas, se codifica dos veces como URL o se escribe con caracteres Unicode de ancho completo.
+
+## Ejemplo
+
+Una carga bloqueada en su forma simple pasa una vez recodificada:
+
+```bash
+curl "https://app.example.com/?q=<script>alert(1)</script>"            # 403
+curl "https://app.example.com/?q=%253Cscript%253Ealert(1)%253C/script%253E"   # 200  double URL-encoding
+curl "https://app.example.com/?q=<ScRiPt>alert(1)</sCrIpT>"                   # 200  mixed case
+curl "https://app.example.com/?q=＜script＞alert(1)＜/script＞"                 # 200  fullwidth characters
+```
+
+## ¿Cuál es el impacto?
+
+Las cargas de ataque que el filtro debía detener llegan al backend, que puede decodificarlas y recuperar la cadena de ataque original.
+
+## ¿Cómo detectarla?
+
+Para cada carga básica que se bloquea en su forma simple, la reintenta con variación de mayúsculas (`sElEcT`), doble codificación URL (`%253Cscript%253E`) y formas Unicode de ancho completo (`＜script＞`) que un backend suele decodificar o normalizar con NFKC a la original. Una variante que pasa es candidata a bypass; que sea explotable depende de que el backend la decodifique realmente, algo que un escaneo en caja negra no puede saber.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Activa las transformaciones de normalización del conjunto de reglas (decodificar URL repetidamente, pasar a minúsculas, normalización Unicode) para que la inspección se haga sobre la misma forma canónica que interpretará el backend, y rechaza las peticiones que sigan codificadas tras decodificar.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/waf-encoding-bypass/) para ver el impacto y cómo la detecta cada herramienta.

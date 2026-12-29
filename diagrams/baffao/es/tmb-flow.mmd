@@ -1,0 +1,10 @@
+sequenceDiagram
+    autonumber
+    participant B as Navegador
+    participant F as Baffao
+    participant R as Servidor de recursos
+    B->>F: POST /baffao/auth/token<br/>{"scope": "orders:read", "resource": "https://order-api.example.com"}
+    Note over F: ¿Scope en tmb.allowed_scopes<br/>y concedido al iniciar sesión?<br/>¿Recurso en tmb.allowed_resources?<br/>Token con el scope exacto, actualizado si hace falta
+    F-->>B: {"access_token": "…", "token_type": "Bearer",<br/>"expires_in": 240, "scope": "orders:read", "resource": "…"}
+    B->>R: GET /orders/42<br/>Authorization: Bearer access token
+    R-->>B: 200 + cuerpo

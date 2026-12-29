@@ -1,0 +1,126 @@
+---
+title: "Inyección de la cabecera X5U en JWT"
+description: "La vulnerabilidad de inyección de la cabecera X5U en JWT se produce cuando un servidor descarga la URL de la cabecera x5u del token y confía en cualquier certificado que devuelva, en lugar de validarlo contra una CA fijada."
+vulnerability:
+  finding: "jwt-x5u-injection"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-295: Improper Certificate Validation","href":"https://cwe.mitre.org/data/definitions/295.html"}]
+  capec: [{"text":"CAPEC-194: Fake the Source of Data","href":"https://capec.mitre.org/data/definitions/194.html"}]
+  checks: {"vulnapi":["jwt.x5u_injection"],"jwtop":["jwt.x5u_injection"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","injection","key-injection"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Ejemplo
+
+### VulnAPI
+
+1. El atacante aloja un certificado autofirmado de un par de claves que ha generado.
+2. Construye un token con los claims que quiere y una cabecera `"x5u": "https://attacker.example/cert.pem"`.
+3. Lo firma con la clave privada correspondiente.
+4. El servidor descarga el certificado del atacante, verifica la firma con él y acepta el token.
+
+### JWTop
+
+Este es un JWT válido firmado con RS256 por la clave real del servidor:
+
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.<signature>
+```
+
+El atacante genera un par de claves RSA nuevo, aloja un certificado autofirmado en una URL que controla, define `x5u` (y `kid` para que coincida) y vuelve a firmar con la mitad privada:
+
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT",
+  "kid": "x5u-injection",
+  "x5u": "https://attacker.example/cert.pem"
+}
+```
+
+Un servidor vulnerable descarga `https://attacker.example/cert.pem`, extrae su clave pública, verifica la firma con ella (y lo consigue — el atacante firmó con la clave privada correspondiente) y trata el token como auténtico. Restringir `x5u` a `https` o exigir que coincida con el host del emisor del token no sirve si el atacante puede alojar contenido en un dominio permitido (p. ej. mediante una redirección abierta, una CDN compartida o la toma de un subdominio).
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+La vulnerabilidad "JWT X5U Header Injection" se produce cuando un servidor lee la cabecera `x5u` (URL X.509) de un token entrante, descarga el certificado de esa URL y lo usa para verificar la firma sin comprobar que encadene hasta una CA de confianza. Como el atacante controla la cabecera, puede apuntar `x5u` a un servidor propio que sirva un certificado generado por él. Es además una primitiva de Server-Side Request Forgery.
+
+Si quieres probar solo la vulnerabilidad "JWT X5U Header Injection", puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.x5u_injection
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.x5u_injection --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.x5u_injection [url]
+```
+  </TabItem>
+</Tabs>
+
+Esta comprobación requiere un objetivo en vivo que pueda alcanzar un servidor de callback ejecutado por el escáner, así que solo se ejecuta cuando el token usa un algoritmo asimétrico y se ha configurado una dirección de callback accesible.
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con JWTop
+
+El campo de cabecera JWT `x5u` (RFC 7515 §4.1.5) indica a quien verifica dónde obtener el certificado X.509 (o la cadena de certificados) correspondiente a la clave con la que se firmó el token. Existe para que quien verifica pueda resolver dinámicamente por URL el certificado de un firmante en lugar de tenerlo almacenado de antemano. Los servidores que desreferencian `x5u` y usan la clave pública del certificado descargado para verificar la firma — sin validar la cadena de certificados contra una raíz fijada y de confianza, y sin limitar `x5u` a un conjunto conocido de hosts — descargarán un certificado de *cualquier* URL que aporte un atacante, incluida una bajo su control, y confiarán en él.
+
+Un atacante que controla este hueco de confianza genera su propio par de claves y un certificado autofirmado desechable, aloja el certificado en una URL que controla, apunta la cabecera `x5u` del token a esa URL y firma el token con la clave privada correspondiente. Como el servidor descarga y usa el certificado aportado por el atacante para verificar la firma aportada por el atacante, la comprobación siempre pasa — para cualquier claim que elija.
+
+Es el mismo tipo de fallo de confianza que la [inyección de la cabecera JKU](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-jku-injection/) — la diferencia es lo que se descarga: un documento JWKS frente a un certificado X.509. También está muy relacionado con la [inyección de la cabecera X5C](/es/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/jwt-x5c-injection/), que incrusta el certificado directamente en el token en lugar de descargarlo de una URL.
+
+Si quieres probar si tu servidor es vulnerable a la vulnerabilidad "JWT X5U Header Injection", usa el comando `crack` con `--x5u-server-addr` definido con una dirección de escucha accesible desde el objetivo — jwtop levanta un servidor de certificados local desechable, apunta a él la cabecera `x5u` del token falsificado y sondea el objetivo:
+
+```bash
+jwtop crack [token] --url [url] --x5u-server-addr 0.0.0.0:8090
+```
+
+La dirección de escucha debe ser accesible desde el servidor probado — usa una interfaz o puerto públicos (o un túnel como `ngrok`) al probar un objetivo remoto, en lugar de una dirección de loopback. La comprobación se omite cuando no se pasa `--x5u-server-addr`, y solo se ejecuta contra tokens RSA/ECDSA (`RS*`/`ES*`/`PS*`) — un servidor que confía en un certificado `x5u` descargado no tiene motivo para hacerlo con tokens firmados con HMAC.
+
+Para generar un token independiente con una cabecera `x5u` que apunte a la URL de un certificado que ya controles, usa el comando `exploit x5uinjection`:
+
+<Tabs>
+  <TabItem label="Generar un par de claves nuevo">
+```bash
+jwtop exploit x5uinjection [token] --url https://attacker.example/cert.pem
+```
+  </TabItem>
+  <TabItem label="Elegir el algoritmo">
+```bash
+jwtop exploit x5uinjection [token] --alg ES256 --url https://attacker.example/cert.pem
+```
+  </TabItem>
+  <TabItem label="Volver a firmar con una clave existente">
+```bash
+jwtop exploit x5uinjection [token] --key /path/to/private.pem --url https://attacker.example/cert.pem
+```
+  </TabItem>
+</Tabs>
+
+`exploit x5uinjection` solo define la cabecera y firma el token — no aloja el certificado, ya que `--url` puede apuntar a infraestructura que ya controles. La opción `--x5u-server-addr` del comando `crack` es la que además sirve el certificado.
+
+## ¿Cuál es el impacto?
+
+- **Bypass total de la autenticación**: un atacante puede falsificar tokens para cualquier usuario, incluidas las cuentas de administración.
+- **Server-Side Request Forgery**: se puede forzar al objetivo a hacer peticiones salientes a URL elegidas por el atacante.
+- **Toma de cuentas**: suplantar a cualquier usuario del sistema.
+
+## ¿Cómo remediarla?
+
+- **Nunca obtengas la clave de verificación del propio token.** Ignora los campos de cabecera `x5u` (y `jwk`, `jku`, `x5c`) al verificar, y usa un certificado configurado fuera de banda. Busca la clave en el servidor por `kid` en un conjunto de claves o almacén de certificados fijado.
+- **Si es inevitable admitir `x5u`**, restríngelo a una lista estricta de URL de certificados de confianza y completamente cualificadas, nunca a una coincidencia de patrón solo sobre el sufijo del dominio, y no sigas redirecciones al descargarlo. Valida la cadena del certificado descargado hasta una CA raíz fijada y de confianza.
+- **Fija el algoritmo y las claves esperados por cada emisor** para que un token no pueda decidir qué clave o familia de algoritmos lo verifica.
+- **Trata la descarga de `x5u` como una petición saliente a un destino no fiable**: bloquea los rangos de IP internos y privados para impedir que se use como vector de SSRF contra servicios internos.

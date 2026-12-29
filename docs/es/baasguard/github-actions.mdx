@@ -1,0 +1,139 @@
+---
+title: GitHub Actions
+description: Usa BaaSGuard en pipelines de CI/CD para detectar configuraciones incorrectas de Firebase antes de que lleguen a producción.
+sidebar:
+  order: 10
+---
+
+import { Card, CardGrid, Aside } from '@/components/docs';
+
+Ejecuta `baasguard` en tus workflows de GitHub Actions para detectar configuraciones incorrectas de Firebase (reglas de seguridad abiertas, claves filtradas, funciones sin autenticación) antes de que lleguen a producción.
+
+<CardGrid>
+  <Card title="cerberauth/baasguard-action" icon="github">
+    La action oficial: instala `baasguard`, ejecuta el escaneo y comenta en la pull request.
+  </Card>
+  <Card title="CLI directa" icon="forward-slash">
+    Instala `baasguard` directamente y ejecútalo en un paso del workflow.
+  </Card>
+</CardGrid>
+
+## Usar cerberauth/baasguard-action
+
+La action [`cerberauth/baasguard-action`](https://github.com/cerberauth/baasguard-action) instala `baasguard` y ejecuta el comando que le indiques. Con `command: scan`, el paso falla cuando una vulnerabilidad alcanza `severity-threshold` y, en las pull requests, publica un comentario con la lista de hallazgos.
+
+```yaml
+- uses: cerberauth/baasguard-action@v1
+  with:
+    command: scan
+    args: --project-id ${{ vars.FIREBASE_PROJECT_ID }} --api-key ${{ vars.FIREBASE_API_KEY }}
+```
+
+### Entradas
+
+| Entrada | Descripción | Predeterminado |
+|---|---|---|
+| `command` | Comando de `baasguard` que se ejecuta; si está vacío, solo lo instala | `''` |
+| `args` | Argumentos que se pasan al comando | `''` |
+| `version` | Versión que se instala | `latest` |
+| `severity-threshold` | Puntuación CVSS a partir de la cual (inclusive) una vulnerabilidad hace fallar el paso | `1` |
+| `comment` | Publicar o actualizar un comentario en la PR con los hallazgos | `true` |
+| `scan-id` | Mantiene separados los comentarios de varios escaneos en la misma PR | `''` |
+| `output-format` / `output-path` | Escribir además el informe en un archivo (expuesto como la salida `report-path`) | `''` |
+| `report-url` / `report-format` / `report-headers` | Enviar el informe por POST a un endpoint | `''` |
+| `show-all-findings`, `no-color`, `quiet` | Control de la salida en terminal | `false` |
+| `telemetry` | Estadísticas de uso anónimas | `true` |
+
+### Ejemplo: escanear un proyecto de staging en cada pull request
+
+```yaml
+name: Firebase security scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  baasguard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: cerberauth/baasguard-action@v1
+        with:
+          command: scan
+          severity-threshold: 7
+          args: >
+            --project-id ${{ vars.FIREBASE_PROJECT_ID }}
+            --api-key ${{ vars.FIREBASE_API_KEY }}
+            --app-id ${{ vars.FIREBASE_APP_ID }}
+            --hosting-url https://${{ vars.FIREBASE_PROJECT_ID }}.web.app
+```
+
+### Ejemplo: subir SARIF a code scanning
+
+```yaml
+- uses: cerberauth/baasguard-action@v1
+  id: baasguard
+  continue-on-error: true
+  with:
+    command: scan
+    args: --project-id ${{ vars.FIREBASE_PROJECT_ID }} --api-key ${{ vars.FIREBASE_API_KEY }}
+    output-format: sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: ${{ steps.baasguard.outputs.report-path }}
+```
+
+<Aside type="caution">
+  Escanea un proyecto de staging en lugar del de producción y guarda los tokens de identidad y las contraseñas de las cuentas en [secretos cifrados](https://docs.github.com/en/actions/security-guides/encrypted-secrets).
+</Aside>
+
+---
+
+## Usar la CLI directamente
+
+```yaml
+- name: Install baasguard
+  run: go install github.com/cerberauth/baasguard@latest
+
+- name: Scan
+  run: baasguard scan --project-id "$PROJECT_ID" --api-key "$API_KEY" --severity-threshold 7
+  env:
+    PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    API_KEY: ${{ vars.FIREBASE_API_KEY }}
+```
+
+O con la imagen de Docker:
+
+```yaml
+- name: Scan
+  run: docker run --rm ghcr.io/cerberauth/baasguard scan --project-id "$PROJECT_ID" --api-key "$API_KEY"
+  env:
+    PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+    API_KEY: ${{ vars.FIREBASE_API_KEY }}
+```
+
+`baasguard scan` termina con `1` cuando una vulnerabilidad alcanza `--severity-threshold` (predeterminado `1`), lo que hace fallar el paso.
+
+### Probar contra Firebase Emulator Suite
+
+Apunta todos los backends a los emuladores con las opciones que sustituyen los hosts, para escanear una pull request sin tocar un proyecto real:
+
+```yaml
+- name: Start the emulators
+  run: npx firebase-tools emulators:start --project demo-project &
+
+- name: Scan the emulators
+  run: |
+    baasguard scan --project-id demo-project --api-key fake \
+      --firestore-host http://localhost:8080 \
+      --auth-host http://localhost:9099/identitytoolkit.googleapis.com \
+      --securetoken-host http://localhost:9099/securetoken.googleapis.com \
+      --storage-host http://localhost:9199 \
+      --functions-host http://localhost:5001/demo-project/us-central1
+```
+
+El emulador de Auth sirve ambas API bajo su propio host, con el nombre de la API como prefijo de la ruta, y el emulador de Functions sirve las funciones como `/<project>/<region>/<name>`, como arriba. Define todas las sustituciones que necesites: un backend sin ninguna se escanea en su host de producción.

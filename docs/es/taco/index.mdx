@@ -1,0 +1,81 @@
+---
+title: Primeros pasos
+description: Taco, simplifica la gestión de tus clientes OAuth y OpenID Connect. Un portal para gestionar el registro de clientes OAuth2/OIDC y SAML en Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito y servidores RFC 7592.
+hero:
+  tagline: Gestiona clientes OAuth2, OIDC y SAML en Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito y cualquier servidor de autorización RFC 7592, desde un único panel.
+  actions:
+    - text: Inicio rápido
+      link: ./installation/
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid } from '@/components/docs'
+
+Taco es un portal de gestión de código abierto que se sitúa delante de tu servidor de autorización OAuth2. Ofrece a los equipos una interfaz de autoservicio para crear y configurar clientes OAuth2/OIDC y SAML, y a los responsables de la plataforma, un flujo de aprobación controlado por políticas antes de que nada llegue a producción.
+
+<CardGrid>
+  <Card title="Gestión de clientes">
+    Crea, actualiza, clona y elimina clientes OAuth2/OIDC y SAML. Gestiona
+    servidores de recursos (API) y sus scopes.
+  </Card>
+  <Card title="Multiproveedor">
+    Se conecta a Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, Amazon
+    Cognito o cualquier servidor de autorización compatible con RFC 7592. Se
+    cambia con `PROVIDER`.
+  </Card>
+  <Card title="Multitenant">
+    Organizaciones y equipos con control de acceso por roles: miembro, revisor,
+    administrador o propietario de la organización y administrador de la
+    instancia.
+  </Card>
+  <Card title="Flujo de registro de clientes">
+    Aprobación controlada por políticas con una cola de revisión humana,
+    conjuntos de cambios para los clientes activos y plantillas preaprobadas.
+    Disponible en el plan Business.
+  </Card>
+  <Card title="Analítica">
+    Estadísticas agregadas de clientes y usuarios: recuentos por tipo de
+    concesión, tipo de aplicación y clasificación, además de la tendencia de
+    usuarios activos.
+  </Card>
+  <Card title="Marca blanca">
+    Personaliza el logotipo, los colores y el dominio. Disponible en el plan
+    Business.
+  </Card>
+</CardGrid>
+
+## Planes
+
+| Funcionalidad                 | Lite | Team | Business |
+| ----------------------------- | ---- | ---- | -------- |
+| Gestión de clientes           | ✅   | ✅   | ✅       |
+| Organizaciones                | ❌   | ✅   | ✅       |
+| Asistente de alta             | ❌   | ✅   | ✅       |
+| Analítica                     | ❌   | ✅   | ✅       |
+| Equipos                       | ❌   | ❌   | ✅       |
+| Marca blanca                  | ❌   | ❌   | ✅       |
+| Flujo de registro de clientes | ❌   | ❌   | ✅       |
+
+## Matriz de funcionalidades por proveedor
+
+| Funcionalidad            | Ory Hydra  | Auth0     | Azure Entra ID | Okta | Keycloak | AWS Cognito | RFC 7592              |
+| ------------------------ | ---------- | --------- | -------------- | ---- | -------- | -------------- | --------------------- |
+| Clientes OAuth2/OIDC     | ✅         | ✅        | ✅             | ✅   | ✅       | ✅             | ✅                    |
+| Clientes SAML            | ❌         | ✅        | ✅             | ✅   | ✅       | ❌             | ❌                    |
+| Servidores de recursos   | ⚠️ Derivados | ✅ Nativos | ❌          | ❌   | ❌       | ✅ Nativos     | ⚠️ Derivados          |
+| Clonación de clientes    | ✅         | ✅        | ✅             | ✅   | ✅       | ✅             | ⚠️ Según el proveedor |
+
+## Siguientes pasos
+
+- [Configuración](/es/docs/taco/reference/configuration/): referencia completa de las variables de entorno
+- [Vista general de las funcionalidades](/es/docs/taco/features/): todas las funcionalidades por plan
+- [Gestión de clientes](/es/docs/taco/features/client-management/)
+- [Flujo de registro de clientes](/es/docs/taco/features/workflow/): plan Business
+- [Configuración del proveedor Ory Hydra](/es/docs/taco/providers/hydra/)
+- [Configuración del proveedor Auth0](/es/docs/taco/providers/auth0/)
+- [Configuración del proveedor Azure Entra ID](/es/docs/taco/providers/entra/)
+- [Configuración del proveedor Okta](/es/docs/taco/providers/okta/)
+- [Configuración del proveedor Keycloak](/es/docs/taco/providers/keycloak/)
+- [Configuración del proveedor AWS Cognito](/es/docs/taco/providers/cognito/)
+- [Configuración del proveedor RFC 7592](/es/docs/taco/providers/rfc7592/)

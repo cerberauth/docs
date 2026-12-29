@@ -1,0 +1,110 @@
+---
+title: Cómo funciona
+description: La arquitectura de Baffao y sus flujos, paso a paso - inicio de sesión, llamadas a API, tokens, sesiones, cierre de sesión y defensas CSRF - con un diagrama para cada uno.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+Esta página sigue a un usuario a través de Baffao: inicia sesión, llama a una API, actualiza tokens y cierra sesión. Los diagramas usan el `base_path` por defecto (`/baffao`) y `mode: "bff"`. Las variantes [Token-Mediating Backend](#token-mediating-backend-tmb) y [solo sesión](#modo-solo-sesión) están al final.
+
+## Las piezas
+
+![Arquitectura de Baffao: el navegador envía una cookie y una cabecera CSRF a Baffao, que expone endpoints, un cliente OAuth, un proxy y sesiones. Baffao habla con el servidor de autorización y los servidores de recursos, y guarda las sesiones, las transacciones de inicio de sesión, los bloqueos de actualización y los contadores de limitación de tasa en memoria, Redis o PostgreSQL.](./architecture-pieces.svg)
+
+Baffao es un cliente OAuth confidencial. Su secreto de cliente y los tokens nunca salen del lado del servidor de este esquema.
+
+## Inicio de sesión
+
+El navegador va a `/baffao/auth/login`. Baffao inicia un flujo de código de autorización y recuerda los secretos de ese flujo en una **transacción de inicio de sesión**: un registro en el servidor, cifrado y de un solo uso, vinculado al navegador mediante una cookie de corta duración.
+
+![Diagrama de secuencia del flujo de inicio de sesión entre el navegador, Baffao y el servidor de autorización, desde GET /baffao/auth/login hasta la cookie de sesión.](./login-flow.svg)
+
+Para qué sirve cada protección:
+
+| Paso | Comprobación | Impide |
+|---|---|---|
+| 1 | `return_to` debe ser una ruta relativa que figure en `oauth.return_to_allowed_paths` | Redirección abierta |
+| 2 | Transacción de inicio de sesión en el almacén, referenciada por una cookie `SameSite=Lax` | CSRF de inicio de sesión e inyección de código de autorización |
+| 3 | Solo PKCE `S256`, `state` opaco de 256 bits, `nonce` de OIDC | Intercepción y reutilización del código |
+| 6 | Comprobación de `iss` de la RFC 9207 y coincidencia exacta del emisor | Confusión de servidores de autorización (mix-up) |
+| 7 | Autenticación del cliente (`client_secret_basic` o `client_secret_post`) | Que un cliente que no sea Baffao use el código |
+| 7 | Validación del ID Token: solo firma asimétrica (nunca `HS*` ni `none`), `iss`, `aud`, `azp`, `exp`, `iat`, `nonce`, `at_hash`, `c_hash` | Identidad falsificada o reutilizada |
+| 8 | Un ID de sesión nuevo en cada inicio de sesión y borrado de cualquier sesión anterior | Fijación de sesión |
+
+La cookie de transacción es `SameSite=Lax` a propósito: tiene que enviarse cuando el servidor de autorización redirige el navegador de vuelta. Es de un solo uso, expira en 10 minutos y no concede ningún acceso.
+
+## Sesiones y almacenamiento
+
+Tras iniciar sesión, el navegador tiene una sola cookie: `__Host-Http-baffao-session`. El prefijo `__Host-` la vincula a tu host exacto (sin `Domain`, `Path=/`, `Secure`), y es `HttpOnly` y `SameSite=Strict`, así que JavaScript no puede leerla y otros sitios no pueden enviarla.
+
+![Con sesiones en el servidor, el navegador tiene un ID de sesión aleatorio y Baffao busca un registro de sesión cifrado en el almacenamiento. Con sesiones en cookie, el navegador tiene la sesión completa en cookies cifradas y el almacén compartido solo guarda marcas de revocación.](./session-storage.svg)
+
+- **Cifrado.** Los registros de sesión y las transacciones de inicio de sesión se cifran con XChaCha20-Poly1305 usando las claves de `BAFFAO_ENCRYPTION_KEYS`. La primera clave cifra y todas descifran, así que rotas anteponiendo una clave nueva.
+- **Duración.** Una sesión termina al llegar a `session.max_lifetime_secs` o cuando expira el token de actualización, lo que ocurra antes, y nunca se prolonga. La sesión se invalida en cuanto el servidor de autorización rechaza el token de actualización (`invalid_grant`).
+- **Varias instancias.** El almacenamiento en memoria sirve para una instancia. Con más de una, usa Redis o PostgreSQL para compartir las sesiones, las transacciones de inicio de sesión, los bloqueos de actualización y los límites de tasa.
+
+## Llamar a una API
+
+El frontend llama a Baffao, no a la API. Baffao decide si la petición está permitida, adjunta el token de acceso adecuado y la reenvía.
+
+![Diagrama de secuencia de una llamada a API a través del proxy de Baffao: comprobaciones de seguridad, búsqueda de la sesión, selección de la ruta, obtención del token de acceso, reenvío al servidor de recursos y filtrado de la respuesta.](./api-call.svg)
+
+Cosas que el proxy nunca hace, diga lo que diga la configuración: reenviar la cabecera `Cookie` o `Authorization` del navegador, devolver un `Set-Cookie` del upstream, seguir redirecciones o acceder a una URL fuera de la base upstream que hayas configurado. Los cuerpos de las peticiones y las respuestas tienen un tamaño limitado y se transmiten en streaming.
+
+Si el servidor de recursos responde `401` con `invalid_token`, Baffao actualiza el token y reintenta una vez (`proxy.retry_on_invalid_token`).
+
+## Tokens
+
+Baffao guarda en la sesión el token de actualización y una pequeña caché de tokens de acceso. Un token se solicita para un **scope** y un **recurso** (RFC 8707) exactos, y un token en caché solo se reutiliza cuando ambos coinciden exactamente. Nunca se entrega un token en caché más amplio para una petición más restringida.
+
+![Diagrama de flujo de la gestión de tokens de acceso: reutilizar un token en caché con exactamente el scope y el recurso solicitados; si no, actualizarlo, rechazar los tokens más amplios de lo solicitado y finalizar la sesión ante invalid_grant.](./token-cache.svg)
+
+- **Reducción de scopes.** El servidor de autorización debe respetar un `scope` más reducido en una petición de actualización. Esto evita que un token para una API funcione en otra.
+- **Actualizar antes de expirar.** Los tokens se actualizan `oauth.refresh_skew_secs` (30 por defecto) antes de expirar, con un máximo de la mitad de su duración.
+- **Rotación.** La rotación de tokens de actualización en el servidor de autorización está soportada y es recomendable.
+
+## Cierre de sesión
+
+`POST /baffao/auth/logout` (con la cabecera CSRF) revoca los tokens de actualización y de acceso en el servidor de autorización (RFC 7009, `oauth.revoke_on_logout`), borra la sesión y limpia la cookie. La respuesta contiene un `logout_url`: la URL de fin de sesión del servidor de autorización cuando `oauth.rp_initiated_logout` está activado y, si no, `oauth.post_logout_redirect`.
+
+El sentido contrario es el **cierre de sesión back-channel**: cuando se activa con `oauth.backchannel_logout`, el servidor de autorización llama a `POST /baffao/auth/backchannel-logout` con un token de cierre de sesión firmado, y Baffao finaliza las sesiones correspondientes. También funciona con sesiones en cookie gracias a las marcas de revocación del almacén compartido.
+
+## Defensas CSRF y entre orígenes
+
+La cookie de sesión es `SameSite=Strict`, pero Baffao no depende de una sola protección. Cada petición a los endpoints de comprobación, cierre de sesión, token y proxy debe superar todas estas:
+
+![Una petición debe superar todas estas comprobaciones para atenderse: cabecera CSRF personalizada, CORS, Sec-Fetch-Site, Origin y una sesión válida. Cualquier fallo rechaza la petición.](./csrf-checks.svg)
+
+Si no puedes usar una cabecera estática, `csrf.mode: "token"` vincula en su lugar un token a la sesión. `/auth/check` lo devuelve.
+
+<Aside type="note">
+  Estas defensas impiden que otros sitios usen la sesión de un usuario. No pueden impedir que un JavaScript que se ejecuta **en tu propio origen**, como una carga XSS, llame a Baffao como el usuario. Mantén acotadas las rutas del proxy, aplica la autorización en los servidores de recursos y sirve una Content-Security-Policy estricta. Consulta el [modelo de amenazas](/es/docs/baffao/threat-model/).
+</Aside>
+
+## Token-Mediating Backend (TMB)
+
+Con `mode: "tmb"`, Baffao sigue siendo el cliente OAuth y conserva el token de actualización, pero el frontend obtiene tokens de acceso de corta duración y llama él mismo a los servidores de recursos. Úsalo solo cuando el frontend deba hablar directamente con los servidores de recursos. La RFC 10017 recomienda el BFF, y Baffao registra una advertencia en este modo.
+
+![Diagrama de secuencia del Token-Mediating Backend: el navegador envía un scope y un recurso a /baffao/auth/token, recibe un token de acceso de corta duración y después llama directamente al servidor de recursos.](./tmb-flow.svg)
+
+El token de actualización nunca sale de Baffao. Un token de acceso robado puede seguir reutilizándose hasta que expire, y por eso los scopes y recursos que puede solicitar el frontend están limitados por `tmb.allowed_scopes` y `tmb.allowed_resources`.
+
+## Modo solo sesión
+
+Con `mode: "session"`, Baffao gestiona el inicio de sesión y la sesión en cookie, y después hace de proxy inverso de **todas las demás rutas** hacia una aplicación. No hay OAuth entre el navegador y esa aplicación: simplemente sabe quién es el usuario.
+
+![Diagrama de secuencia del modo de sesión: sin sesión, las navegaciones se redirigen al inicio de sesión y las demás peticiones reciben un 401. Con sesión, Baffao añade cabeceras de identidad o un JWT firmado y reenvía la petición a la aplicación.](./session-mode.svg)
+
+La aplicación puede confiar en las cabeceras de identidad, lo cual solo es seguro cuando es accesible **únicamente** a través de Baffao, o verificar contra `/baffao/jwks.json` el JWT de identidad Ed25519 de corta duración (como máximo 60 segundos), que alguien que llame directamente no puede falsificar. No se reenvían tokens salvo que lo pida una ruta incluida en `upstream.access_token_routes`. Consulta [`upstream`](/es/docs/baffao/configuration/#upstream-modo-de-sesión) y el [modelo de amenazas](/es/docs/baffao/threat-model/#modo-de-sesión-cuándo-usarlo).
+
+## Operar Baffao
+
+| Aspecto | Qué ofrece Baffao |
+|---|---|
+| Logs | Logs en JSON o en formato legible. Nunca contienen cadenas de consulta, cabeceras ni tokens. |
+| Métricas | Prometheus en un listener separado (`telemetry.metrics`), más trazas OTLP opcionales. |
+| Eventos de seguridad | `login_succeeded`, `session_invalidated`, `csrf_rejected`, … enviados a sinks conectables. La versión de código abierto los registra a nivel debug y los cuenta en las métricas. |
+| Estado | `GET /healthz` (en la raíz, fuera de `base_path`) |
+| Endurecimiento | Límites de tasa por IP y sesión, límites de cuerpo, tiempos de espera, `Cache-Control: no-store` en los endpoints de autenticación y códigos de error estables sin detalles internos. |

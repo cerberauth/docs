@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database: endpoint REST sin autenticación"
+description: "La superficie REST firebaseio.com/.json responde sin token, igual que el acceso mediante el SDK. Los equipos suelen olvidar que REST refleja el SDK, así que un endpoint .json abierto se señala por separado."
+vulnerability:
+  finding: "rtdb-unauth-rest-endpoint"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.unauth_rest_endpoint"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","public-access"]
+---
+La superficie REST firebaseio.com/.json responde sin token, igual que el acceso mediante el SDK. Los equipos suelen olvidar que REST refleja el SDK, así que un endpoint .json abierto se señala por separado.
+
+## Ejemplo
+
+Toda Realtime Database tiene un endpoint REST que refleja el SDK y no pide token cuando las reglas lo permiten:
+
+```bash
+curl "https://<project-id>-default-rtdb.firebaseio.com/.json?print=pretty"
+curl "https://<project-id>-default-rtdb.firebaseio.com/users/alice.json"
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Realtime Database:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Un script puede leer o escribir en la base de datos sin la app, así que el control de acceso que vive en el cliente no existe para un atacante. Los límites de tasa y App Check no se aplican a reglas que están abiertas.
+
+## ¿Cómo remediarla?
+
+Escribe las reglas pensando en la API REST además del SDK, ya que son las mismas reglas. Exige como mínimo `auth != null` y después limita el acceso a los propietarios.
+
+```json
+{ "rules": { ".read": "auth != null", ".write": "auth != null" } }
+```

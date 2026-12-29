@@ -1,0 +1,89 @@
+---
+title: Instalación
+description: Instala iamigrate como herramienta de CLI.
+sidebar:
+  order: 2
+---
+
+import { Tabs, TabItem } from '@/components/docs';
+
+## CLI
+
+<Tabs>
+  <TabItem label="Homebrew">
+
+```sh
+brew install cerberauth/tap/iamigrate
+```
+
+  </TabItem>
+  <TabItem label="Docker">
+
+```sh
+docker run --rm ghcr.io/cerberauth/iamigrate --help
+```
+
+También se publica en Docker Hub como `cerberauth/iamigrate`.
+
+  </TabItem>
+  <TabItem label="Scoop">
+
+```sh
+scoop bucket add cerberauth https://github.com/cerberauth/scoop-bucket.git
+scoop install iamigrate
+```
+
+  </TabItem>
+  <TabItem label="WinGet">
+
+```sh
+winget install CerberAuth.iamigrate
+```
+
+  </TabItem>
+  <TabItem label="Chocolatey">
+
+```sh
+choco install iamigrate
+```
+
+  </TabItem>
+  <TabItem label="Paquetes de Linux">
+
+En cada [versión de GitHub](https://github.com/cerberauth/iamigrate/releases) se adjuntan paquetes precompilados `.deb`, `.rpm`, `.apk` y de Arch Linux.
+
+  </TabItem>
+  <TabItem label="Binario">
+
+Descarga el archivo correspondiente a tu plataforma desde la [página de versiones](https://github.com/cerberauth/iamigrate/releases), extráelo y mueve el binario `iamigrate` a tu `PATH`.
+
+  </TabItem>
+  <TabItem label="Go">
+
+```sh
+go install github.com/cerberauth/iamigrate@latest
+```
+
+Requiere Go 1.24 o posterior.
+
+  </TabItem>
+</Tabs>
+
+Verifica la instalación:
+
+```sh
+iamigrate --help
+```
+
+## Configuración del destino Auth0
+
+`iamigrate import auth0` e `iamigrate diff` necesitan un token de la Management API, o el ID y el secreto de cliente de una aplicación Machine-to-Machine autorizada para la Management API (en ese caso iamigrate obtiene y renueva el token él mismo con la concesión `client_credentials`). `import auth0` necesita además una conexión de base de datos de destino: pasa su ID con `--connection-id` o su nombre con `--connection` (en ese caso el token necesita `read:connections`). Si el tenant solo tiene una conexión de base de datos, `import auth0` la usa.
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_TOKEN=...   # Management API token with create:users, create:roles, create:organizations (and read:connections to find the connection by name) scopes
+# or, instead of AUTH0_TOKEN, a Machine-to-Machine application granted those scopes:
+# export AUTH0_CLIENT_ID=... AUTH0_CLIENT_SECRET=...
+```
+
+También se pueden pasar directamente con `--domain`, `--token`, `--client-id` y `--client-secret` en lugar de con las variables de entorno.

@@ -5,7 +5,7 @@
 //   - frontmatter: `title` and `description` are required, and the
 //     `vulnerability` block (with its tags) follows the content schema
 //   - `_meta.yml`: valid keys, `label` is required
-//   - translations: every `fr/` page has an `en/` page
+//   - translations: every `fr/` and `es/` page has an `en/` page
 //   - links: absolute internal links point to a page that exists, use the
 //     right locale prefix, and relative images exist
 //   - MDX: `<TabItem>`/`</TabItem>` sit at the start of the line
@@ -20,7 +20,8 @@ import { parse as parseYaml } from 'yaml'
 
 const root = resolve(import.meta.dirname, '..')
 const content = join(root, 'docs')
-const locales = ['en', 'fr']
+const locales = ['en', 'fr', 'es']
+const languages = { en: 'English', fr: 'French', es: 'Spanish' }
 const pageExtensions = ['.mdx', '.md']
 
 const severities = ['Critical', 'High', 'Medium', 'Low', 'Info']
@@ -42,6 +43,11 @@ const vulnerabilitySections = {
     ['an example', /^## Exemple\s*$/m],
     ['how to detect it', /^## Comment le détecter \?\s*$/m],
     ['how to remediate it', /^## Comment corriger \?\s*$/m],
+  ],
+  es: [
+    ['an example', /^## Ejemplo\s*$/m],
+    ['how to detect it', /^## ¿Cómo detectarla\?\s*$/m],
+    ['how to remediate it', /^## ¿Cómo remediarla\?\s*$/m],
   ],
 }
 
@@ -79,7 +85,7 @@ for (const locale of locales) {
   }
 }
 
-// A French page that does not exist falls back to the English one.
+// A translated page that does not exist falls back to the English one.
 const pageExists = (locale, slug) =>
   slugs[locale].has(slug) || slugs.en.has(slug)
 
@@ -227,8 +233,8 @@ function checkMeta(file) {
 }
 
 function checkLinks(file, locale, lines, bodyOffset) {
-  const prefix = locale === 'en' ? '/docs/' : '/fr/docs/'
-  const wrongPrefix = locale === 'en' ? '/fr/docs/' : '/docs/'
+  const prefixOf = (name) => (name === 'en' ? '/docs/' : `/${name}/docs/`)
+  const prefix = prefixOf(locale)
   const link = /\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|\bhref="([^"]+)"/g
 
   lines.forEach((text, index) => {
@@ -237,11 +243,17 @@ function checkLinks(file, locale, lines, bodyOffset) {
       const target = match[1] ?? match[2]
       const path = target.split(/[#?]/)[0]
 
-      if (path.startsWith(wrongPrefix) || path === wrongPrefix.slice(0, -1)) {
+      const other = locales.find(
+        (name) =>
+          name !== locale &&
+          (path.startsWith(prefixOf(name)) ||
+            path === prefixOf(name).slice(0, -1)),
+      )
+      if (other) {
         error(
           file,
           line,
-          `\`${target}\` uses the ${locale === 'en' ? 'French' : 'English'} prefix, expected \`${prefix}\``,
+          `\`${target}\` uses the ${languages[other]} prefix, expected \`${prefix}\``,
         )
         continue
       }
@@ -313,12 +325,12 @@ for (const { file, locale } of files) {
     checkVulnerabilityPage(file, locale, data, lines)
   }
 
-  if (locale === 'fr') {
-    const slug = relative(join(content, 'fr'), file)
+  if (locale !== 'en') {
+    const slug = relative(join(content, locale), file)
       .replace(/\.mdx?$/, '')
       .replace(/(^|\/)index$/, '')
     if (!slugs.en.has(slug)) {
-      error(file, 0, 'French page without an English page')
+      error(file, 0, `${languages[locale]} page without an English page`)
     }
   }
 }
@@ -331,10 +343,15 @@ for (const { file } of files.filter(({ file }) => file.endsWith('_meta.yml'))) {
   }
 }
 
-const total = slugs.en.size + slugs.fr.size
-const translated = [...slugs.fr].filter((slug) => slugs.en.has(slug)).length
+const total = locales.reduce((sum, locale) => sum + slugs[locale].size, 0)
+const translated = locales
+  .filter((locale) => locale !== 'en')
+  .map((locale) => {
+    const count = [...slugs[locale]].filter((slug) => slugs.en.has(slug)).length
+    return `${count}/${slugs.en.size} translated to ${locale}`
+  })
 console.log(
-  `Checked ${total} pages (${slugs.en.size} en, ${translated}/${slugs.en.size} translated to fr)`,
+  `Checked ${total} pages (${slugs.en.size} en, ${translated.join(', ')})`,
 )
 
 for (const message of warnings) console.warn(`warning  ${message}`)

@@ -1,0 +1,119 @@
+---
+title: Exportar usuarios desde una base de datos SQL
+description: Exporta a CMF con iamigrate usuarios, y opcionalmente organizaciones, roles y pertenencias, a partir de una consulta sobre la base de datos propia de una aplicación.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía explica cómo exportar al Canonical Migration Format (CMF) usuarios guardados en la base de datos propia de una aplicación, ejecutando SQL sobre ella.
+
+## Cómo funciona la lectura de una base de datos
+
+`iamigrate export --source sql` ejecuta la consulta que le des y convierte cada fila en un registro. Los nombres de las columnas son los campos de origen del registro, así que todo lo que sirve con un [archivo plano](/es/docs/iamigrate/guides/export/flatfile/) sirve con una consulta: [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/) renombra y transforma las columnas, los hashes de contraseñas se detectan o describen igual (consulta [Preparar hashes de contraseñas](/es/docs/iamigrate/guides/prepare-password-hashes/)) y las estrategias de exportación se aplican sin cambios.
+
+- **`--driver`** indica el motor de base de datos. Es obligatorio: no hay valor predeterminado. Hoy está disponible `sqlite`.
+- **`--query`** es el SQL que selecciona los usuarios, o `@users.sql` para leerlo de un archivo.
+- **`--mapping`** asocia las columnas de la consulta con CMF. Una consulta cuyas columnas ya sigan la convención de iamigrate (`source_id`, `email`, `password`, ...) no lo necesita.
+
+La exportación se ejecuta en una sola transacción de solo lectura, sobre una única foto de la base de datos, y nunca se escribe nada en ella. Las filas se procesan en flujo: los usuarios nunca están todos a la vez en memoria.
+
+<Aside type="caution">
+  Usa una cuenta de base de datos que solo pueda leer las tablas que consultas. La transacción también es de solo lectura en el motor, pero una cuenta dedicada con los privilegios mínimos es la opción segura por defecto.
+</Aside>
+
+## 1. Escribe la consulta
+
+Da a cada columna el nombre que espera tu mapping, con `AS` cuando difiera. Se rechazan dos columnas con el mismo nombre.
+
+```sql
+-- users.sql
+SELECT id, mail, first, last, verified, pw, salt FROM users WHERE deleted_at IS NULL
+```
+
+Las columnas binarias (`BLOB`) llegan como bytes: iamigrate las lee como hexadecimal, así que un hash y su salt guardados como bytes en bruto se describen en el mapping con codificación `hex`. Las columnas de texto se leen como texto. Un `NULL` es un valor ausente, como lo es una celda vacía en un CSV.
+
+```yaml
+# mapping.yaml
+fields:
+  - {source: id, cmf: source_id}
+  - {source: mail, cmf: email}
+  - {source: first, cmf: given_name}
+  - {source: last, cmf: family_name}
+  - {source: verified, cmf: email_verified}
+  - {source: pw, cmf: password}
+  - {cmf: password_algorithm, default: sha256}
+  - {cmf: password_encoding, default: hex}
+  - {source: salt, cmf: password_salt}
+  - {cmf: password_salt_encoding, default: hex}
+  - {cmf: password_salt_position, default: suffix}
+```
+
+## 2. Organizaciones, roles y pertenencias
+
+Cada una tiene su propia consulta opcional, asociada a la sección del mapping del mismo nombre, exactamente igual que con los archivos planos.
+
+```sql
+-- memberships.sql: one row per user, organization and role
+SELECT uid, team, perm FROM members
+```
+
+```yaml
+organizations:
+  fields:
+    - {source: id, cmf: source_id}
+    - {source: slug, cmf: name}
+memberships:
+  fields:
+    - {source: uid, cmf: user_id}
+    - {source: team, cmf: organization}
+    - {source: perm, cmf: role}
+```
+
+Estas consultas se leen completas, ya que las pertenencias se unen a los usuarios a medida que estos pasan en el flujo. Consulta [Exportar desde archivos CSV o JSON](/es/docs/iamigrate/guides/export/flatfile/) para saber cómo nombran las pertenencias a las organizaciones y los roles, y de qué informa el manifiesto.
+
+## 3. Exporta
+
+```sh
+export SQL_DSN="file:/srv/app/app.db?mode=ro"
+
+iamigrate export --source sql --driver sqlite \
+  --query @users.sql --mapping mapping.yaml \
+  --organizations-query "SELECT id, slug FROM teams" \
+  --memberships-query @memberships.sql \
+  --out ./export/
+```
+
+El directorio de salida recibe `users.cmf.jsonl.gz`, `organizations.cmf.jsonl` y `roles.cmf.jsonl` cuando se han dado sus consultas, y `manifest.json`, cuyo `skipped_records` enumera las filas que no se han podido usar y por qué.
+
+### Mantén el DSN en secreto
+
+El DSN suele contener una contraseña, así que nunca va en la línea de comandos de un job y nunca se registra ni se guarda con él. Indícalo, por orden de precedencia, con `--dsn`, con `--dsn-file` (por ejemplo, un secreto montado) o con la variable de entorno `SQL_DSN`. Cuando el error de un driver fuera a citarlo, el DSN y su contraseña se enmascaran.
+
+### Ejecútalo como job
+
+`job create --source sql` admite el mismo `--driver` y las mismas consultas, y lee el DSN de `--dsn-file` o `$SQL_DSN` cada vez que se ejecuta un paso, así que defínelo también para `job run`.
+
+```sh
+id=$(iamigrate job create --source sql --driver sqlite --query @users.sql \
+  --source-mapping mapping.yaml --target kratos --users ./work/users.cmf.jsonl.gz)
+```
+
+## 4. Valida
+
+```sh
+iamigrate validate --in ./export/users.cmf.jsonl.gz --target auth0
+```
+
+<Aside type="caution">
+  La exportación contiene datos personales, y hashes de contraseñas si la consulta los selecciona. Escríbela en un lugar con acceso controlado y elimínala cuando termine la migración.
+</Aside>
+
+## SQLite
+
+`--driver sqlite` usa un driver escrito solo en Go: sin cgo y sin nada que instalar. El DSN es la ruta del archivo de la base de datos, o una URI `file:` con los parámetros de consulta del driver. Abre el archivo en solo lectura con `file:/path/app.db?mode=ro`. La transacción además define `query_only`, así que la conexión rechaza cualquier escritura.
+
+## Siguientes pasos
+
+- [Preparar hashes de contraseñas](/es/docs/iamigrate/guides/prepare-password-hashes/) para describir el algoritmo, la codificación y el salt de tus hashes.
+- La [referencia de `mapping.yaml`](/es/docs/iamigrate/reference/mapping/) para ver todas las opciones de los campos.
+- La [referencia de `export`](/es/docs/iamigrate/reference/cli/export/) para ver todas las opciones de la línea de comandos.

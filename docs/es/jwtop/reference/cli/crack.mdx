@@ -1,0 +1,245 @@
+---
+title: crack
+description: Analiza un JWT en busca de vulnerabilidades, con comprobaciones criptográficas sin conexión o sondeando un servidor en funcionamiento.
+---
+
+import { Aside } from '@/components/docs';
+
+Analiza un token JWT en busca de vulnerabilidades conocidas. Sin `--url`, la herramienta funciona en **modo sin conexión** y hace comprobaciones puramente criptográficas, sin ninguna solicitud de red. Con `--url`, cada técnica de explotación sondea el servidor en funcionamiento e informa de si se acepta.
+
+<Aside type="caution">
+  Úsalo únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+## Uso
+
+```sh
+# Offline — no URL required
+jwtop crack <token> [flags]
+
+# Online — probe a live server
+jwtop crack <token> --url <url> [flags]
+
+# Token from stdin
+echo <token> | jwtop crack --url <url>
+```
+
+## Opciones
+
+| Opción | Descripción |
+|---|---|
+| `--url` | URL objetivo que se sondea (omítela para el análisis sin conexión) |
+| `--expected-status` | Código de estado HTTP que indica que el exploit ha tenido éxito (predeterminado `200`) |
+| `--key` | Ruta o URL de un archivo de clave pública PEM para la prueba `hmacconfusion` |
+| `--wordlist` | Ruta de un archivo con secretos candidatos, uno por línea |
+| `--secret` | Secreto candidato explícito para la fuerza bruta (repetible) |
+| `--workers` | Número de workers concurrentes para la fuerza bruta del secreto (predeterminado `8`) |
+| `--kid-sql-table` | Nombre de la tabla para el payload de inyección SQL en kid (predeterminado `tokens`) |
+| `--kid-path` | Ruta de archivo para el payload de path traversal en kid (predeterminado `/dev/null`) |
+| `--token-in` | Dónde se coloca el JWT explotado: `header`, `cookie`, `query` o `body` (predeterminado `header`) |
+| `--token-name` | Nombre de la cabecera, cookie, parámetro de consulta o campo de formulario del JWT (predeterminado `Authorization` para header, `token` en los demás casos) |
+| `--token-prefix` | Prefijo del valor antes del token, por ejemplo `Bearer ` (predeterminado `Bearer ` solo para la cabecera Authorization predeterminada) |
+| `--john` | Recurre a la herramienta externa `john` para descifrar el secreto HMAC si el ataque de diccionario integrado no lo encuentra |
+| `--john-path` | Ruta del binario de `john`; pasarla implica `--john`. Si se omite, se busca en el `PATH` |
+| `--hashcat` | Recurre a la herramienta externa `hashcat` para descifrar el secreto HMAC si el ataque de diccionario integrado no lo encuentra |
+| `--hashcat-path` | Ruta del binario de `hashcat`; pasarla implica `--hashcat`. Si se omite, se busca en el `PATH` |
+| `--crack-timeout` | Tiempo máximo que se deja ejecutar a `john`/`hashcat` antes de detenerlos (predeterminado `5m`) |
+| `--fuzz` | Activa el fuzzing por mutación de claims (confusión de tipos, cadenas desmesuradas, caracteres especiales, null) y señala las respuestas que difieren de la referencia; requiere `--url` |
+| `--fuzz-max-string-len` | Longitud del payload de cadena desmesurada que usa `--fuzz` (predeterminado `10000`) |
+| `--other-audience-token` | Token con firma válida emitido para otra audiencia, que envía `jwt.audience_not_validated` |
+| `--other-issuer-token` | Token con firma válida emitido por otro emisor del mismo proveedor de identidad, que envía `jwt.issuer_not_validated` |
+| `--signing-key` | Ruta o URL de la clave privada PEM correspondiente al token, que se usa para volver a firmar tokens con claims modificados (los tokens HMAC usan el secreto descifrado) |
+| `--max-token-lifetime` | Vida útil del token a partir de la cual `jwt.long_lifetime` lo notifica (predeterminado `24h`) |
+| `--budget` | Número máximo de solicitudes que puede enviar el escaneo, empezando por las comprobaciones más baratas y útiles (predeterminado `0`, sin límite) |
+| `--delay` | Pausa entre las solicitudes de prueba a la URL objetivo, por ejemplo "200ms" (predeterminado: sin pausa) |
+| `--format` | Formato de visualización en la terminal: json, yaml, jsonl, sarif, markdown, html, terminal, junit, gitlab (predeterminado `terminal`) |
+| `--jku-server-addr` | Dirección de escucha de un servidor JWKS local que usa la comprobación jkuinjection, por ejemplo "0.0.0.0:8089" (el objetivo debe poder alcanzarla; si no se define, la comprobación se omite) |
+| `--no-color` | Desactiva los colores ANSI en la salida de la terminal |
+| `--output` | Ruta de un archivo en el que escribir además el informe |
+| `--output-format` | Formato para `--output`: json, yaml, jsonl, sarif, markdown, html, terminal, junit, gitlab (predeterminado `json`) |
+| `--quiet` | No muestra el informe en la terminal |
+| `--report-format` | Formato para `--report-url`: json, yaml, jsonl, sarif, markdown, html, terminal, junit, gitlab (predeterminado `json`) |
+| `--report-header` | Cabeceras HTTP adicionales para el envío del informe (key=value) |
+| `--report-url` | Endpoint HTTP al que se envía el informe por POST |
+| `--short-circuit` | Omite las comprobaciones cuyos hallazgos ya se han encontrado: `off`, `shadow` (ejecuta todo y registra lo que se omitiría) u `on` (predeterminado `off`) |
+| `--show-all-findings` | Muestra en stdout todos los hallazgos, no solo los vulnerables (las demás salidas, como `--output`/`--report-url`, siempre incluyen todos) |
+| `--x5u-server-addr` | Dirección de escucha de un servidor de certificados local que usa la comprobación x5uinjection, por ejemplo "0.0.0.0:8090" (el objetivo debe poder alcanzarla; si no se define, la comprobación se omite) |
+
+## Herramientas externas de descifrado
+
+`--john`/`--hashcat` son opcionales y están desactivadas de forma predeterminada: el ataque de diccionario integrado (una fuerza bruta en Go puro, dentro del propio proceso) siempre se ejecuta primero. Si no encuentra el secreto y se ha definido una de estas opciones, jwtop invoca la herramienta correspondiente con la misma lista de candidatos.
+
+- **Detección automática**: en cada invocación, jwtop comprueba si `john`/`hashcat` están en el `PATH`. Si encuentra una herramienta pero no está activada (no se ha pasado ni su opción booleana ni su opción `-path`), imprime en stderr un aviso de una línea, por ejemplo `[i] hashcat detected on PATH — pass --hashcat (or --hashcat-path) to use it as a fallback for faster HMAC secret cracking`.
+- **Tiempos de espera**: si una herramienta no termina dentro de `--crack-timeout` (predeterminado `5m`), se detiene y jwtop imprime una advertencia explícita (`[!] john timed out after 5m0s without finding the secret — try a larger --crack-timeout or a smaller wordlist`) en lugar de informar en silencio de que no lo ha encontrado.
+- **Telemetría**: si `john` y `hashcat` se encontraron en el `PATH`, el resultado y la duración de cada ejecución de una herramienta externa (éxito, no encontrado, error o tiempo agotado), el resultado y la duración de cada comprobación (superada, vulnerable, omitida o error, con su nombre y severidad) y el número de hallazgos por severidad de cada escaneo se notifican como recuentos de uso anónimos, como el resto de la telemetría de jwtop (consulta `--sqa-opt-out`). Con fines de observabilidad se envían un span por cada invocación de una herramienta externa (código de salida, versión de la herramienta, formato/modo, número de candidatos y, en el caso de hashcat, un resumen del backend de cómputo) y los spans del escaneo y de las comprobaciones. Ninguno incluye nunca el token, la URL objetivo, la lista de palabras ni el secreto descifrado.
+- **Docker**: la imagen publicada de forma predeterminada es `distroless` (sin shell ni gestor de paquetes), así que `--john`/`--hashcat` no pueden funcionar dentro de ella. Usa en su lugar las etiquetas de imagen `:hashcat` o `:john` (consulta la [guía de Docker](/es/docs/jwtop/docker/#etiquetas-de-imagen-para---john----hashcat)) o ejecuta jwtop en el host.
+- **Instalar las herramientas** (Debian/Ubuntu):
+
+  ```sh
+  # hashcat + a CPU OpenCL runtime (hashcat errors "No devices found" on
+  # machines without a GPU/vendor OpenCL driver otherwise)
+  sudo apt update
+  sudo apt install hashcat pocl-opencl-icd
+  hashcat -I   # confirm a usable device is listed
+
+  # john the ripper — `apt install john` alone is NOT enough: that's John
+  # "core" 1.8.0, which lacks the HMAC-SHA256/384/512 formats this feature
+  # needs. Install the community "jumbo" build via snap instead:
+  sudo snap install john-the-ripper
+  john --list=formats | grep -i hmac   # confirm HMAC formats are present
+  ```
+
+  El paquete snap se instala con confinamiento estricto (solo se conceden los plugs `home` y `removable-media`, sin acceso a `/tmp`), así que jwtop guarda los archivos temporales de trabajo de john en `$HOME` en lugar de en el directorio temporal del sistema para seguir siendo compatible con él.
+
+## Modo sin conexión
+
+Cuando se omite `--url`, las comprobaciones se limitan a lo que se puede determinar a partir del propio token: no se hace ninguna llamada de red.
+
+| Comprobación | Qué se detecta |
+|---|---|
+| `algnone` | El token ya usa `alg=none` (con cualquier combinación de mayúsculas) |
+| `blanksecret` | La firma del token se verifica con un secreto HMAC vacío |
+| `nullsig` | El token tiene un segmento de firma vacío |
+| `weaksecret` | El secreto de firma HMAC se encuentra por fuerza bruta de diccionario |
+
+Las comprobaciones que requieren un servidor en funcionamiento (`hmacconfusion`, `psychicsig`, `kidinjection`, `jwkinjection`, `no_verification` y las variantes de mayúsculas de `algnone`) se omiten con un mensaje explicativo.
+
+## Modo con conexión
+
+Cuando se indica `--url`, se envía un token modificado como `Authorization: Bearer <token>` para cada técnica. Una técnica es **VULNERABLE** cuando el servidor responde con un código de estado distinto del de referencia (el que devuelve ante un JWT deliberadamente no válido).
+
+`--expected-status` fija la referencia manualmente. Si se omite, una primera solicitud con un token no válido la detecta automáticamente.
+
+### Colocar el JWT en otro lugar
+
+Authorization: Bearer es solo el valor predeterminado. Si el objetivo lee el JWT de una cookie, de un parámetro de consulta o de un cuerpo codificado como formulario, usa `--token-in`, `--token-name` y `--token-prefix` para adaptarte: todas las solicitudes de prueba (incluida la detección automática de la referencia) usan la misma ubicación.
+
+```sh
+# Cookie
+jwtop crack $TOKEN --url https://api.example.com/protected --token-in cookie --token-name session
+
+# Query parameter
+jwtop crack $TOKEN --url https://api.example.com/protected --token-in query --token-name access_token
+
+# Form-encoded POST body
+jwtop crack $TOKEN --url https://api.example.com/protected --token-in body --token-name jwt
+
+# Custom header
+jwtop crack $TOKEN --url https://api.example.com/protected --token-in header --token-name X-Auth-Token --token-prefix "Token "
+```
+
+`--token-in body` envía la prueba como una solicitud POST; en las demás ubicaciones se mantiene el GET predeterminado.
+
+| Técnica | Descripción |
+|---|---|
+| `algnone` (×4) | `alg=none` con cuatro variantes habituales de mayúsculas |
+| `blanksecret` | Volver a firmar con un secreto HMAC vacío |
+| `nullsig` | Eliminar por completo el segmento de firma |
+| `hmacconfusion` | Volver a firmar usando una clave pública como secreto HMAC (se omite sin `--key`) |
+| `psychicsig` | Volver a firmar tokens ECDSA con una firma compuesta solo de ceros (r=0, s=0), CVE-2022-21449 (se omite con algoritmos que no sean ECDSA) |
+| `kidinjection (sql)` | Inyección SQL a través de la cabecera `kid` |
+| `kidinjection (path)` | Path traversal a través de la cabecera `kid` |
+| `jwkinjection` | JWK autofirmada incrustada en la cabecera en la que confía el servidor, CVE-2018-0114 (se omite con algoritmos no asimétricos) |
+| `weaksecret` | Fuerza bruta de diccionario del secreto de firma HMAC |
+| `timestamptampering` | Volver a firmar con `exp` situado en el pasado usando el secreto HMAC descifrado; comprueba si la validación de claims (`exp`/`nbf`/`iat`) se aplica en absoluto (se omite salvo que `weaksecret` recupere el secreto) |
+| `fuzz` | Fuzzing por mutación de claims; se activa con `--fuzz`, si no, se omite |
+
+### Fuzzing por mutación de claims (`--fuzz`)
+
+`--fuzz` complementa las técnicas fijas anteriores con una pasada de fuzzing: cada claim se muta por turnos (confusión de tipos, una cadena desmesurada, caracteres especiales, un null explícito) y cada respuesta mutada se compara con una respuesta de referencia capturada con el token original sin mutar, no con la referencia de token no válido que usan las demás comprobaciones. Una mutación se señala cuando la respuesta difiere:
+
+- un código de estado `5xx`
+- el cuerpo coincide con una firma conocida de traza de pila o excepción no controlada
+- la longitud del cuerpo difiere de la de referencia en más de un 50%
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected --fuzz
+jwtop crack $TOKEN --url https://api.example.com/protected --fuzz --fuzz-max-string-len 100000
+```
+
+Consulta [Fuzzing de claims de JWT](/es/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/jwt-claim-fuzzing/) para ver los detalles.
+
+## Formato de salida
+
+```
+# Offline
+[+] Blank Secret                  CONFIRMED
+[ ] Algorithm None (none)         OK
+[-] HMAC Confusion                skipped (requires live server)
+
+# Online
+[+] algnone (none)              200  VULNERABLE
+[ ] blanksecret                 401
+[-] hmacconfusion               skipped (no public key provided)
+[+] weaksecret                  200  VULNERABLE  (secret: hunter2)
+```
+
+- `[+]`: vulnerabilidad confirmada (sin conexión) o el servidor aceptó el exploit (con conexión)
+- `[ ]`: no vulnerable
+- `[-]`: la técnica se omitió (falta un requisito o no hay conexión)
+- `[!]`: se produjo un error de red o del token
+
+## Ejemplos
+
+**Sin conexión: detectar debilidades criptográficas**
+
+```sh
+jwtop crack $TOKEN
+```
+
+**Sin conexión: descifrar el secreto de firma con una lista de palabras**
+
+```sh
+jwtop crack $TOKEN --wordlist /path/to/secrets.txt
+jwtop crack $TOKEN --wordlist /path/to/secrets.txt --secret mysecret --secret topsecret
+```
+
+**Sin conexión: recurrir a hashcat con una lista de palabras grande**
+
+```sh
+jwtop crack $TOKEN --wordlist /path/to/rockyou.txt --hashcat --crack-timeout 30m
+```
+
+**Con conexión: sondear con el diccionario de secretos integrado**
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected
+```
+
+**Con conexión: incluir una clave pública para la prueba hmacconfusion**
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected \
+  --key /path/to/public.pem
+
+jwtop crack $TOKEN --url https://api.example.com/protected \
+  --key https://example.com/public.pem
+```
+
+**Con conexión: usar una lista de palabras propia y secretos explícitos**
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected \
+  --wordlist /path/to/secrets.txt \
+  --secret mysecret --secret topsecret
+```
+
+**Con conexión: esperar otro estado de éxito (por ejemplo, 403 significa autenticado pero sin autorización)**
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected \
+  --expected-status 403
+```
+
+**Con conexión: añadir el fuzzing por mutación de claims al conjunto fijo de comprobaciones**
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected --fuzz
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | Se encontró al menos una vulnerabilidad |
+| `1` | No se encontraron vulnerabilidades |

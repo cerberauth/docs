@@ -1,0 +1,52 @@
+---
+title: "Precondición de desincronización del lado del cliente (CSD)"
+description: "Una respuesta de redirección con keep-alive envía por el cable más bytes de los que declara en Content-Length."
+vulnerability:
+  finding: "client-side-desync"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-33: HTTP Request Smuggling","href":"https://capec.mitre.org/data/definitions/33.html"}]
+  checks: {"cache-detective":["cache.smuggling_desync"]}
+  tags: ["request-smuggling"]
+---
+import { Aside } from '@/components/docs'
+
+La desincronización del lado del cliente es fundamentalmente del cliente: el navegador de una víctima reutiliza una conexión para su siguiente petición al mismo origen y le antepone los bytes de respuesta que sobraron del servidor. Un escáner del lado del servidor no puede provocarla, pero sí observar la precondición: una respuesta de redirección con keep-alive cuyos bytes en el cable superan su `Content-Length` declarado, la forma que produce el fallo de un framework de aplicaciones con un «cuerpo HTML breve por si el cliente no sigue la redirección». Consulta [Browser-Powered Desync Attacks](https://portswigger.net/research/browser-powered-desync-attacks).
+
+## Ejemplo
+
+Una redirección dice que no tiene cuerpo pero el servidor envía uno. El navegador lee los bytes sobrantes como el principio de la siguiente respuesta en la misma conexión:
+
+```http
+HTTP/1.1 301 Moved Permanently
+Location: /home/
+Content-Length: 0            # but extra bytes follow on the wire
+
+GET /attacker-controlled HTTP/1.1     <- leftover, parsed as the next response
+```
+
+## ¿Cuál es el impacto?
+
+Es una pista orientativa para pruebas manuales y nunca un hallazgo confirmado.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Este módulo solo se ejecuta con `--aggressive` y `--enable-smuggling` a la vez.
+</Aside>
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive --enable-smuggling
+```
+
+## ¿Cómo remediarla?
+
+Asegúrate de que el cuerpo de la respuesta de una redirección coincida exactamente con su `Content-Length`, o cierra la conexión después de enviarlo.
+
+## Referencias
+
+- [Browser-Powered Desync Attacks](https://portswigger.net/research/browser-powered-desync-attacks)

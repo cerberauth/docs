@@ -1,0 +1,142 @@
+---
+title: Migrar de Azure AD B2C a Auth0
+description: Exporta usuarios de Azure AD B2C sin contraseñas, comprueba qué admite Auth0, impórtalos con iamigrate y verifica el resultado.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía trata el traslado de usuarios de Azure AD B2C a Auth0: qué se traslada y qué no, cómo se tratan sus contraseñas y segundos factores, y los comandos que hay que ejecutar. Se limita a lo propio de esta pareja. La [guía de exportación de Azure AD B2C](/es/docs/iamigrate/guides/export/azure-ad-b2c/) y la [guía de importación de Auth0](/es/docs/iamigrate/guides/import/auth0/) cubren cada lado al completo, incluido un ensayo con usuarios sintéticos.
+
+## Qué se traslada
+
+| | De Azure AD B2C a Auth0 |
+| --- | --- |
+| **Contraseñas** | No se trasladan: B2C nunca devuelve hashes. Los usuarios restablecen su contraseña, o compruebas las contraseñas contra B2C al iniciar sesión. |
+| **Segundos factores** | No se exportan: los usuarios vuelven a registrarse en Auth0. |
+| **ID de usuario** | El object ID de Azure AD se conserva como `source_id`, y Auth0 le añade el prefijo de su conexión. |
+
+La exportación de Azure AD B2C deja fuera:
+
+- Hashes de contraseñas (Microsoft Graph nunca los devuelve)
+- Inscripciones de MFA
+- Vínculos con proveedores de identidad federados (el emisor y el ID se conservan en `app_metadata.federated_identities`, nada más)
+- Grupos, roles de directorio y asignaciones de roles de aplicación
+- Políticas personalizadas y flujos de usuario
+- Marcas de tiempo
+
+## Antes de empezar
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Un registro de aplicación en el tenant B2C con el permiso de Microsoft Graph de tipo **application** `User.Read.All`, el consentimiento de administrador concedido y un secreto de cliente.
+- Los nombres de los atributos personalizados que quieras exportar, con la forma `extension_<app ID>_<name>`.
+- **Auth0.** Un tenant de Auth0 (**usa un tenant de desarrollo para el ensayo**), una conexión de base de datos en la que importar, los factores de MFA que pienses importar activados en **Security → Multi-factor Auth** y credenciales de la Management API. La [guía de importación](/es/docs/iamigrate/guides/import/auth0/#1-prepara-el-tenant-de-auth0) lo explica.
+
+<Aside type="caution">
+  La exportación contiene datos personales. Escríbela en un lugar con acceso controlado y elimínala cuando termine la migración.
+</Aside>
+
+## 1. Exporta desde Azure AD B2C
+
+```sh
+export AZURE_TENANT_ID=your-tenant.onmicrosoft.com   # the B2C tenant's domain or directory ID
+export AZURE_CLIENT_ID=...       # the app registration's Application (client) ID
+export AZURE_CLIENT_SECRET=...   # and its client secret
+
+iamigrate export --source azure-ad-b2c \
+  --filter "creationType eq 'LocalAccount'" \
+  --out ./export/
+```
+
+El `--filter` anterior deja fuera a los administradores e invitados del tenant. Añade `--extension-attributes` para exportar atributos personalizados a `user_metadata`, y `--limit` para probar antes la exportación con una muestra.
+
+La exportación es una foto fija: los usuarios creados y las contraseñas cambiadas después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio. Busca `skipped_records` en `export/manifest.json`, porque el comando termina con el estado `0` incluso cuando se omiten usuarios.
+
+## 2. Resuelve las contraseñas
+
+Azure AD B2C nunca devuelve hashes de contraseñas, así que los usuarios se crean en Auth0 sin contraseña. La forma de evitar pedir a todos que la restablezcan es comprobar cada contraseña contra B2C a medida que los usuarios inician sesión. En Auth0, eso significa un script de inicio de sesión de base de datos personalizada que comprueba cada contraseña contra B2C cuando los usuarios entran ([documentación de Auth0 sobre bases de datos personalizadas](https://auth0.com/docs/authenticate/database-connections/custom-db)). iamigrate no hace esa parte, ya que se ejecuta dentro de Auth0. El enfoque, incluido cómo decidir cuándo parar, se describe en [Migrating from Azure AD B2C without password export](https://www.cerberauth.com/blog/migrating-from-azure-b2c-without-password-export/).
+
+Elijas lo que elijas, los usuarios que no hayan iniciado sesión antes del cambio definitivo tienen que definir una contraseña nueva. Envíales un correo de restablecimiento o deja que usen **Forgot password** en su primer inicio de sesión.
+
+## 3. Adapta los datos a Auth0
+
+- **El correo es obligatorio.** La importación masiva de Auth0 necesita un correo, así que un usuario sin él no se envía y se notifica como `TRANSLATION_ERROR`. Los usuarios de B2C que inician sesión con un nombre de usuario o un número de teléfono no tienen correo, y la exportación omite a un usuario sin correo, nombre de usuario ni número de teléfono.
+- **Metadatos.** Los atributos personalizados que pidas acaban en `user_metadata`, y cada identidad de inicio de sesión federada en `app_metadata.federated_identities`. Auth0 recibe `app_metadata` y `user_metadata` tal como están, y `validate` informa de una clave de primer nivel de `app_metadata` que Auth0 reserve, como `email` o `blocked`.
+- **Indicadores de verificado.** B2C no indica si una dirección está verificada, así que todos los correos y números de teléfono se exportan como no verificados, y Auth0 guarda `email_verified: false`.
+
+## 4. Valida contra Auth0
+
+Define el destino en el mapping generado y comprueba la exportación contra lo que puede importar el destino. `validate` no hace llamadas de red:
+
+```sh
+iamigrate map --target auth0 --mapping ./export/mapping.yaml --connection-id con_XXXXXXXXXXXXXXXX
+iamigrate validate --in ./export/users.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target auth0
+```
+
+Añade `--connection-config connection.json` (una respuesta de `GET /connections/{id}`) para comprobar los nombres de usuario contra las reglas propias de la conexión.
+
+Corrige en el origen, o en los registros CMF, todos los problemas que notifique y vuelve a ejecutarlo hasta que salga limpio. Revisa también `mapping.yaml`: las claves de metadatos personalizadas se señalan en `manual_steps` para que decidas dónde van, en lugar de adivinarlo.
+
+## 5. Ensaya y después importa
+
+Haz primero un ensayo. Sigue la [guía de importación de Auth0](/es/docs/iamigrate/guides/import/auth0/) con un pequeño conjunto de datos de prueba, contra un destino desechable, e inicia sesión con algunos de los usuarios (consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Para la ejecución real, apunta iamigrate a Auth0:
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_CLIENT_ID=...       # a Machine-to-Machine application with the scopes the import guide lists
+export AUTH0_CLIENT_SECRET=...
+```
+
+Separa un pequeño lote canario, impórtalo y comprueba el resultado antes de importar el resto:
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import auth0 \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --connection-id con_XXXXXXXXXXXXXXXX \
+  --report ./export/canary-report.json
+```
+
+Inicia sesión con algunos usuarios canario y después importa el resto:
+
+```sh
+iamigrate import auth0 \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --connection-id con_XXXXXXXXXXXXXXXX \
+  --report ./export/rest-report.json
+```
+
+El comando termina con el estado `0` incluso cuando fallan usuarios. Lee siempre los informes: cada usuario fallido figura en `failed` con un código, y las listas de seguimiento (`requires_password_reset`, `requires_reenrollment`, etc.) indican quién necesita noticias tuyas. La [guía de importación](/es/docs/iamigrate/guides/import/auth0/) explica cada código.
+
+## 6. Verifica
+
+Contrasta el archivo con el destino real. Informa de los usuarios que faltan en él y de las desviaciones en los campos que puede volver a leer:
+
+```sh
+iamigrate diff auth0 --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Aquí no hay ninguna contraseña que probar, así que comprueba en su lugar el camino de restablecimiento: asegúrate de que un usuario de prueba pueda definir una contraseña nueva en Auth0 e iniciar sesión.
+
+Auth0 construye el `user_id` como `auth0|<source_id>`, así que el object ID de Azure AD `3f2b9c1e-…` pasa a ser `auth0|3f2b9c1e-…`. Si tus aplicaciones hacen referencia a los usuarios por el ID antiguo, conserva esa correspondencia.
+
+## Cambio definitivo
+
+- Congela los cambios en Azure AD B2C, vuelve a exportar e importa el archivo definitivo.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad federados (el emisor y el ID de cada uno están en `app_metadata.federated_identities`), los grupos y los roles (Auth0 puede tomarlos de archivos que escribas, consulta [Organizaciones, roles y grupos](/es/docs/iamigrate/guides/migrate/#organizaciones-roles-y-grupos)). Después apunta todas las aplicaciones a Auth0.
+- Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva, salvo que compruebes las contraseñas contra B2C cuando inician sesión. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
+- Limpia el ensayo. Elimina los usuarios de prueba en **User Management → Users**, o elimina la conexión y vuelve a crearla, antes de importar los reales. Los usuarios eliminados de cualquier otra forma pueden quedarse en el almacén de usuarios de Auth0 y provocar después `DUPLICATED_USER`.
+
+## Ver también
+
+- [Exportar usuarios de Azure AD B2C](/es/docs/iamigrate/guides/export/azure-ad-b2c/)
+- [Importar usuarios en Auth0](/es/docs/iamigrate/guides/import/auth0/)
+- Referencias de [`export`](/es/docs/iamigrate/reference/cli/export/), [`validate`](/es/docs/iamigrate/reference/cli/validate/) y [`map`](/es/docs/iamigrate/reference/cli/map/)
+- [`import auth0`](/es/docs/iamigrate/reference/cli/import-auth0/) y [`diff auth0`](/es/docs/iamigrate/reference/cli/diff-auth0/)
+- [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)

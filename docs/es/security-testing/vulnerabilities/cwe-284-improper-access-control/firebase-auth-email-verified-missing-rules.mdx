@@ -1,0 +1,52 @@
+---
+title: "Firebase Authentication: falta email_verified en las reglas"
+description: "El equivalente desde el lado de las reglas de la comprobación de verificación del correo: reglas que no comprueban request.auth.token.email_verified. Se deduplica con las sondas de token sin verificar de cada almacén de datos."
+vulnerability:
+  finding: "auth-email-verified-missing-rules"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-285: Improper Authorization","href":"https://cwe.mitre.org/data/definitions/285.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.auth.email_verified_missing_rules"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+El equivalente desde el lado de las reglas de la comprobación de verificación del correo: reglas que no comprueban request.auth.token.email_verified. Se deduplica con las sondas de token sin verificar de cada almacén de datos.
+
+## Ejemplo
+
+Las reglas solo miran la identidad y no si se ha demostrado el correo:
+
+```txt
+match /orgs/{org}/docs/{doc} {
+  allow read: if request.auth.token.email.matches('.*@acme[.]com');   // spoofable until verified
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Un atacante se registra con la dirección de un compañero, nunca la verifica y la comprobación del dominio pasa.
+
+## ¿Cómo remediarla?
+
+Combina siempre una condición basada en el correo con `email_verified == true`, o apóyate en claims personalizados definidos por el servidor.
+
+```txt
+allow read: if request.auth.token.email_verified == true
+            && request.auth.token.email.matches('.*@acme[.]com');
+```

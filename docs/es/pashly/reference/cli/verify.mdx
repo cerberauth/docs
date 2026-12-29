@@ -1,0 +1,60 @@
+---
+title: verify
+description: Verifica una contraseña contra un hash, con un código de salida con el que un script puede actuar.
+sidebar:
+  order: 4
+---
+
+Deriva una clave de la contraseña con los parámetros almacenados en el hash y la compara con la clave almacenada en tiempo constante. Imprime `match` o `no match`.
+
+## Uso
+
+```sh
+pashly verify [flags]
+```
+
+## Opciones
+
+| Opción             | Descripción                                                                                          |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `--hash`           | El hash contra el que verificar                                                                      |
+| `--hash-file`      | Lee el hash de un archivo                                                                            |
+| `--algorithm`      | Sustituye la detección: un ID de algoritmo o el nombre de una plataforma                             |
+| `--stdin`          | Lee la contraseña de la entrada estándar                                                             |
+| `--password-file`  | Lee la contraseña de un archivo                                                                      |
+| `--password`       | La contraseña, como argumento. Imprime una advertencia: es preferible `--stdin` o `--password-file`  |
+
+Se necesita exactamente una de `--hash` y `--hash-file`, y exactamente una de `--stdin`, `--password-file` y `--password`. Un hash de `--hash-file` puede ocupar varias líneas, como el JSON de los formatos de Auth0, Okta y Keycloak.
+
+## Detección
+
+Sin `--algorithm`, el algoritmo se detecta a partir del hash: los formatos propios de Pashly, bcrypt, `md5-crypt`, `sha256-crypt`, `sha512-crypt`, `phpass` y la codificación nativa de cada [plataforma de `--target`](/es/docs/pashly/reference/platforms/). `--algorithm` acepta un [ID de algoritmo](/es/docs/pashly/reference/algorithms/) como `bcrypt` o `phpass`, o el nombre de una plataforma como `auth0`, cuando la detección falla o es ambigua.
+
+## Ejemplos
+
+```sh
+# A password from standard input
+pashly verify --hash '$argon2id$v=19$m=19456,t=2,p=1$...' --stdin
+
+# A hash and a password from files
+pashly verify --hash-file ./user.hash --password-file ./attempt.txt
+
+# A hash exported by Auth0
+pashly verify --hash-file ./exported-auth0-hash.json --stdin
+
+# A Django hash
+pashly verify --hash 'pbkdf2_sha256$1500000$...$...' --password-file ./attempt.txt
+
+# A phpBB or Drupal 7 hash
+pashly verify --hash '$P$...' --algorithm phpass --stdin
+```
+
+## Códigos de salida
+
+| Código | Significado                                                                 |
+| ---- | ----------------------------------------------------------------------------- |
+| `0`  | La contraseña coincide (`match`)                                              |
+| `1`  | La contraseña no coincide (`no match`)                                        |
+| `2`  | Error: opciones no válidas, un hash que no se puede detectar o decodificar    |
+
+Un hash que no se puede analizar es un error y no un `no match`, así que un script puede distinguir una contraseña errónea de una entrada rota. El número de iteraciones y la memoria de scrypt están acotados (PBKDF2 en 100 millones de iteraciones, scrypt en 4 GiB), así que un hash hostil en un volcado no puede agotar los recursos de la máquina.

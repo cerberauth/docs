@@ -1,0 +1,118 @@
+---
+title: Importar usuarios en AWS Cognito
+description: Guía paso a paso para importar usuarios en un user pool de AWS Cognito con iamigrate, incluido cómo recuperan los usuarios su contraseña.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía recorre una importación en un user pool de AWS Cognito: preparar el pool y las credenciales, ensayar con usuarios sintéticos, validar, importar, verificar y conseguir que los usuarios recuperen su contraseña.
+
+Cognito es **solo un destino**. No tiene ninguna API que devuelva un hash de contraseña ni ninguna que lo reciba, así que una migración a Cognito no puede trasladar las contraseñas. Los usuarios se crean sin la suya y definen una nueva con "Forgot password", o siguen usando la antigua mediante un trigger de Lambda (consulta [Conservar las contraseñas con un trigger de Lambda](#conservar-las-contraseñas-con-un-trigger-de-lambda)).
+
+## Cómo funciona la importación en Cognito
+
+`iamigrate import cognito` crea los usuarios uno a uno con la API de administración:
+
+1. `AdminCreateUser` crea el usuario con sus atributos y **sin mensaje de invitación**.
+2. `AdminSetUserPassword` le asigna una contraseña permanente aleatoria que nadie conoce. Un usuario sin contraseña se queda en `FORCE_CHANGE_PASSWORD`, un estado en el que "Forgot password" no funciona; con una contraseña está `CONFIRMED` y puede restablecerla.
+3. `AdminDisableUser` desactiva a un usuario cuyo registro CMF esté `blocked`.
+
+La API de administración del pool tiene limitación de tasa. Una solicitud limitada se reintenta hasta seis veces, duplicando la espera, antes de notificar el usuario como fallido.
+
+Cognito no tiene organizaciones ni roles, así que `organizations.cmf.jsonl` y `roles.cmf.jsonl` se ignoran.
+
+## Requisitos previos
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Un user pool. **Usa un pool desechable para el ensayo**: los usuarios importados permanecen hasta que los elimines.
+- Credenciales de AWS con permisos `cognito-idp:AdminCreateUser`, `AdminSetUserPassword`, `AdminGetUser`, `AdminUpdateUserAttributes`, `AdminEnableUser`, `AdminDisableUser` y `ListUsers` sobre el pool.
+- Para que los usuarios puedan restablecer su contraseña, el pool debe poder entregar un código: un correo o número de teléfono verificado en el usuario y el envío de correo o SMS configurado en el pool.
+
+## 1. Apunta iamigrate al pool
+
+```sh
+export COGNITO_USER_POOL_ID=eu-west-1_AbCdEfGhI
+export AWS_ACCESS_KEY_ID=...
+export AWS_SECRET_ACCESS_KEY=...
+```
+
+`import cognito` y `diff cognito` leen estas variables (puedes pasar en su lugar `--user-pool-id`, `--region`, `--access-key-id`, `--secret-access-key` y `--session-token`). La región se toma del ID del pool salvo que `$AWS_REGION` o `--region` indiquen otra cosa. Para un perfil de la AWS CLI, exporta antes sus credenciales:
+
+```sh
+eval "$(aws configure export-credentials --format env)"
+```
+
+## 2. Elige el identificador con el que se crean los usuarios
+
+Un pool de Cognito admite dos formas de iniciar sesión, y `AdminCreateUser` necesita el identificador correspondiente:
+
+- **Correo o número de teléfono como nombre de usuario** (las "opciones de inicio de sesión" del pool). Los usuarios se crean con su correo o número de teléfono. Es el comportamiento predeterminado de iamigrate: el primer correo; si no, el nombre de usuario; si no, el primer número de teléfono.
+- **Un nombre de usuario**, opcionalmente con el correo o el teléfono como alias. Los usuarios se crean con su nombre de usuario. Define la estrategia `identity.primary` en un `mapping.yaml`:
+
+```yaml
+strategies:
+  identity.primary: {strategy: username_first}
+```
+
+Un nombre de usuario que no sea aquel con el que se crea el usuario se conserva en `preferred_username`. Un pool cuyos nombres de usuario no puedan ser una dirección de correo rechaza un usuario creado con una: usa ahí `username_first`.
+
+## 3. Genera una exportación de prueba representativa
+
+```sh
+iamigrate testdata generate --count 50 --hash bcrypt:cost=10 --identifier email+phone --out ./fixtures
+```
+
+## 4. Valida contra Cognito (sin llamadas de red)
+
+```sh
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target cognito --mapping mapping.yaml
+```
+
+Una contraseña no supone un problema para Cognito: sea cual sea el algoritmo, no se puede importar y el usuario se notifica en `requires_password_reset`. `validate` comprueba que todos los usuarios tengan un identificador con el que crearlos, que el nombre de usuario tenga como máximo 128 caracteres sin espacios, que los correos sean válidos, que los números de teléfono estén en formato E.164 (`+14155550123`) y que ningún correo, nombre de usuario o número de teléfono aparezca dos veces. La `AliasExistsException` de Cognito y un atributo personalizado que falte en el esquema del pool solo se pueden detectar ejecutando la importación.
+
+## 5. Ejecuta la importación
+
+```sh
+iamigrate import cognito --in ./fixtures/users.cmf.jsonl.gz --mapping mapping.yaml
+```
+
+El resumen cuenta los usuarios importados y fallidos, con una línea por cada código de fallo. Al volver a ejecutar, los usuarios ya importados fallan con `UsernameExistsException`; pasa `--upsert` para actualizar en su lugar sus atributos (solo se envían los que difieren), o `conflict: {on_duplicate: skip}` en el mapping para omitirlos.
+
+## 6. Ocúpate de los usuarios que necesitan seguimiento
+
+`import-report.json` enumera:
+
+- `requires_password_reset`: usuarios que tenían contraseña. Entran con "Forgot password". Avísales, o inicia tú el restablecimiento con `AdminResetUserPassword`, que pone al usuario en `RESET_REQUIRED` y, si tiene un correo o número de teléfono verificado, le envía un código.
+- `requires_reenrollment`: usuarios que tenían un segundo factor. Cognito no puede importar ninguno, así que vuelven a registrarse.
+- `target_ids`: el `source_id` de cada usuario asociado a su `sub` de Cognito.
+
+## 7. Verifica la importación
+
+```sh
+iamigrate diff cognito --in ./fixtures/users.cmf.jsonl.gz --mapping mapping.yaml
+```
+
+Busca todos los usuarios e informa de los que faltan y de las desviaciones en el estado de bloqueo y en el indicador de correo verificado. Pasa el mismo `--mapping` que en la importación, para que la búsqueda use el identificador con el que se crearon los usuarios.
+
+## Conservar las contraseñas con un trigger de Lambda
+
+Cuando los usuarios deben conservar su contraseña actual, el mecanismo propio de Cognito es el **trigger de Lambda Migrate user**: un usuario inicia sesión contra el pool, Cognito no lo encuentra y llama a tu Lambda, que comprueba las credenciales contra el sistema antiguo y devuelve los atributos del usuario para que Cognito lo cree con la contraseña que ha escrito. Esa Lambda se despliega en tu cuenta de AWS; iamigrate no la crea.
+
+Usa las dos cosas juntas: importa con iamigrate los usuarios que puedan restablecer por correo, o todos para tener sus atributos, y deja que el trigger migre al resto en su primer inicio de sesión. La importación no puede volver a crear un usuario que el trigger haya creado antes: falla con `UsernameExistsException`, así que ejecuta primero la importación.
+
+## Resolución de problemas
+
+| Síntoma | Causa |
+| --- | --- |
+| `InvalidParameterException` que indica que el nombre de usuario debe ser un correo | El pool identifica a los usuarios por correo: usa `email_first`. |
+| `InvalidParameterException` que indica que el nombre de usuario no puede tener formato de correo | El pool identifica a los usuarios por nombre de usuario, con el correo como alias: usa `username_first`. |
+| `InvalidParameterException` sobre atributos que no cumplen el esquema | Un atributo `custom:<name>` no está en el esquema del pool, o un valor está fuera de su rango. |
+| `AliasExistsException` | El correo o el número de teléfono ya es el alias de otro usuario del pool. |
+| `UsernameExistsException` | El usuario existe: vuelve a ejecutar con `--upsert` u omítelo. |
+| `NotAuthorizedException` / `AccessDeniedException` | A las credenciales les falta alguno de los permisos indicados arriba. |
+| "Forgot password" no envía ningún código | El usuario no tiene un correo ni un teléfono verificados, o el pool no tiene configurado el envío. |
+
+## Ver también
+
+- [`import cognito`](/es/docs/iamigrate/reference/cli/import-cognito/) y [`diff cognito`](/es/docs/iamigrate/reference/cli/diff-cognito/)
+- [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)

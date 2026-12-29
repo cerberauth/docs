@@ -1,0 +1,67 @@
+---
+title: Instalación
+description: 'Instala AUMS: elige un proveedor y un plan, configura el entorno y ejecuta el contenedor.'
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Instala AUMS en cinco pasos: elige el proveedor de identidad que ya utilizas, elige un plan, define unas pocas variables de entorno y ejecuta el contenedor.
+
+## 1. Elige un proveedor
+
+AUMS admite nueve proveedores de CIAM. Elige el que ya estés usando:
+
+- Auth0
+- Firebase
+- AWS Cognito
+- Keycloak
+- Azure Entra ID
+- SuperTokens
+- Ory (Kratos / Ory Network)
+- Better Auth (una aplicación que use sus plugins admin y organization)
+- SCIM (cualquier proveedor de servicios SCIM 2.0 que cumpla las RFC 7643/7644)
+
+Consulta la sección de [proveedores](/es/docs/aums/providers/) para ver las instrucciones de configuración de cada uno.
+
+## 2. Elige un plan
+
+Define `PLAN_TIER` como `lite`, `team` o `business`. Consulta la [comparación de planes](/es/docs/aums/#planes) para ver las diferencias de funcionalidades.
+
+## 3. Configura las variables de entorno
+
+Como mínimo, define:
+
+```bash
+BASE_URL=https://admin.example.com
+PLAN_TIER=lite
+BETTER_AUTH_SECRET=$(npm run auth:secret --silent)
+DATABASE_URL=postgresql://user:pass@host:5432/aums
+
+EMAIL_FROM="AUMS <noreply@example.com>"
+EMAIL_SERVER=smtps://user:pass@smtp.example.com
+
+# ... provider-specific vars
+```
+
+Referencia completa: [Configuración](/es/docs/aums/reference/configuration/).
+
+## 4. Ejecuta el contenedor
+
+```bash
+docker run -d \
+  --env-file .env \
+  -p 3000:3000 \
+  aums:auth0-lite-latest
+```
+
+## 5. Accede al panel
+
+Abre `BASE_URL` en tu navegador. Si no hay SSO configurado, se te pedirá que inicies sesión con correo y contraseña. Crea la primera cuenta de administrador en la primera ejecución.
+
+<Aside type="tip">
+  ¿Lo ejecutas en local? Usa `http://localhost:3000` como `BASE_URL` y ahórrate
+  el servidor de correo usando [Mailpit](https://mailpit.axllent.org/) como
+  receptor SMTP local.
+</Aside>

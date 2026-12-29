@@ -1,0 +1,32 @@
+---
+title: rollback kratos
+description: Elimina de una instancia de Ory Kratos los usuarios de un archivo CMF.
+---
+
+Elimina de la instancia las identidades de los usuarios de un archivo CMF: cada una por el ID de identidad que figure en `target_ids` de `--report` y, si no, por la que encuentren su correo, nombre de usuario o número de teléfono (con el filtro `credentials_identifier` de la Admin API). Un identificador que coincida con varias identidades no elimina ninguna y figura como `failed`. Un usuario sin identificador con el que buscarlo figura como `no identifier`. No se elimina nada más.
+
+Úsalo para limpiar un ensayo o una migración fallida. Con `--report`, solo se eliminan las identidades que creó esa importación.
+
+## Uso
+
+```sh
+# list what would be deleted
+iamigrate rollback kratos --in users.cmf.jsonl.gz --report import-report.json --dry-run --admin-url http://127.0.0.1:4434
+# delete
+iamigrate rollback kratos --in users.cmf.jsonl.gz --report import-report.json --admin-url http://127.0.0.1:4434
+```
+
+Una eliminación real pide confirmación. Cuando no se ejecuta de forma interactiva, pasa `--yes`.
+
+El informe de la reversión, `rollback-report.json` junto a `--in` salvo que `--out` indique otra cosa, enumera los usuarios `deleted` (con su ID de identidad), `not_found`, `no_identifier` y `failed`. En una simulación (dry run), `deleted` enumera los usuarios que se eliminarían.
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--report` | `import-report.json` de la importación que se deshace: solo se eliminan sus usuarios `succeeded`, por sus `target_ids` (opcional) |
+| `--out` | Ruta de salida de `rollback-report.json` (predeterminada: junto a `--in`) |
+| `--dry-run` | Enumera los usuarios que se eliminarían, sin eliminarlos |
+| `--yes`, `-y` | Elimina sin pedir confirmación (obligatoria cuando no se ejecuta de forma interactiva) |
+| `--admin-url` | URL base de la Admin API de Kratos (o `$KRATOS_ADMIN_URL`) |

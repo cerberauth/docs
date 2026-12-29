@@ -1,0 +1,118 @@
+---
+title: "Firma de JWT no verificada"
+description: "Una vulnerabilidad por la que el servidor acepta JWT sin verificar su firma criptográfica, lo que permite a los atacantes falsificar tokens arbitrarios."
+vulnerability:
+  finding: "jwt-not-verified"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-345: Insufficient Verification of Data Authenticity","href":"https://cwe.mitre.org/data/definitions/345.html"}]
+  capec: [{"text":"CAPEC-475: Signature Spoofing by Improper Validation","href":"https://capec.mitre.org/data/definitions/475.html"}]
+  checks: {"vulnapi":["jwt.no_verification"],"jwtop":["jwt.no_verification"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","signature-verification"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+La vulnerabilidad "JWT Signature Not Verified" se produce cuando un servidor acepta un JWT cuya firma se creó con una clave completamente distinta (aleatoria). Si el servidor devuelve la misma respuesta correcta que para un token firmado legítimamente, no está verificando la firma en absoluto — es decir, un atacante puede crear la carga que quiera y el servidor la aceptará.
+
+## Ejemplo
+
+### VulnAPI
+
+VulnAPI toma tu token válido, extrae su algoritmo y sus claims y lo vuelve a firmar con una clave generada aleatoriamente:
+
+**Token válido original** (firmado con la clave privada real):
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMTIzIiwicm9sZSI6InVzZXIifQ.<valid_signature>
+```
+
+**Token de ataque** (mismos claims, firmado con una clave aleatoria):
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMTIzIiwicm9sZSI6InVzZXIifQ.<random_signature>
+```
+
+Si ambas peticiones devuelven el mismo código de estado HTTP (p. ej. 200 OK), el servidor no está verificando la firma.
+
+### JWTop
+
+JWTop toma tu token válido, extrae su algoritmo y sus claims y lo vuelve a firmar con una firma no válida o aleatoria.
+
+**Token válido original** (firmado con la clave privada real):
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMTIzIiwicm9sZSI6InVzZXIifQ.<valid_signature>
+```
+
+**Token de ataque** (mismos claims, firma no válida):
+```
+eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyMTIzIiwicm9sZSI6InVzZXIifQ.invalidsignature
+```
+
+Si ambas peticiones devuelven un código de estado correcto, el servidor no está verificando la firma.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer eyJhbGciOiJSUzI1NiI..." --scans jwt.not_verified
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "eyJhbGciOiJSUzI1NiI..." | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.not_verified --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJSUzI1NiI..." --scans jwt.not_verified [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con JWTop
+
+Si quieres probar si tu servidor es vulnerable a la vulnerabilidad "JWT Signature Not Verified", puedes usar el comando `crack`:
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+JWTop detecta automáticamente si el servidor acepta una firma no válida enviando una sonda con una firma corrupta para establecer una referencia.
+
+## ¿Cuál es el impacto?
+
+Si un atacante puede falsificar JWT arbitrarios sin necesitar la clave de firma, puede:
+
+- **Escalar privilegios**: modificar el claim `role` o `permissions` para obtener acceso de administrador
+- **Suplantar a cualquier usuario**: cambiar el claim `sub` o `user_id` por cualquier valor
+- **Eludir todos los controles de acceso basados en JWT**: todo el sistema de autenticación queda desactivado en la práctica
+- **Acceder a cualquier recurso**: el atacante puede declararse cualquier usuario, incluidos aquellos cuyas credenciales no tiene
+
+La puntuación CVSS 9.3 refleja que es explotable por red sin autenticación previa y que da acceso completo de lectura y escritura a todos los datos de los usuarios.
+
+## ¿Cómo remediarla?
+
+1. **Verifica siempre las firmas**: usa una biblioteca de JWT fiable y bien mantenida y llama a la función de verificación — nunca te limites a decodificar.
+
+2. **Proporciona la clave correcta**: pasa explícitamente la clave pública esperada (para RS/ES) o el secreto (para HS); no dejes que la biblioteca deduzca la clave a partir de la cabecera del token.
+
+3. **Fija los algoritmos permitidos**: configura tu biblioteca para que solo acepte un conjunto concreto de algoritmos (p. ej. `["RS256"]`). Así se evitan los ataques de confusión de algoritmos además del bypass de firma.
+
+4. **Usa algoritmos asimétricos en sistemas distribuidos**: RS256 y ES256 permiten que cualquier servicio verifique los tokens con la clave pública, mientras que solo el emisor tiene la clave privada.
+
+```go
+// Go example — always pass allowed algorithms
+token, err := jwt.Parse(tokenString, keyFunc,
+    jwt.WithValidMethods([]string{"RS256"}),
+)
+```
+
+```python
+# Python example — always pass algorithms and verify=True (default)
+payload = jwt.decode(token, public_key, algorithms=["RS256"], audience="my-service")
+```

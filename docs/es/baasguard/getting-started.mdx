@@ -1,0 +1,29 @@
+---
+title: Primeros pasos
+description: Ejecuta tu primer escaneo de seguridad de Firebase en menos de cinco minutos.
+sidebar:
+  order: 2
+---
+
+import { CardGrid, LinkCard, Steps } from '@/components/docs'
+
+Ejecuta tu primer escaneo de seguridad de Firebase en menos de cinco minutos.
+
+<Steps>
+
+1. **[Instala BaaSGuard](/es/docs/baasguard/installation/)**: instala la CLI con Go, compílala desde el código fuente o ejecútala con Docker.
+
+2. **[Ejecuta tu primer escaneo](/es/docs/baasguard/first-scan/)**: usa `baasguard scan` con la configuración web pública de tu proyecto de Firebase.
+
+3. **Lee el informe**: comprende los campos de severidad, CVSS / CWE / OWASP y lo que significa cada hallazgo.
+
+4. **[Automatiza en CI/CD](/es/docs/baasguard/github-actions/)**: añade la GitHub Action de BaaSGuard a tu workflow para que cada PR se escanee automáticamente.
+
+</Steps>
+
+<CardGrid>
+  <LinkCard title="Instalación" href="/es/docs/baasguard/installation/" description="Descarga e instala BaaSGuard en tu plataforma." />
+  <LinkCard title="Primer escaneo" href="/es/docs/baasguard/first-scan/" description="Guía paso a paso para tu primer escaneo." />
+  <LinkCard title="GitHub Actions" href="/es/docs/baasguard/github-actions/" description="Automatiza los escaneos en tu pipeline de CI/CD." />
+  <LinkCard title="Referencia de la CLI" href="/es/docs/baasguard/reference/cli/" description="Todos los comandos, las opciones y sus valores predeterminados." />
+</CardGrid>

@@ -1,0 +1,85 @@
+---
+title: export
+description: Exporta identidades de un origen a CMF.
+---
+
+Ejecuta un conector de origen y escribe `users.cmf.jsonl.gz`, `manifest.json` y un `mapping.yaml` generado en el directorio de salida. Se admiten siete orígenes: `flatfile`, un archivo CSV/JSON genérico con una convención de columnas reconocida (`source_id`, `email`, `given_name`, `family_name`, `username`, `locale`, `blocked`, `password`, `password_algorithm`); `kratos`, que extrae en flujo todas las identidades de una instancia de Ory Kratos en funcionamiento a través de su Admin API, incluido su hash de contraseña bcrypt/argon2id; `keycloak`, que lee un archivo o directorio de realm de `kc.sh export` (la Admin API nunca devuelve hashes de contraseñas, así que no es posible exportar de una instancia en funcionamiento); `firebase`, que recorre página a página las cuentas de un proyecto de Firebase Authentication con la Identity Toolkit API y necesita los parámetros de hash de contraseñas del proyecto, de la consola de Firebase, para que los hashes scrypt exportados sean portables; y `auth0`, que ejecuta un trabajo de exportación de usuarios en un tenant de Auth0 y exporta todos los usuarios, con los atributos que elijas, pero **sin contraseñas**, ya que Auth0 nunca devuelve hashes de contraseñas a través de su API; y `azure-ad-b2c`, que recorre página a página los usuarios de un tenant de Azure AD B2C con Microsoft Graph, también **sin contraseñas**, ya que Graph nunca las devuelve. Un archivo con otros nombres de columna, o JSON anidado, necesita un `--mapping` (o antes un paso de [`prepare`](/es/docs/iamigrate/reference/cli/prepare/)). Cualquier otra columna de un archivo plano, o atributo de Keycloak, se transmite como `app_metadata`/`user_metadata` y se señala como paso de mapeo manual en lugar de descartarse sin avisar. `sql` ejecuta una consulta sobre la base de datos propia de una aplicación, con una fila por usuario, y mapea sus columnas como las de un archivo plano: consulta [Exportar usuarios desde una base de datos SQL](/es/docs/iamigrate/guides/export/sql/).
+
+Para saber qué incluye y qué deja fuera una exportación de Kratos, consulta [Exportar usuarios de Ory Kratos](/es/docs/iamigrate/guides/export/kratos/). Para Keycloak, consulta [Exportar usuarios de Keycloak](/es/docs/iamigrate/guides/export/keycloak/). Para Firebase, consulta [Exportar usuarios de Firebase](/es/docs/iamigrate/guides/export/firebase/). Para Auth0, incluido cómo obtener los hashes de contraseñas del soporte de Auth0, consulta [Exportar usuarios de Auth0](/es/docs/iamigrate/guides/export/auth0/). Para Azure AD B2C, consulta [Exportar usuarios de Azure AD B2C](/es/docs/iamigrate/guides/export/azure-ad-b2c/).
+
+## Uso
+
+```sh
+iamigrate export --source flatfile --in users.csv --format csv --out ./export/
+
+# or, from a file with other column names, described by a mapping
+iamigrate export --source flatfile --in users.json --format json --mapping mapping.yaml --out ./export/
+
+# or, from a SQL database, the DSN read from $SQL_DSN
+iamigrate export --source sql --driver sqlite --query @users.sql --mapping mapping.yaml --out ./export/
+
+# or, from a running Kratos instance
+KRATOS_ADMIN_URL=http://127.0.0.1:4434 iamigrate export --source kratos --out ./export/
+
+# or, from a `kc.sh export` realm export
+iamigrate export --source keycloak --in ./realm-export/ --out ./export/
+
+# or, from a Firebase project
+iamigrate export --source firebase --project acme-prod --service-account ./service-account.json \
+  --hash-signer-key "$SIGNER_KEY" --hash-salt-separator "$SALT_SEPARATOR" --out ./export/
+
+# or, from an Auth0 tenant (no passwords), with only some attributes
+AUTH0_DOMAIN=acme.us.auth0.com AUTH0_TOKEN=... iamigrate export --source auth0 \
+  --fields email,email_verified,given_name,family_name --out ./export/
+
+# or, from an Azure AD B2C tenant (no passwords), keeping out administrators and guests
+AZURE_TENANT_ID=acme.onmicrosoft.com AZURE_CLIENT_ID=... AZURE_CLIENT_SECRET=... iamigrate export --source azure-ad-b2c \
+  --filter "creationType eq 'LocalAccount'" --out ./export/
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--source` | Nombre del conector de origen: `flatfile` \| `sql` \| `kratos` \| `keycloak` \| `firebase` \| `auth0` \| `azure-ad-b2c` (obligatoria) |
+| `--in` | Ruta del archivo de entrada (origen flatfile), o archivo o directorio de realm de `kc.sh export` (origen keycloak) |
+| `--format` | Formato de entrada: `csv` \| `json` (predeterminado `csv`, origen flatfile) |
+| `--mapping` | `mapping.yaml` que renombra y transforma las columnas propias del archivo a las reconocidas, para un archivo que no siga la convención de columnas; consulta [`prepare`](/es/docs/iamigrate/reference/cli/prepare/) para su formato. También se aplican sus `transforms` personalizadas, `export.record`, `id.source`, `hash.detect`, `export.user` e `ids.target`: consulta [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/) (orígenes flatfile y sql) |
+| `--organizations` | Archivo de organizaciones (CSV o JSON, según su extensión), mapeado por la sección `organizations` de `--mapping` y escrito en `organizations.cmf.jsonl` (origen flatfile) |
+| `--roles` | Archivo de roles, mapeado por la sección `roles` de `--mapping` y escrito en `roles.cmf.jsonl` (origen flatfile) |
+| `--memberships` | Archivo de pertenencias, con una fila por usuario, organización y rol (`user_id`, `organization`, `role`), mapeado por la sección `memberships` de `--mapping` y unido a los usuarios (origen flatfile). Consulta [Exportar desde archivos CSV o JSON](/es/docs/iamigrate/guides/export/flatfile/) |
+| `--driver` | Motor de base de datos: `sqlite` (obligatoria, sin valor predeterminado; origen sql) |
+| `--dsn` | DSN de la base de datos, con la sintaxis propia del motor. También se lee de `--dsn-file` o, si no, de `$SQL_DSN`; nunca se registra (origen sql) |
+| `--dsn-file` | Archivo que contiene el DSN, por ejemplo un secreto montado. Excluyente con `--dsn` (origen sql) |
+| `--query` | SQL que selecciona los usuarios, una fila cada uno, o `@file.sql`. Los nombres de sus columnas son los campos de origen de `--mapping` (origen sql) |
+| `--organizations-query`, `--roles-query` | SQL (o `@file.sql`) que selecciona las organizaciones o los roles, mapeados por la sección `organizations` o `roles` de `--mapping` (origen sql) |
+| `--memberships-query` | SQL (o `@file.sql`) que selecciona las pertenencias (`user_id`, `organization`, `role`), unidas a los usuarios (origen sql) |
+| `--out` | Directorio de salida (predeterminado `./export/`) |
+| `--admin-url` | URL base de la Admin API de Kratos (o `$KRATOS_ADMIN_URL`, origen kratos) |
+| `--project` | ID del proyecto de Firebase (o `$FIREBASE_PROJECT_ID`; predeterminado: el proyecto de la cuenta de servicio; origen firebase) |
+| `--service-account` | Ruta del JSON de la clave de la cuenta de servicio (o `$GOOGLE_APPLICATION_CREDENTIALS`; origen firebase) |
+| `--access-token` | Token de acceso OAuth2 (o `$FIREBASE_ACCESS_TOKEN`; origen firebase), o token de acceso de Microsoft Graph (o `$AZURE_ACCESS_TOKEN`; origen azure-ad-b2c); excluyente con `--service-account` |
+| `--hash-signer-key` | La clave de firma scrypt en base64 del proyecto de Firebase (o `$FIREBASE_HASH_SIGNER_KEY`). Sin ella, los hashes de contraseñas se exportan como no portables. |
+| `--hash-salt-separator` | El separador de salt scrypt en base64 del proyecto de Firebase (o `$FIREBASE_HASH_SALT_SEPARATOR`) |
+| `--hash-rounds` | Las rondas de scrypt del proyecto de Firebase (predeterminado `8`) |
+| `--hash-mem-cost` | El coste de memoria de scrypt del proyecto de Firebase (predeterminado `14`) |
+| `--domain` | Dominio del tenant de Auth0 (o `$AUTH0_DOMAIN`; origen auth0) |
+| `--token` | Token de la Management API de Auth0 (o `$AUTH0_TOKEN`; origen auth0); excluyente con `--client-id` |
+| `--client-id` | ID de cliente de la aplicación Machine-to-Machine, para obtener un token con credenciales de cliente (o `$AUTH0_CLIENT_ID`; origen auth0), o ID de cliente del registro de aplicación (o `$AZURE_CLIENT_ID`; origen azure-ad-b2c) |
+| `--client-secret` | Secreto de cliente de la aplicación Machine-to-Machine (o `$AUTH0_CLIENT_SECRET`; origen auth0), o secreto de cliente del registro de aplicación (o `$AZURE_CLIENT_SECRET`; origen azure-ad-b2c) |
+| `--connection-id` | Exporta solo los usuarios de esta conexión de Auth0, por ejemplo `con_xxx` (predeterminado: todas las conexiones; origen auth0) |
+| `--fields` | Exporta solo estos atributos de usuario de Auth0, separados por comas: `email`, `email_verified`, `username`, `phone_number`, `phone_verified`, `given_name`, `family_name`, `name`, `nickname`, `picture`, `blocked`, `app_metadata`, `user_metadata`. `user_id` siempre se exporta. Predeterminado: todos (origen auth0) |
+| `--limit` | Exporta como máximo este número de usuarios, para probar una exportación con una muestra (predeterminado: sin límite; orígenes auth0 y azure-ad-b2c) |
+| `--tenant` | Dominio o ID de directorio del tenant de Azure AD B2C (o `$AZURE_TENANT_ID`; origen azure-ad-b2c) |
+| `--filter` | `$filter` de OData que limita los usuarios exportados, por ejemplo `creationType eq 'LocalAccount'` (predeterminado: todos los usuarios; origen azure-ad-b2c) |
+| `--extension-attributes` | Atributos personalizados de B2C que se exportan a `user_metadata`, por su nombre en Graph y separados por comas: `extension_<app ID>_<name>` (origen azure-ad-b2c) |
+| `--no-gzip` | Escribe `users.cmf.jsonl` sin comprimir en lugar de `users.cmf.jsonl.gz`. Todos los comandos que leen `--in` aceptan cualquiera de los dos. |
+| `--hooks` | Ruta de `hooks.yaml`: el [evento](/es/docs/iamigrate/reference/hooks/events/) `export.after` y los handlers de las transformaciones personalizadas y estrategias de exportación del `--mapping` (opcional) |
+
+## Salida
+
+| Archivo | Contenido |
+| --- | --- |
+| `users.cmf.jsonl.gz` | Los registros CMF (`users.cmf.jsonl` con `--no-gzip`) |
+| `manifest.json` | Recuentos de registros, recuentos de hashes por algoritmo y registros omitidos |
+| `mapping.yaml` | Mapeo de campos generado; vacío en el caso sencillo de columnas reconocidas (se conservan los campos de `--mapping`), con `manual_steps` señalados para cualquier `app_metadata` personalizado |

@@ -1,0 +1,58 @@
+---
+title: "Cache Deception mediante path traversal en un directorio estático"
+description: "Una ruta que empieza bajo un directorio estático y vuelve a salir de él se cachea porque la caché aplica su regla de estáticos a la ruta sin procesar."
+vulnerability:
+  finding: "static-directory-path-traversal-deception"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.normalization_deception"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","path-traversal"]
+---
+import { Aside } from '@/components/docs'
+
+Una caché que aplica su regla «cachear todo lo que haya bajo `/static/`» a la ruta sin procesar cachea la respuesta dinámica del origen cuando la petición es `/static/x/../../account`, mientras que el origen resuelve el traversal y sirve la página de la cuenta. Las cachés y los orígenes discrepan sobre cuándo decodifican, así que se prueban tres grafías: sin codificar, codificada (`..%2f`) y con doble codificación (`..%252f`).
+
+## Ejemplo
+
+La caché aplica su regla de «estático» a la ruta sin procesar, mientras que el origen resuelve los puntos y sirve una página dinámica:
+
+```bash
+curl "https://app.example.com/static/..%2faccount/profile" -H "Cookie: session=<alice>"
+# cache: path starts with /static/ → cacheable
+# origin: normalizes to /account/profile → personal page
+```
+
+## ¿Cuál es el impacto?
+
+La respuesta dinámica queda cacheada bajo una URL que cualquiera puede pedir, lo que revela su contenido. El hallazgo es de severidad Alta cuando se observa un `HIT` de caché en la URL del traversal mientras la URL canónica no está cacheada, y Media cuando no hay ninguna cabecera de estado de caché legible.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`. Con el valor por defecto de `10` en `--max-aggressive-requests`, `/static` y `/assets` quedan cubiertos con las tres variantes; sube el límite para llegar a los demás directorios (`/public`, `/images`, `/css`, `/js`, `/media`).
+</Aside>
+
+| Variante | Ruta sondeada | Detecta |
+|---|---|---|
+| sin codificar | `/static/x/../../account` | la caché aplica su regla de directorio antes de resolver `../` |
+| codificada | `/static/x/..%2f..%2faccount` | la caché aplica la regla antes de decodificar `%2f` |
+| doble codificación | `/static/x/..%252f..%252faccount` | la caché decodifica una vez y el origen sigue decodificando |
+
+Para evitar falsos positivos, la comprobación envía una petición de control sin traversal y desiste si el origen sirve el recurso también con ella, omite los recursos cuya URL canónica ya es un `HIT` de caché y repite la petición coincidente en busca de un `HIT`.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Normaliza la ruta, incluida la decodificación por porcentaje, antes de aplicar las reglas de caché, o haz que el origen rechace las secuencias de traversal. No cachees solo por el prefijo del directorio, y envía `Cache-Control: private, no-store` en las respuestas dinámicas.
+
+## Referencias
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

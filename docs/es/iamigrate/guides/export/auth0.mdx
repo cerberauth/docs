@@ -1,0 +1,214 @@
+---
+title: Exportar usuarios de Auth0
+description: Exporta a CMF los usuarios de un tenant de Auth0 con iamigrate, elige qué atributos exportar y obtén los hashes de las contraseñas a través del soporte de Auth0 cuando los usuarios deban conservar su contraseña.
+---
+
+import { Aside } from '@/components/docs';
+
+<Aside type="caution">
+  **`iamigrate export --source auth0` no puede exportar los hashes de las contraseñas.** Auth0 nunca los devuelve a través de su API, así que todos los usuarios se exportan sin contraseña. Si migras solo con esta exportación, tus usuarios tendrán que restablecer su contraseña en el destino.
+
+  Si los usuarios deben **conservar su contraseña actual**, tienes que pedir al soporte de Auth0 una exportación de los hashes y combinarla con esta. Consulta [Conservar las contraseñas de tus usuarios](#conservar-las-contraseñas-de-tus-usuarios). Requiere un plan de pago, la aprobación de Auth0 y cierto plazo, así que pídela con antelación.
+</Aside>
+
+Esta guía explica cómo exportar los usuarios de un tenant de Auth0 al Canonical Migration Format (CMF), elegir qué datos exportar, comprobar el resultado y prepararlo para importarlo en otro proveedor.
+
+## Cómo funciona la exportación desde Auth0
+
+`iamigrate export --source auth0` ejecuta un [trabajo de exportación de usuarios](https://auth0.com/docs/manage-users/user-migration/bulk-user-exports) en el tenant (`POST /jobs/users-exports`), espera a que termine, descarga el resultado y convierte cada usuario en un registro CMF. Se usa un trabajo en lugar de paginar `GET /users` porque la lista de usuarios de la Management API se detiene en 1000 usuarios.
+
+Se exportan todos los usuarios del tenant, sea cual sea su conexión y tengan o no contraseña: usuarios de base de datos, sociales, passwordless y de conexiones corporativas. Usa `--connection-id` para exportar una sola conexión.
+
+## Requisitos previos
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Un plan de pago de Auth0. Auth0 no ofrece trabajos de exportación de usuarios en el plan Free.
+- Un token de la Management API, o el ID y el secreto de cliente de una aplicación Machine-to-Machine, con el scope `read:users`. Créalo como se describe en la [guía de importación](/es/docs/iamigrate/guides/import/auth0/#crea-un-token-de-la-management-api). Si la espera del trabajo falla con un `403`, concede además `create:users`, que la referencia de Auth0 indica para las consultas del estado de los trabajos.
+
+<Aside type="caution">
+  La exportación contiene datos personales. Escríbela en un lugar con acceso controlado y elimínala cuando termine la migración.
+</Aside>
+
+## 1. Apunta iamigrate al tenant
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_CLIENT_ID=...       # the Machine-to-Machine application's Client ID
+export AUTH0_CLIENT_SECRET=...   # and its Client Secret
+```
+
+O usa un token ya generado con `AUTH0_TOKEN`. `--domain`, `--client-id`, `--client-secret` y `--token` hacen lo mismo.
+
+## 2. Elige qué exportar
+
+De forma predeterminada se exportan todos los atributos que iamigrate puede convertir. Para exportar solo algunos, pasa `--fields`:
+
+```sh
+iamigrate export --source auth0 --fields email,email_verified,given_name,family_name --out ./export/
+```
+
+`user_id` siempre se exporta, porque pasa a ser el `source_id` de CMF al que hacen referencia los informes de importación y `diff`. Los demás atributos entre los que puedes elegir son:
+
+| Atributo | Campo de CMF |
+| --- | --- |
+| `email`, `email_verified` | `emails[0]`, marcado como principal |
+| `username` | `username` |
+| `phone_number`, `phone_verified` | `phones[0]`, marcado como principal |
+| `given_name`, `family_name`, `name`, `nickname`, `picture` | `profile` |
+| `blocked` | `blocked` |
+| `app_metadata`, `user_metadata` | `app_metadata`, `user_metadata` |
+
+Un nombre que no esté en esta lista se rechaza antes de solicitar o escribir nada.
+
+Otras dos opciones restringen qué usuarios se exportan:
+
+| Opción | Efecto |
+| --- | --- |
+| `--connection-id con_xxx` | Solo los usuarios de esta conexión. Encuentra el ID en el panel, en **Authentication → Database**, o con `GET /api/v2/connections`. |
+| `--limit 100` | Como máximo ese número de usuarios. Úsalo para probar primero la exportación, y una importación de prueba, con una muestra pequeña. |
+
+<Aside>
+  `app_metadata` y `user_metadata` se exportan enteros, no clave por clave. Cada clave que contengan figura en el `mapping.yaml` generado como paso manual, para que decidas adónde va en el destino.
+</Aside>
+
+## 3. Ejecuta la exportación
+
+```sh
+iamigrate export --source auth0 --out ./export/
+```
+
+```
+iamigrate: Auth0 doesn't return password hashes through its API: users are exported without a password, so they will have to reset it (see the Auth0 export guide to get the hashes from Auth0 support)
+exported 1250 users -> export/users.cmf.jsonl.gz (0 skipped)
+```
+
+El comando escribe:
+
+```
+export/
+├── users.cmf.jsonl.gz   # one CMF user per exported account
+├── manifest.json        # record count, plus skipped accounts
+└── mapping.yaml         # scaffolded mapping, with no target set yet
+```
+
+El trabajo de exportación puede tardar en un tenant grande. iamigrate espera a que termine y descarga el resultado de inmediato, ya que el enlace de descarga de Auth0 solo es válido durante 60 segundos.
+
+La exportación es una foto fija. Los usuarios creados o modificados después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio.
+
+## 4. Revisa el manifiesto
+
+```sh
+cat export/manifest.json
+```
+
+```json
+{
+  "record_count": 1250
+}
+```
+
+`skipped_records` enumera las entradas exportadas que no tenían `user_id`. El comando termina con el estado `0` incluso en ese caso, así que revísalo.
+
+Como no hay contraseñas, no hay `hash_algorithm_counts`.
+
+## 5. Entiende qué se exporta
+
+El `password` de todos los registros CMF es `null` y no hay `mfa_factors`.
+
+### No se exporta
+
+- **Hashes de contraseñas.** Auth0 no los devuelve a través de su API. Consulta [Conservar las contraseñas de tus usuarios](#conservar-las-contraseñas-de-tus-usuarios).
+- **Inscripciones de MFA.** Los usuarios tendrán que volver a registrarse.
+- **Identidades vinculadas.** Un usuario social o corporativo conserva su `user_id` (por ejemplo, `google-oauth2|1234`), su correo y su perfil, pero no se traslada el vínculo con el proveedor de identidad. Vuelve a conectar esa conexión en el destino para que pueda iniciar sesión de la misma forma.
+- **Roles, permisos, organizaciones y pertenencias.**
+- **Marcas de tiempo**, como la de creación y la del último inicio de sesión.
+
+## Conservar las contraseñas de tus usuarios
+
+Auth0 no expone los hashes de las contraseñas a través de la Management API ni del panel. La única forma de obtenerlos es pedir al soporte de Auth0 una **exportación de hashes de contraseñas**. No está disponible en el plan Free, Auth0 puede denegar la solicitud y no da una fecha de entrega, aunque puedes indicar para cuándo la necesitas.
+
+El proceso, tal como [lo documenta Auth0](https://auth0.com/docs/manage-users/user-migration/export-password-hashes-and-mfa-secrets), es este:
+
+1. **Genera un par de claves PGP.** Debe ser RSA con una clave de 4096 bits o más, con una subclave de cifrado RSA de 4096 bits. Las claves de curva elíptica se rechazan. Usa una frase de contraseña robusta y una caducidad de al menos 7 días. El correo de la clave debe ser exactamente el del administrador del tenant que abrirá la solicitud.
+2. **Exporta la clave pública** en formato ASCII-armored. No debe superar los 35.000 caracteres. Si los supera, añade `--export-options export-minimal` al comando `gpg --export` para descartar las firmas de terceros.
+3. **Abre un caso de soporte** en [support.auth0.com](https://support.auth0.com) con el nombre de tu tenant y la clave pública. Debe abrirlo el administrador que generó la clave.
+4. **Espera la revisión de Auth0.** Si se aprueba la solicitud, Auth0 te pide tu aprobación por escrito, la confirmación de otro administrador del tenant (no es necesaria si eres el único) y un formulario de aceptación firmado. Debe firmarlo un directivo con nivel de CISO, CSO o VP o superior, y no se aceptan nombres mecanografiados.
+5. **Descarga el archivo** desde el enlace que Auth0 envía por correo a quien abrió el caso, que debe seguir siendo administrador del tenant. El enlace caduca a los 3 días. El archivo está cifrado con tu clave pública, así que solo tú puedes leerlo.
+6. **Descífralo:**
+
+   ```sh
+   gpg --output auth0-hashes.json --decrypt auth0-hashes.pgp
+   ```
+
+   No compartas tu clave privada ni la frase de contraseña con nadie, tampoco con el personal de Auth0, y haz una copia de seguridad sin conexión. Si las pierdes, tendrás que presentar una solicitud nueva.
+
+La página de Auth0 no describe la estructura del archivo descifrado e iamigrate no lo lee, así que examínalo primero. Después, añade el hash de cada usuario al `password` del registro correspondiente de `users.cmf.jsonl.gz`, emparejando por `user_id` (el `source_id` de CMF):
+
+```json
+"password": {
+  "algorithm": "bcrypt",
+  "hash": { "value": "$2b$10$...", "encoding": "utf8" },
+  "portable": true
+}
+```
+
+A continuación, ejecuta `iamigrate validate`, como en el paso siguiente, para comprobar los registros contra el destino. Después prueba a iniciar sesión en el destino con unos cuantos usuarios antes de fiarte de toda la exportación.
+
+Si Auth0 deniega la solicitud, o prefieres no pedirlo, migra con esta exportación tal cual. Los usuarios se crean sin contraseña y tienen que restablecerla.
+
+<Aside type="caution">
+  El archivo descifrado contiene el hash de la contraseña de todos los usuarios. Guárdalo en un lugar con acceso controlado, nunca lo subas a un repositorio y elimínalo en cuanto los hashes estén combinados e importados.
+</Aside>
+
+## 6. Prepara la importación
+
+`mapping.yaml` se genera con `target: ""`. Define el destino antes de validar con él:
+
+```sh
+iamigrate map --target <target> --mapping ./export/mapping.yaml
+```
+
+Después comprueba la exportación contra las capacidades del destino. No se hace ninguna llamada de red:
+
+```sh
+iamigrate validate --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml --target <target>
+```
+
+A partir de ahí, sigue la guía de importación de tu destino:
+
+- [Importar usuarios en Auth0](/es/docs/iamigrate/guides/import/auth0/), por ejemplo para pasar de un tenant a otro
+- [Importar usuarios en Ory Kratos](/es/docs/iamigrate/guides/import/kratos/)
+- [Importar usuarios en Keycloak](/es/docs/iamigrate/guides/import/keycloak/)
+- [Importar usuarios en Firebase](/es/docs/iamigrate/guides/import/firebase/)
+
+## Resolución de problemas
+
+| Síntoma | Causa | Solución |
+| --- | --- | --- |
+| `--domain (or AUTH0_DOMAIN) is required` | No se ha indicado ningún tenant | Define `AUTH0_DOMAIN` o pasa `--domain` |
+| `unknown export field "..."` | Un nombre de `--fields` no es ninguno de los atributos anteriores | Usa los nombres de atributo del [paso 2](#2-elige-qué-exportar) |
+| `401`/`403` al crear el trabajo | Token caducado, credenciales de cliente incorrectas, falta un scope o el tenant está en el plan Free | Obtén un token nuevo, comprueba `read:users` y revisa el plan |
+| `403` mientras se espera el trabajo | El token no puede leer el estado del trabajo | Concede además `create:users` |
+| `429` | Límite de tasa de la Management API | iamigrate reintenta solo. Si sigue fallando, espera y vuelve a ejecutarlo |
+| `ended with status "failed"` | El trabajo de exportación ha fallado en Auth0 | Ejecútalo de nuevo, con `--connection-id` o `--limit` para que el trabajo sea más pequeño |
+
+## Otras herramientas para exportar desde Auth0
+
+Esto es lo que además puede exportar usuarios de un tenant, quién lo mantiene y hasta dónde llega.
+
+| Herramienta | La mantiene | Qué hace | Limitaciones |
+| --- | --- | --- | --- |
+| [Trabajo de exportación masiva de usuarios](https://auth0.com/docs/manage-users/user-migration/bulk-user-exports) (también en el Dashboard) | Auth0 (oficial) | `POST /api/v2/jobs/users-exports`: NDJSON o CSV, con los campos que elijas y opcionalmente una sola conexión. | Sin hashes de contraseñas ni secretos de MFA. El CSV se limita a 30 campos y no admite objetos de metadatos completos. No está en el plan Free. El enlace de descarga dura 60 segundos y los datos del trabajo se eliminan a las 24 horas. |
+| [Exportación de hashes de contraseñas](https://auth0.com/docs/manage-users/user-migration/export-password-hashes-and-mfa-secrets) | Soporte de Auth0 (oficial, bajo solicitud) | Un archivo cifrado con PGP con los hashes de las contraseñas y los secretos de MFA. | Auth0 revisa la elegibilidad de cada solicitud ("no todas cumplen los requisitos") y no da un plazo estimado. El enlace de descarga caduca a los 3 días. |
+| Auth0 CLI | Auth0 (oficial) | Tiene `users import`, pero ningún comando equivalente para exportar usuarios. | — |
+| Scripts de la comunidad, como [`djsd123/auth0-bulk-user-exports`](https://github.com/djsd123/auth0-bulk-user-exports) | Comunidad | Lanzan el trabajo de exportación y convierten el resultado. | Envuelven el mismo trabajo, así que tienen las mismas limitaciones. Este está archivado. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Ejecuta el trabajo de exportación y escribe CMF, con `--fields` y `--connection-id`, un `mapping.yaml` generado para las claves de metadatos y una forma documentada de combinar los hashes del archivo de soporte. | Ejecuta el mismo trabajo, así que tiene las mismas limitaciones. No exporta hashes de contraseñas, MFA, identidades vinculadas, roles ni organizaciones. |
+
+El trabajo del propio Auth0 es la única forma de llegar a todo lo que expone el tenant. iamigrate aporta el formato canónico, de modo que el resultado puede pasar directamente a `validate` y a una importación en cualquier destino admitido.
+
+## Ver también
+
+- [Referencia de `export`](/es/docs/iamigrate/reference/cli/export/)
+- [Referencia de `map`](/es/docs/iamigrate/reference/cli/map/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)
+- [Reglas de datos de Auth0](/es/docs/iamigrate/guides/data-rules/auth0/)

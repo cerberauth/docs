@@ -1,0 +1,55 @@
+---
+title: "Firebase Authentication: Google Sign-In sin restricción de dominio"
+description: "Google Sign-In está activado; si se esperaba una restricción de dominio alojado (--expected-domain), es posible que cualquier cuenta de Google pueda registrarse. Indicio provisional sin la pista del dominio."
+vulnerability:
+  finding: "auth-google-signin-no-domain"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-16: Dictionary-based Password Attack","href":"https://capec.mitre.org/data/definitions/16.html"}]
+  checks: {"baasguard":["firebase.auth.google_signin_no_domain"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+Google Sign-In está activado; si se esperaba una restricción de dominio alojado (--expected-domain), es posible que cualquier cuenta de Google pueda registrarse. Indicio provisional sin la pista del dominio.
+
+## Ejemplo
+
+Google Sign-In está activado sin restricción de dominio alojado, así que cualquier cuenta de Google puede iniciar sesión en una herramienta interna:
+
+```js
+const provider = new GoogleAuthProvider()
+// provider.setCustomParameters({ hd: 'acme.com' })   // missing, and only a UI hint
+await signInWithPopup(auth, provider)
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --expected-domain <domain>
+```
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquiera con una cuenta de Google obtiene una sesión válida. Si las reglas solo comprueban que haya un usuario con sesión iniciada, llega a datos internos.
+
+## ¿Cómo remediarla?
+
+Exige el dominio en el servidor: una función de bloqueo o una regla sobre el dominio del correo verificado. El parámetro `hd` es una pista para el selector de cuentas, no un control.
+
+```js
+exports.domainOnly = beforeUserSignedIn((event) => {
+  if (!event.data.email?.endsWith('@acme.com') || !event.data.emailVerified) {
+    throw new HttpsError('permission-denied', 'Unauthorized domain')
+  }
+})
+```

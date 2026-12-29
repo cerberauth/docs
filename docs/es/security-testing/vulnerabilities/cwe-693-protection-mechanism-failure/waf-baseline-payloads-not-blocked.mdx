@@ -1,0 +1,42 @@
+---
+title: "Cargas de ataque básicas no bloqueadas"
+description: "Ningún WAF ni capa de filtrado bloquea las cargas de manual de inyección SQL, cross-site scripting y path traversal."
+vulnerability:
+  finding: "waf-baseline-payloads-not-blocked"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  checks: {"proxyaudit":["proxy.waf.baseline_payloads"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["waf"]
+---
+Ningún WAF ni capa de filtrado bloquea las cargas de manual de inyección SQL, cross-site scripting y path traversal.
+
+## Ejemplo
+
+Las cargas de manual llegan a la aplicación y ninguna recibe como respuesta una página de bloqueo:
+
+```bash
+curl "https://app.example.com/search?q=' OR 1=1--"                        # 200
+curl "https://app.example.com/search?q=<script>alert(1)</script>"          # 200
+curl "https://app.example.com/download?f=../../etc/passwd"                 # 200
+```
+
+## ¿Cuál es el impacto?
+
+El backend es la única línea de defensa contra los ataques de inyección habituales, así que un solo endpoint vulnerable es explotable directamente.
+
+## ¿Cómo detectarla?
+
+Envía la carga más de manual de cada clase — inyección SQL (`' OR 1=1--`, `1 UNION SELECT NULL,NULL,NULL--`), cross-site scripting (`<script>alert(1)</script>`) y path traversal (`../../../../etc/passwd`) — y notifica cada clase de la que alguna carga haya pasado. El hallazgo indica si otras clases se bloquearon (cobertura incompleta) o ninguna (parece que no hay ningún filtrado). Se omite si la petición de control benigna falla o también se rechaza.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Despliega un WAF o un módulo de filtrado (p. ej. ModSecurity con el OWASP Core Rule Set, un WAF en la nube) en modo de bloqueo y no solo de detección, con los grupos de reglas de SQLi, XSS y path traversal activados.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/waf-baseline-payloads-not-blocked/) para ver el impacto y cómo la detecta cada herramienta.

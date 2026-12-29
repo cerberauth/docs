@@ -1,0 +1,48 @@
+---
+title: "Firebase App Check: token de depuración dejado en producción"
+description: "Un token o proveedor de depuración de App Check que queda activado en una compilación de producción elude App Check, pero no se puede observar en caja negra. Elemento de revisión manual."
+vulnerability:
+  finding: "appcheck-debug-token-in-prod"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-489: Active Debug Code","href":"https://cwe.mitre.org/data/definitions/489.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.appcheck.debug_token_in_prod"]}
+  tags: ["firebase","app-check"]
+---
+Un token o proveedor de depuración de App Check que queda activado en una compilación de producción elude App Check, pero no se puede observar en caja negra. Elemento de revisión manual.
+
+## Ejemplo
+
+Un proveedor de depuración que queda en una compilación de release acepta un token que cualquiera puede registrar o extraer:
+
+```js
+// shipped in production
+initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(key) })
+self.FIREBASE_APPCHECK_DEBUG_TOKEN = 'A1B2C3D4-....'   // debug token committed in the app
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase App Check:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+No se puede observar desde fuera. Busca en el código y en los bundles compilados `FIREBASE_APPCHECK_DEBUG_TOKEN`, `AppCheckDebugProviderFactory` y `DebugAppCheckProviderFactory`, y revisa los tokens de depuración registrados en la consola.
+
+## ¿Cuál es el impacto?
+
+El token supera App Check en todos los servicios donde se exige, así que cualquiera que lo obtenga elude la protección de atestación.
+
+## ¿Cómo remediarla?
+
+Usa el proveedor de depuración solo en compilaciones de desarrollo, mantén los tokens de depuración fuera del control de versiones, elimina de la consola los tokens sin usar y rota cualquier token que se haya subido a un commit.

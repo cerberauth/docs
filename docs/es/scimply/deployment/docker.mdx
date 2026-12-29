@@ -1,0 +1,153 @@
+---
+title: Desplegar con Docker
+description: Ejecuta el contenedor de SCIMply con un archivo de configuración montado y después añade PostgreSQL con Docker Compose.
+sidebar:
+  order: 1
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+La imagen `ghcr.io/cerberauth/scimply` (también `cerberauth/scimply` en Docker Hub) ejecuta el binario `scimply`. Se basa en una imagen distroless, se ejecuta con un usuario sin privilegios de root y escucha en el puerto que configures, `8080` de forma predeterminada. Su comando predeterminado es `serve`.
+
+## Ejecutar un contenedor
+
+SCIMply busca `scimply.yaml` en el directorio de trabajo, y la imagen no trae ninguno. Monta tu configuración e indica su ruta con `-c`:
+
+```sh
+docker run --rm \
+  -p 8080:8080 \
+  -e SCIM_TOKEN=my-secret-token \
+  -v "$(pwd)/scimply.yaml:/etc/scimply/config.yaml:ro" \
+  ghcr.io/cerberauth/scimply \
+  serve -c /etc/scimply/config.yaml
+```
+
+con este `scimply.yaml`:
+
+```yaml
+server:
+  addr: ":8080"
+  base_path: "/scim/v2"
+  base_url: "https://scim.example.com/scim/v2"
+
+auth:
+  type: bearer_token
+  token_env:
+    - SCIM_TOKEN
+
+audit:
+  type: json
+  output: stdout
+
+store:
+  type: memory
+```
+
+En producción, fija una etiqueta de imagen (`v1.2.3`, o `v1` para seguir una versión mayor) en lugar de `latest`.
+
+## Docker Compose con PostgreSQL
+
+Esta es una configuración completa y persistente: SCIMply, PostgreSQL y los secretos fuera de la configuración siempre que es posible.
+
+<Steps>
+
+1. **Escribe la configuración**, `scimply.yaml`:
+
+   ```yaml
+   server:
+     addr: ":8080"
+     base_path: "/scim/v2"
+     base_url: "https://scim.example.com/scim/v2"
+
+   log:
+     level: info
+     format: json
+
+   audit:
+     type: json
+     output: stdout
+
+   auth:
+     type: bearer_token
+     token_files:
+       - /run/secrets/scim_token
+
+   store:
+     type: postgres
+     postgres:
+       dsn: "postgres://scim:change-me@db:5432/scimdb?sslmode=disable"
+       auto_migrate: true
+   ```
+
+2. **Escribe el archivo de Compose**, `compose.yaml`:
+
+   ```yaml
+   services:
+     scimply:
+       image: ghcr.io/cerberauth/scimply:latest
+       command: ["serve", "-c", "/etc/scimply/config.yaml"]
+       ports:
+         - "8080:8080"
+       volumes:
+         - ./scimply.yaml:/etc/scimply/config.yaml:ro
+       secrets:
+         - scim_token
+       depends_on:
+         db:
+           condition: service_healthy
+       restart: unless-stopped
+
+     db:
+       image: postgres:17
+       environment:
+         POSTGRES_USER: scim
+         POSTGRES_PASSWORD: change-me
+         POSTGRES_DB: scimdb
+       volumes:
+         - scim-data:/var/lib/postgresql/data
+       healthcheck:
+         test: ["CMD-SHELL", "pg_isready -U scim -d scimdb"]
+         interval: 5s
+         timeout: 3s
+         retries: 10
+       restart: unless-stopped
+
+   secrets:
+     scim_token:
+       file: ./scim_token.txt
+
+   volumes:
+     scim-data:
+   ```
+
+3. **Crea el token y arranca**
+
+   ```sh
+   openssl rand -base64 32 > scim_token.txt
+   docker compose up -d
+   ```
+
+4. **Compruébalo**
+
+   ```sh
+   curl http://localhost:8080/scim/v2/ServiceProviderConfig \
+     -H "Authorization: Bearer $(cat scim_token.txt)"
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  Sustituye `change-me` y mantén el DSN fuera del control de versiones. SCIMply no
+  expande variables de entorno dentro del archivo de configuración, así que en
+  despliegues reales genera `scimply.yaml` a partir de un almacén de secretos en
+  el momento del despliegue.
+</Aside>
+
+Pon delante un proxy inverso que termine TLS, como Caddy, Traefik o nginx, y publica solo el puerto del proxy. Consulta la [lista de comprobación para producción](/es/docs/scimply/deployment/production/).
+
+## Notas de operación
+
+- **Apagado ordenado.** Al recibir `SIGTERM`, SCIMply deja de aceptar conexiones, espera hasta `server.shutdown_timeout` (30 segundos de forma predeterminada) a las solicitudes en curso y después cierra la base de datos. Mantén el tiempo de parada de Docker por encima de ese valor.
+- **Comprobaciones de estado.** No hay endpoint de estado y los endpoints de descubrimiento requieren el token. Comprueba que el puerto acepta conexiones o llama a `ServiceProviderConfig` con el token desde tu monitorización.
+- **Registros.** Los registros de la aplicación van a stderr y el registro de auditoría a stdout, y `docker logs` recoge ambos.
+- **Actualizaciones.** Descarga la etiqueta nueva y vuelve a crear el contenedor. Con `auto_migrate: true`, SCIMply crea al arrancar las tablas que falten.

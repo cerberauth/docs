@@ -1,0 +1,49 @@
+---
+title: diff
+description: Compara dos escaneos JSON de cache-detective para detectar desviaciones en la configuración de caché.
+sidebar:
+  order: 3
+---
+
+Compara dos escaneos, generados cada uno con `scan --output-format json --output <file>`, e informa de los hallazgos que han aparecido, han desaparecido o han cambiado de severidad entre ambos.
+
+```sh
+cache-detective scan --url https://example.com/ --output-format json --output before.json
+# ... deploy a change ...
+cache-detective scan --url https://example.com/ --output-format json --output after.json
+
+cache-detective diff before.json after.json
+```
+
+```text
+Target: https://example.com/ -> https://example.com/
+
+Added (1):
+  + [medium] Undeclared cache-key input: accept-language ()
+
+Removed (0):
+
+Changed severity (0):
+```
+
+## Uso
+
+```sh
+cache-detective diff <before.json> <after.json>
+```
+
+Los hallazgos se emparejan por su `id` (o por `title` cuando falta), `url` y `parameter`, los mismos campos que incluye la salida JSON de reportx en cada hallazgo. Las comprobaciones de cache-detective aún no rellenan `url`/`parameter` (el `()` final de arriba), así que dos hallazgos con el mismo título de una misma comprobación sobre el mismo recurso se consideran idénticos; consulta las [limitaciones conocidas](https://github.com/cerberauth/cache-detective#known-limitations) en el README del proyecto.
+
+## Opciones
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--fail-on` | `info` | Termina con `1` cuando un hallazgo aparece o sube de severidad hasta este nivel o por encima: `none`, `info`, `low`, `medium`, `high` o `critical` |
+
+```sh
+cache-detective diff before.json after.json --fail-on high
+```
+
+## Códigos de salida
+
+`diff` termina con `1` cuando un hallazgo se ha **añadido** o **ha subido de severidad** hasta el nivel de `--fail-on` o por encima (`info` de forma predeterminada, es decir, cualquier hallazgo), y con `0` en los demás casos (incluido cuando solo se han eliminado hallazgos). Esto lo hace adecuado como barrera en CI contra las desviaciones en la configuración de caché; consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#detectar-desviaciones-en-la-configuración-de-caché-entre-despliegues).

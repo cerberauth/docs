@@ -1,0 +1,100 @@
+---
+title: Docker
+description: Ejecuta ProxyAudit desde un contenedor, sin instalar nada localmente.
+sidebar:
+  order: 11
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@/components/docs';
+
+`proxyaudit` se publica en Docker Hub y en GHCR. El entrypoint es el propio binario `proxyaudit`, así que cualquier comando de la CLI funciona escrito después del nombre de la imagen.
+
+## Inicio rápido
+
+```sh
+docker run --rm ghcr.io/cerberauth/proxyaudit scan https://proxy.example.com
+```
+
+```sh
+docker run --rm cerberauth/proxyaudit scan https://proxy.example.com
+```
+
+## Escribir un informe en un volumen montado
+
+`--output` necesita que la ruta de destino exista dentro del contenedor. Monta un directorio del host como volumen y usa la ruta dentro del contenedor:
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/proxyaudit \
+  scan https://proxy.example.com --output /data/report.json
+```
+
+## Escanear un proxy que se ejecuta en otro contenedor
+
+<Aside type="caution">
+  Ejecuta `proxyaudit scan` únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+Únete a la red del objetivo para que `proxyaudit` pueda acceder a él por el nombre del servicio o por `localhost`:
+
+```sh
+docker run --rm --network container:proxy ghcr.io/cerberauth/proxyaudit \
+  scan http://localhost:8080
+```
+
+## Docker Compose
+
+Ejecuta `proxyaudit` como un paso puntual junto al proxy que se está probando:
+
+```yaml
+services:
+  proxy:
+    build: .
+    ports:
+      - '8080:8080'
+
+  proxyaudit:
+    image: ghcr.io/cerberauth/proxyaudit
+    depends_on:
+      - proxy
+    volumes:
+      - ./reports:/data
+    command: ['scan', 'http://proxy:8080', '--output', '/data/report.json']
+```
+
+```sh
+docker compose run --rm proxyaudit
+```
+
+## Compilar desde el código fuente
+
+<Steps>
+
+1. Clona el repositorio:
+
+   ```sh
+   git clone https://github.com/cerberauth/proxyaudit.git
+   cd proxyaudit
+   ```
+
+2. Construye la imagen con el Dockerfile de desarrollo:
+
+   ```sh
+   docker build -f .docker/Dockerfile-build -t proxyaudit .
+   ```
+
+3. Ejecútala:
+
+   ```sh
+   docker run --rm proxyaudit scan https://proxy.example.com
+   ```
+
+</Steps>
+
+## GitHub Actions
+
+Para ejecutar `proxyaudit` en CI sin descargar la imagen manualmente, consulta la [guía de GitHub Actions](/es/docs/proxyaudit/github-actions/). Para usar la imagen del contenedor directamente en un paso de un workflow:
+
+```yaml
+- name: Scan proxy configuration
+  run: docker run --rm ghcr.io/cerberauth/proxyaudit scan ${{ vars.STAGING_URL }}
+```

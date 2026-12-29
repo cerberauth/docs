@@ -1,0 +1,35 @@
+---
+title: Referencia de la CLI
+description: Vista general de todos los comandos de la CLI de cache-detective.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid } from '@/components/docs';
+
+La CLI `cache-detective` tiene cuatro comandos: `scan` para analizar una o varias URL, `diff` para comparar dos escaneos a lo largo del tiempo, `assert` para comprobar cabeceras de respuesta con un archivo de reglas y `catalog` para explorar las comprobaciones y los hallazgos.
+
+<CardGrid>
+  <LinkCard title="scan" description="Analiza la capacidad de almacenamiento en caché y el comportamiento de la caché en vivo de una o varias URL." href="/es/docs/cache-detective/reference/cli/scan/" />
+  <LinkCard title="diff" description="Compara dos escaneos JSON para detectar desviaciones en la configuración de caché." href="/es/docs/cache-detective/reference/cli/diff/" />
+  <LinkCard title="assert" description="Comprueba las cabeceras de respuesta con las reglas de un archivo." href="/es/docs/cache-detective/reference/cli/assert/" />
+  <LinkCard title="catalog" description="Explora sin conexión las comprobaciones y los hallazgos." href="/es/docs/cache-detective/reference/cli/catalog/" />
+</CardGrid>
+
+## Uso global
+
+```sh
+cache-detective <command> [flags]
+cache-detective --help
+cache-detective --version
+```
+
+`scan` termina con `0` si tiene éxito (incluso cuando se notifican hallazgos; consulta [`scan`](/es/docs/cache-detective/reference/cli/scan/#códigos-de-salida)) y con un valor distinto de cero si se produce un error de escaneo o de generación del informe. `diff` termina con un valor distinto de cero cuando se han añadido hallazgos o ha cambiado su severidad entre los dos escaneos.
+
+## Opciones globales
+
+| Opción | Descripción |
+|---|---|
+| `--sqa-opt-out` | Desactiva las estadísticas de uso anónimas y el envío de informes de fallos |
+| `-h, --help` | Muestra la ayuda de cualquier comando |
+| `-v, --version` | Imprime la versión y termina |

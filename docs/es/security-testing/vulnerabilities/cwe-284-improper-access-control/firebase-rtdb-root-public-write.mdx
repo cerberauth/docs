@@ -1,0 +1,50 @@
+---
+title: "Firebase Realtime Database: escritura pública en la raíz"
+description: "Prueba si Realtime Database acepta escrituras sin autenticación escribiendo un canario en un nodo aislado (nunca en la raíz) y borrándolo."
+vulnerability:
+  finding: "rtdb-root-public-write"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.root_public_write"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","public-access"]
+---
+Prueba si Realtime Database acepta escrituras sin autenticación escribiendo un canario en un nodo aislado (nunca en la raíz) y borrándolo.
+
+## Ejemplo
+
+Un `.write` permisivo en la raíz permite a cualquiera guardar, modificar o borrar datos en cualquier parte del árbol:
+
+```txt
+{ "rules": { ".read": "auth != null", ".write": true } }
+
+$ curl -X PUT "https://<project-id>-default-rtdb.firebaseio.com/pwned.json" -d '"hello"'
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Realtime Database:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquiera puede borrar o corromper la base de datos, introducir datos en los que la app confía o llenarla para inflar la factura.
+
+## ¿Cómo remediarla?
+
+Nunca concedas `.write` en la raíz. Concédelo por ruta al propietario de los datos, y añade reglas `.validate`.
+
+```json
+{ "rules": { ".read": false, ".write": false,
+  "posts": { "$id": { ".write": "auth != null && newData.child('authorId').val() === auth.uid" } } } }
+```

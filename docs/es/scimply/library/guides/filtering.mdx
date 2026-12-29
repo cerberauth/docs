@@ -1,0 +1,72 @@
+---
+title: Filtrado
+description: Consulta recursos SCIM con expresiones de filtro de la RFC 7644.
+---
+
+scimply incluye un analizador de filtros descendente recursivo que implementa la gramática ABNF completa de la RFC 7644. Los filtros se analizan en el servidor y se pasan al almacén como una `resource.FilterExpression`.
+
+## Sintaxis básica
+
+```
+GET /scim/v2/Users?filter=<expression>
+```
+
+| Operador | Ejemplo | Descripción |
+|---|---|---|
+| `eq` | `userName eq "bjensen"` | Igual |
+| `ne` | `active ne false` | Distinto |
+| `co` | `emails.value co "@example.com"` | Contiene |
+| `sw` | `userName sw "b"` | Empieza por |
+| `ew` | `userName ew "sen"` | Termina en |
+| `gt` | `meta.lastModified gt "2024-01-01T00:00:00Z"` | Mayor que |
+| `ge` | `meta.lastModified ge "2024-01-01T00:00:00Z"` | Mayor o igual que |
+| `lt` | `meta.lastModified lt "2024-01-01T00:00:00Z"` | Menor que |
+| `le` | `meta.lastModified le "2024-01-01T00:00:00Z"` | Menor o igual que |
+| `pr` | `phoneNumbers pr` | El atributo está presente |
+
+## Expresiones compuestas
+
+```
+GET /scim/v2/Users?filter=active eq true and userType eq "Employee"
+GET /scim/v2/Users?filter=active eq true or userType eq "Contractor"
+GET /scim/v2/Users?filter=not (userName eq "bjensen")
+```
+
+## Filtros de ruta de valor (subfiltros de atributos)
+
+Usa corchetes para filtrar dentro de un atributo multivaluado:
+
+```
+GET /scim/v2/Users?filter=emails[type eq "work" and value co "@example.com"]
+GET /scim/v2/Groups?filter=members[value eq "user-123"]
+```
+
+## Búsqueda mediante POST
+
+Para filtros largos o complejos, usa el endpoint `.search` y evita los límites de longitud de las URL:
+
+```sh
+POST /scim/v2/Users/.search
+Content-Type: application/scim+json
+
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:SearchRequest"],
+  "filter": "emails[type eq \"work\"] and active eq true",
+  "sortBy": "userName",
+  "sortOrder": "ascending",
+  "startIndex": 1,
+  "count": 50
+}
+```
+
+## Ordenación y paginación
+
+```
+GET /scim/v2/Users?sortBy=userName&sortOrder=ascending&startIndex=1&count=25
+```
+
+`startIndex` empieza en 1. La respuesta incluye `totalResults`, `startIndex` e `itemsPerPage`.
+
+## Notas para implementar un almacén
+
+El servidor analiza el filtro y lo convierte en una `resource.FilterExpression`, que pasa en `store.ListParams.Filter`. Los almacenes que no puedan trasladar el filtro a la base de datos deben aplicarlo ellos mismos, por ejemplo con `store.ClientFilter`, que filtra, ordena y pagina dentro del proceso con el evaluador integrado.

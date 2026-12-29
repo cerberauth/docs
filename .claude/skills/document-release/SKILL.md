@@ -59,8 +59,8 @@ of the security tools. Set `OUT` to your scratchpad: the reports go there.
      CLI flags, `<TOOL>_*` env vars, `yaml:` config keys and endpoints. For a
      library (no root `main.go`) it also lists the exported Go API, such as
      `Engine.Checks`;
-   - **the ones documented in English but not in French**, when the tool has
-     `docs/fr/` pages;
+   - **the ones documented in English but not in French or Spanish**, when the
+     tool has `docs/fr/` or `docs/es/` pages;
    - **the removed identifiers that the docs still mention;**
    - **for the security tools, `scripts/cli-sync.mjs`** run against the tag,
      which is exported to `$OUT/src/`.
@@ -76,9 +76,9 @@ of the security tools. Set `OUT` to your scratchpad: the reports go there.
    gh pr view 156 --repo cerberauth/stubidp --json title,body
    ```
 
-4. **Update the pages** of `docs/en/<tool>/` and, when they exist, `docs/fr/<tool>/`,
-   following CONTRIBUTING.md (page structure, absolute `/docs/` and `/fr/docs/`
-   links). Then re-run `review` until each remaining identifier is either
+4. **Update the pages** of `docs/en/<tool>/` and, when they exist, `docs/fr/<tool>/`
+   and `docs/es/<tool>/`, following CONTRIBUTING.md (page structure, absolute
+   `/docs/`, `/fr/docs/` and `/es/docs/` links). Then re-run `review` until each remaining identifier is either
    documented or deliberately left out (internal, test-only). Run the CI checks:
 
    ```bash

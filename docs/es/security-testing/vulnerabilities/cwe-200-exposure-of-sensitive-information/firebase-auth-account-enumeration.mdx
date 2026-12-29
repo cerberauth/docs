@@ -1,0 +1,47 @@
+---
+title: "Firebase Authentication: enumeración de cuentas mediante errores distintos"
+description: "Los endpoints de autenticación distinguen entre correos registrados y no registrados (EMAIL_NOT_FOUND frente a INVALID_PASSWORD, o un indicador 'registered' en createAuthUri), lo que permite a un atacante enumerar cuentas. Se sondea solo con identificadores aleatorios o desechables."
+vulnerability:
+  finding: "auth-account-enumeration"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-204: Observable Response Discrepancy","href":"https://cwe.mitre.org/data/definitions/204.html"}]
+  capec: [{"text":"CAPEC-580: System Footprinting","href":"https://capec.mitre.org/data/definitions/580.html"}]
+  checks: {"baasguard":["firebase.auth.account_enumeration"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","enumeration"]
+---
+Los endpoints de autenticación distinguen entre correos registrados y no registrados (EMAIL_NOT_FOUND frente a INVALID_PASSWORD, o un indicador 'registered' en createAuthUri), lo que permite a un atacante enumerar cuentas. Se sondea solo con identificadores aleatorios o desechables.
+
+## Ejemplo
+
+El código de error distingue una dirección registrada de una desconocida:
+
+```bash
+$ curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=<api-key>" \
+    -H "Content-Type: application/json" \
+    -d '{"email":"alice@example.com","password":"x","returnSecureToken":true}'
+{ "error": { "message": "INVALID_PASSWORD" } }      # the account exists
+{ "error": { "message": "EMAIL_NOT_FOUND" } }       # it does not
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los atacantes elaboran listas de cuentas válidas para atacarlas con credential stuffing, phishing y abuso del restablecimiento de contraseña, y pueden confirmar que una persona concreta usa el servicio.
+
+## ¿Cómo remediarla?
+
+Activa la protección contra la enumeración de correos en los ajustes de Authentication, para que los endpoints devuelvan el mismo error genérico exista o no la cuenta. Limita la tasa de inicio de sesión y registro en tus propios flujos.

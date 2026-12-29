@@ -1,0 +1,105 @@
+---
+title: Referencia de la CLI
+description: Vista general de todos los comandos de la CLI de VulnAPI.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid } from '@/components/docs';
+
+La CLI `vulnapi` abarca el escaneo de seguridad de API, el descubrimiento y las utilidades de JWT.
+
+<CardGrid>
+  <LinkCard title="scan curl" description="Escanea un único endpoint de API con opciones al estilo de curl." href="/es/docs/vulnapi/reference/cli/scan-curl/" />
+  <LinkCard title="scan openapi" description="Escanea todos los endpoints definidos en una especificación OpenAPI." href="/es/docs/vulnapi/reference/cli/scan-openapi/" />
+  <LinkCard title="scan graphql" description="Escanea un endpoint GraphQL." href="/es/docs/vulnapi/reference/cli/scan-graphql/" />
+  <LinkCard title="discover api" description="Descubre rutas conocidas y huellas tecnológicas de una API." href="/es/docs/vulnapi/reference/cli/discover-api/" />
+  <LinkCard title="discover domain" description="Descubre endpoints de API en los subdominios habituales." href="/es/docs/vulnapi/reference/cli/discover-domain/" />
+  <LinkCard title="jwt generate" description="Genera un nuevo JWT a partir de un token existente con otro algoritmo o clave." href="/es/docs/vulnapi/reference/cli/jwt-generate/" />
+  <LinkCard title="config" description="Valida y muestra el archivo de configuración." href="/es/docs/vulnapi/reference/configuration-file/#comandos" />
+  <LinkCard title="serve" description="Obsoleto: el servidor HTTP de VulnAPI se ha eliminado." href="/es/docs/vulnapi/reference/cli/serve/" />
+</CardGrid>
+
+## Uso global
+
+```sh
+vulnapi <command> [flags]
+vulnapi --help
+vulnapi version
+```
+
+Todos los comandos terminan con `0` si tienen éxito y con un valor distinto de cero si hay un error.
+
+## Opciones globales
+
+| Opción | Descripción |
+|---|---|
+| `--config <path>` | Archivo de configuración (de forma predeterminada `vulnapi.yaml` o `.vulnapi.yaml` en el directorio de trabajo, variable de entorno `VULNAPI_CONFIG`). Consulta el [archivo de configuración](/es/docs/vulnapi/reference/configuration-file/) |
+| `--env <name>` | Entorno del archivo de configuración que se aplica (variable de entorno `VULNAPI_ENV`) |
+| `--sqa-opt-out` | Desactiva las estadísticas de uso anónimas y el envío de informes de fallos |
+| `-h, --help` | Muestra la ayuda de cualquier comando |
+| `-v, --version` | Imprime la versión y termina |
+
+## Opciones comunes
+
+Todos los comandos `scan` y `discover` comparten estas opciones. Las opciones del cliente HTTP siguen las mismas convenciones que `curl`.
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--rate <rate>` | `` | Límite de tasa de solicitudes (por ejemplo, `10/s`, `1/m`) |
+| `-x, --proxy <url>` | `` | URL del proxy para todas las solicitudes |
+| `-H, --header <header>` | `` | Cabecera que se incluye en las solicitudes (repetible) |
+| `-b, --cookie <cookie>` | `` | Cookie que se incluye en las solicitudes (repetible) |
+| `-u, --user <user:pass>` | `` | Usuario y contraseña para la autenticación HTTP Basic |
+| `--basic` | `` | Usa autenticación HTTP Basic (se usa con `-u`) |
+| `--digest` | `` | Usa autenticación HTTP Digest (se usa con `-u`) |
+| `--scans <scan-id>` | `` | Ejecuta solo determinados escaneos (repetible; admite comodines como `jwt.*`) |
+| `--exclude-scans <scan-id>` | `` | Excluye determinados escaneos (repetible; mismos patrones que `--scans`) |
+| `--jwt-secret <secret>` | `` | Secreto HMAC conocido del JWT que se está probando; se usa para volver a firmar los tokens modificados |
+| `--jwt-other-audience-token <token>` | `` | JWT con firma válida emitido para otra audiencia, que envía `jwt.audience_not_validated` |
+| `--jwt-other-issuer-token <token>` | `` | JWT con firma válida emitido por otro emisor del mismo proveedor de identidad, que envía `jwt.issuer_not_validated` |
+| `--jwt-max-lifetime <duration>` | `24h` | Vida útil del JWT a partir de la cual `jwt.long_lifetime` notifica el token |
+| `--report-format <format>` | `json` | Formato para `--report-url`: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--report-url <url>` | `` | URL a la que se envía el informe (HTTP `POST`) |
+| `--no-progress` | `false` | Desactiva la barra de progreso |
+| `--severity-threshold <score>` | `1.0` | Puntuación CVSS a partir de la cual (inclusive) un hallazgo hace terminar con `1` y el informe va a stderr |
+| `--only-scans-above-threshold` | `false` | Ejecuta solo las comprobaciones que podrían alcanzar `--severity-threshold`; termina con error ante cualquier hallazgo, ya que todas pueden alcanzarlo |
+| `--allow-unsafe-methods` | `false` | Permite que las comprobaciones envíen métodos HTTP no seguros (`POST`, `PUT`, `PATCH`, `DELETE`) con credenciales válidas |
+| `--format <format>` | `terminal` | Formato de visualización en la terminal: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--no-color` | `` | Desactiva los colores ANSI en la salida de la terminal |
+| `--output <path>` | `` | Ruta de un archivo en el que escribir además el informe, en el formato de `--output-format` |
+| `--output-format <format>` | `json` | Formato para `--output`: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
+| `--quiet` | `` | No muestra el informe en la terminal |
+| `--report-header <key=value>` | `` | Cabecera HTTP adicional para la solicitud a `--report-url` (repetible) |
+| `--show-all-findings` | `` | Muestra en stdout todos los hallazgos, no solo los vulnerables. `--output` y `--report-url` siempre incluyen todos los hallazgos |
+
+> **Obsoleto:** `--rate-limit` (`-r`) se ha sustituido por `--rate`. La opción antigua aún se acepta como alias.
+
+## Opciones de autenticación
+
+`scan openapi`, `scan curl` y `scan graphql` aceptan estas opciones para obtener la credencial que se va a probar. Consulta [Escaneo autenticado](/es/docs/vulnapi/authenticated-scanning/).
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--client-id <id>` | `` | ID de cliente OAuth2 (variable de entorno `VULNAPI_CLIENT_ID`) |
+| `--client-secret <secret>` | `` | Secreto de cliente OAuth2 (variable de entorno `VULNAPI_CLIENT_SECRET`) |
+| `--token-url <url>` | `` | Endpoint de token OAuth2, que sustituye al del esquema de seguridad |
+| `--oauth2-scope <scope>` | `` | Scope de OAuth2 que se solicita (repetible) |
+| `--oauth2-username <user>` | `` | Nombre de usuario para el flujo de contraseña de OAuth2 (variable de entorno `VULNAPI_OAUTH2_USERNAME`) |
+| `--oauth2-password <password>` | `` | Contraseña para el flujo de contraseña de OAuth2 (variable de entorno `VULNAPI_OAUTH2_PASSWORD`) |
+| `--login-command <command>` | `` | Comando que imprime el token en stdout |
+| `--login-url <url>` | `` | Endpoint de inicio de sesión que devuelve el token en JSON |
+| `--login-data <body>` | `` | Cuerpo que se envía a `--login-url` (JSON o codificado como formulario) |
+| `--login-token-field <path>` | `access_token` | Campo de la respuesta de inicio de sesión que contiene el token |
+| `--jwt-public-key <path-or-url>` | `` | Clave pública PEM del JWT que se está probando |
+
+## Comportamiento de salida
+
+Cuando al menos un hallazgo tiene una puntuación CVSS igual o superior a `--severity-threshold`, los comandos `scan` terminan con el código `1` y escriben el informe en **stderr** en lugar de stdout, de modo que los pasos de CI/CD fallan sin necesidad de un script envoltorio. El umbral predeterminado es `1.0`. Cuando `--scans` selecciona las comprobaciones, cualquier hallazgo hace terminar con `1`, sea cual sea su puntuación.
+
+| Código | Significado |
+|---|---|
+| `0` | El escaneo terminó sin ningún hallazgo igual o superior a `--severity-threshold` |
+| `1` | Al menos un hallazgo alcanzó `--severity-threshold`, o el comando falló |
+
+Añade `--only-scans-above-threshold` para que, en su lugar, se omita antes del escaneo cualquier comprobación que no pueda alcanzar el umbral. Como todas las comprobaciones que se ejecutan pueden alcanzarlo, VulnAPI termina entonces con un valor distinto de cero ante cualquier hallazgo. Consulta [Ejecutar solo las comprobaciones que podrían alcanzar el umbral](/es/docs/vulnapi/reference/output-formats/#ejecutar-solo-las-comprobaciones-que-podrían-alcanzar-el-umbral).

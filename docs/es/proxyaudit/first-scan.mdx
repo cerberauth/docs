@@ -1,0 +1,107 @@
+---
+title: Tu primer escaneo
+description: Ejecuta tu primer escaneo de seguridad de un proxy inverso en menos de un minuto con proxyaudit scan.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+La forma más rápida de probar ProxyAudit es con `proxyaudit scan`. Apúntalo a la URL que sirve tu proxy inverso o gateway de API y empieza de inmediato a probar su configuración.
+
+<Aside type="caution">
+  Escanea únicamente sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+## Escaneo básico
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+Eso es todo. ProxyAudit envía unas pocas solicitudes por comprobación, lee el handshake TLS y las respuestas, e imprime un informe. Todas las comprobaciones son de solo lectura: no hay fuerza bruta ni cambios de estado.
+
+## Indicar el motor del proxy
+
+ProxyAudit detecta el motor que hay delante del objetivo. Cuando no puede, o para probar las reglas de uno concreto, pasa `--engine`:
+
+```bash
+proxyaudit scan https://proxy.example.com --engine nginx
+```
+
+## Ejecutar las comprobaciones agresivas
+
+Las comprobaciones de envenenamiento de caché y de engaño de caché confirman un hallazgo colocando contenido en la caché compartida, por lo que solo se ejecutan con `--aggressive`:
+
+```bash
+proxyaudit scan https://staging.example.com --aggressive
+```
+
+## Leer el informe
+
+Cuando termina el escaneo, ProxyAudit imprime un informe como este:
+
+```
+Reverse Proxy Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://proxy.example.com/
+  Tool:       proxyaudit 0.4.0
+  Scan date:  2026-12-15T07:59:03Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         0
+  MEDIUM       0
+  LOW          1
+  INFO         0
+──────────────────────────────
+  Total        1
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  31 run, 14 skipped, 0 errored
+
+LOW FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Server header discloses software name and version
+    CWE:        CWE-200 – Exposure of Sensitive Information
+    CVSS 4.0:   3.1  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N
+    OWASP:      API7:2023
+    Status:     active
+    Tags:       headers, disclosure
+    Evidence:   evidence=Server: nginx/1.25.3
+
+    Description
+      The Server response header identifies the fronting software and its
+      version, helping an attacker target known vulnerabilities.
+```
+
+| Campo | Qué significa |
+|--------|---------------|
+| **Title** | La configuración incorrecta encontrada, agrupada por nivel de riesgo: Critical / High / Medium / Low / Info |
+| **CWE** | La debilidad CWE de la configuración incorrecta |
+| **CVSS 4.0** | Puntuación numérica de 0.0 a 10.0 y su vector |
+| **OWASP** | La categoría del OWASP API Security Top 10 |
+| **Evidence** | Lo que ProxyAudit observó en la respuesta |
+| **Description** | Una breve descripción del hallazgo |
+
+<Aside type="tip">
+El resumen de la parte superior cuenta los hallazgos por nivel de riesgo. Empieza por ahí para saber rápidamente si el proxy tiene problemas críticos.
+</Aside>
+
+## ¿Sin hallazgos?
+
+Un escaneo sin hallazgos significa que ProxyAudit no ha encontrado ninguna de las configuraciones incorrectas que prueba. Es una buena señal, pero no una garantía: ProxyAudit prueba un conjunto concreto de [vulnerabilidades conocidas](/es/docs/proxyaudit/vulnerabilities/), y la línea de cobertura muestra cuántas comprobaciones se omitieron; algunas solo se aplican a objetivos HTTPS, a un motor determinado o con `--aggressive`.
+
+`proxyaudit scan` termina con `0` si no hay hallazgos, con `1` si los hay y con `2` si se produce un error de ejecución. Consulta la [referencia de la CLI](/es/docs/proxyaudit/reference/cli/scan/#códigos-de-salida).
+
+## Siguientes pasos
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/es/docs/proxyaudit/github-actions/" description="Automatiza los escaneos en cada pull request." />
+  <LinkCard title="Formatos de salida" href="/es/docs/proxyaudit/reference/output-formats/" description="Exporta los resultados como JSON, SARIF y más." />
+  <LinkCard title="Referencia de la CLI" href="/es/docs/proxyaudit/reference/cli/" description="Todas las opciones de escaneo y sus valores predeterminados." />
+  <LinkCard title="Vulnerabilidades" href="/es/docs/proxyaudit/vulnerabilities/" description="Todas las vulnerabilidades que comprueba ProxyAudit." />
+</CardGrid>

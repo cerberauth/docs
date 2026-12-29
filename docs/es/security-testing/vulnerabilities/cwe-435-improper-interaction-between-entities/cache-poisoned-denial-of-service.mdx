@@ -1,0 +1,59 @@
+---
+title: "Denegación de servicio por envenenamiento de caché (CPDoS)"
+description: "La caché almacena una petición que hace fallar al origen y después repite el error a los visitantes normales."
+vulnerability:
+  finding: "cache-poisoned-denial-of-service"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.cpdos"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["denial-of-service","cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+La denegación de servicio por envenenamiento de caché reproduce las tres variantes de la divulgación original de [CPDoS](https://cpdos.org/) de 2019: el atacante envía una petición que la caché acepta pero el origen rechaza, y la caché almacena el error resultante para el recurso real.
+
+## Ejemplo
+
+Una cabecera que la caché no incluye en la clave hace fallar al origen, y el error se almacena para la URL normal:
+
+```bash
+curl -i https://app.example.com/ -H "X-Oversize: $(head -c 20000 /dev/zero | tr '\0' A)"
+# HTTP/2 400   cache-status: stored
+curl -i https://app.example.com/       # every visitor now gets the 400
+```
+
+## ¿Cuál es el impacto?
+
+La página deja de estar disponible para todos los visitantes hasta que expire la entrada de caché, con una sola petición del atacante.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Cada variante es una pareja de envenenar y confirmar: provocar un error del origen y comprobar después que una petición **normal** posterior recibe el mismo error.
+
+- **HTTP Header Oversize (HHO)**: un bloque de cabeceras desmesurado que la caché acepta pero el límite menor del origen rechaza. Solo se notifica cuando el error sigue sirviéndose un par de segundos después.
+- **HTTP Method Override (HMO)**: una cabecera de sobrescritura del método (`X-HTTP-Method-Override`, `X-Method-Override` o `X-HTTP-Method`) con el valor `DELETE`, `PUT` o `PATCH` que el origen respeta y la caché ignora. La severidad aumenta cuando el estado resultante no tiene semántica de caché por defecto según RFC 9110 sección 15.1.
+- **HTTP Meta Character (HMC)**: un carácter de control (NUL, CR o LF) inyectado en el valor de un parámetro de consulta existente, que el origen rechaza mientras la caché usa solo la ruta en la clave. Necesita un recurso con al menos un parámetro de consulta.
+
+La comprobación se detiene tras la primera variante confirmada por recurso.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## ¿Cómo remediarla?
+
+No cachees las respuestas de error, o hazlo solo durante muy poco tiempo. Haz que la caché y el origen apliquen los mismos límites de tamaño de cabeceras, ignora o elimina en el borde las cabeceras de sobrescritura del método y valida la entrada antes de que la caché decida almacenar la respuesta.
+
+## Referencias
+
+- [CPDoS: Cache-Poisoned Denial-of-Service](https://cpdos.org/)

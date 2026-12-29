@@ -1,0 +1,209 @@
+---
+title: Probar la seguridad de JWT
+description: Sondea un servidor en busca de vulnerabilidades habituales de JWT y genera tokens de explotación para pruebas manuales.
+---
+
+import { Aside, Tabs, TabItem, LinkCard } from '@/components/docs';
+
+JWTop ofrece dos herramientas complementarias para las pruebas de seguridad de JWT: `jwtop crack` sondea automáticamente un servidor en funcionamiento, mientras que `jwtop exploit` genera tokens modificados para la inspección manual o para pruebas concretas.
+
+<Aside type="caution">
+  Usa estas herramientas únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+## Escaneo automatizado del servidor
+
+`jwtop crack` envía una prueba por cada técnica de explotación conocida e informa de cuáles acepta el servidor.
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected
+```
+
+Salida de ejemplo:
+
+```
+[+] algnone (none)              200  VULNERABLE
+[ ] algnone (NONE)              401
+[ ] algnone (None)              401
+[ ] algnone (nOnE)              401
+[ ] blanksecret                 401
+[ ] nullsig                     401
+[-] hmacconfusion               skipped (no public key provided)
+[-] psychicsig                  skipped (ECDSA-only exploit)
+[ ] kidinjection (sql)          401
+[ ] kidinjection (path)         401
+[-] jwkinjection                skipped (jwk injection not applicable for HS256)
+[-] secret                      skipped (not found in dictionary)
+```
+
+Una línea `[+]` significa que el servidor aceptó el exploit. El código de salida `0` indica que al menos un exploit tuvo éxito; `1`, que ninguno lo tuvo.
+
+**Incluye una clave pública para activar la prueba hmacconfusion:**
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected \
+  --key /path/to/public.pem
+
+jwtop crack $TOKEN --url https://api.example.com/protected \
+  --key https://example.com/public.pem
+```
+
+**Añade una lista personalizada de secretos:**
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected \
+  --wordlist /path/to/secrets.txt
+```
+
+**El objetivo espera el JWT en un lugar distinto de la cabecera Authorization:**
+
+```sh
+# Cookie
+jwtop crack $TOKEN --url https://api.example.com/protected --token-in cookie --token-name session
+
+# Query parameter
+jwtop crack $TOKEN --url https://api.example.com/protected --token-in query --token-name access_token
+
+# Form-encoded POST body
+jwtop crack $TOKEN --url https://api.example.com/protected --token-in body --token-name jwt
+```
+
+Consulta la [referencia de `crack`](/es/docs/jwtop/reference/cli/crack/#colocar-el-jwt-en-otro-lugar) para ver todas las opciones de `--token-in`.
+
+## Tokens de explotación manual
+
+Usa `jwtop exploit` cuando necesites un token modificado concreto para una prueba específica, para un informe o para un caso en el que el servidor exija un formato de solicitud no estándar.
+
+**Omisión con alg=none:**
+
+```sh
+# Single variant
+jwtop exploit algnone $TOKEN
+
+# All four capitalisation variants (one per line)
+jwtop exploit algnone --all $TOKEN
+```
+
+**Secreto HMAC vacío:**
+
+```sh
+jwtop exploit blanksecret $TOKEN
+```
+
+**Firma nula (alg sin cambios):**
+
+```sh
+jwtop exploit nullsig $TOKEN
+```
+
+**Confusión HMAC (clave pública como secreto):**
+
+```sh
+jwtop exploit hmacconfusion $TOKEN --key /path/to/public.pem
+jwtop exploit hmacconfusion $TOKEN --key https://example.com/public.pem
+```
+
+**Firma psíquica (firma ECDSA compuesta solo de ceros, CVE-2022-21449):**
+
+```sh
+jwtop exploit psychicsig $TOKEN
+```
+
+**Inyección en la cabecera kid:**
+
+```sh
+# SQL injection variant
+jwtop exploit kidinjection --mode sql $TOKEN
+
+# Path traversal variant
+jwtop exploit kidinjection --mode path $TOKEN
+
+# Command injection variant (targets servers that shell out using kid)
+jwtop exploit kidinjection --mode command $TOKEN
+jwtop exploit kidinjection --mode command --all $TOKEN  # every shell payload variant
+
+# LDAP injection variant (targets servers that use kid in an LDAP lookup)
+jwtop exploit kidinjection --mode ldap $TOKEN
+jwtop exploit kidinjection --mode ldap --all $TOKEN  # every LDAP payload variant
+```
+
+**Inyección en la cabecera JWK (clave autofirmada, CVE-2018-0114):**
+
+```sh
+jwtop exploit jwkinjection $TOKEN
+jwtop exploit jwkinjection $TOKEN --alg ES256
+```
+
+**Fuerza bruta del secreto HMAC:**
+
+```sh
+jwtop exploit weaksecret $TOKEN
+jwtop exploit weaksecret $TOKEN --wordlist /path/to/secrets.txt
+```
+
+## Usar tokens de explotación en scripts
+
+Guarda la salida y envíala como bearer token:
+
+```sh
+EXPLOITED=$(jwtop exploit algnone $TOKEN)
+curl -si -H "Authorization: Bearer $EXPLOITED" https://api.example.com/protected \
+  | head -1
+```
+
+## En GitHub Actions
+
+Ejecuta automáticamente un escaneo de vulnerabilidades en cada pull request:
+
+<Tabs>
+  <TabItem label="cerberauth/jwtop-action">
+
+```yaml
+name: JWT security scan
+on:
+  pull_request:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: cerberauth/jwtop-action@v1
+        with:
+          args: crack ${{ secrets.TEST_TOKEN }} --url ${{ vars.API_URL }}/protected
+```
+
+  </TabItem>
+  <TabItem label="CLI">
+
+```yaml
+name: JWT security scan
+on:
+  pull_request:
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install jwtop
+        run: go install github.com/cerberauth/jwtop@latest
+
+      - name: Scan JWT vulnerabilities
+        run: |
+          if jwtop crack "$TOKEN" --url "$API_URL/protected"; then
+            echo "::error::JWT vulnerability detected"
+            exit 1
+          fi
+        env:
+          TOKEN: ${{ secrets.TEST_TOKEN }}
+          API_URL: ${{ vars.API_URL }}
+```
+
+  </TabItem>
+</Tabs>
+
+<LinkCard title="Guía de GitHub Actions" description="Referencia completa para usar jwtop en CI/CD." href="/es/docs/jwtop/github-actions/" />
+
+## Ver también
+
+- [Referencia de `crack`](/es/docs/jwtop/reference/cli/crack/)
+- [Referencia de `exploit`](/es/docs/jwtop/reference/cli/exploit/)

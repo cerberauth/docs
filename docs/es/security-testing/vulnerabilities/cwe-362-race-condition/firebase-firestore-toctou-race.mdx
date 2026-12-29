@@ -1,0 +1,51 @@
+---
+title: "Firebase Firestore: condición de carrera TOCTOU basada en get()"
+description: "Las reglas que condicionan el acceso a un get() de otro documento son susceptibles de condiciones de carrera, pero explotarlas de verdad es destructivo y poco fiable en caja negra. Se notifica solo como elemento de revisión manual."
+vulnerability:
+  finding: "firestore-toctou-race"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-367: Time-of-check Time-of-use (TOCTOU) Race Condition","href":"https://cwe.mitre.org/data/definitions/367.html"}]
+  capec: [{"text":"CAPEC-29: Leveraging Time-of-Check and Time-of-Use (TOCTOU) Race Conditions","href":"https://capec.mitre.org/data/definitions/29.html"}]
+  checks: {"baasguard":["firebase.firestore.toctou_race"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","race-condition"]
+---
+Las reglas que condicionan el acceso a un get() de otro documento son susceptibles de condiciones de carrera, pero explotarlas de verdad es destructivo y poco fiable en caja negra. Se notifica solo como elemento de revisión manual.
+
+## Ejemplo
+
+Una regla que depende de un `get()` de otro documento se evalúa en el momento de la escritura, pero el documento puede cambiar en una escritura concurrente:
+
+```txt
+match /projects/{projectId}/files/{fileId} {
+  allow write: if get(/databases/$(database)/documents/projects/$(projectId))
+                    .data.members[request.auth.uid] == true;
+}
+// The member is removed in one request while their write is in flight in another
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+Es un elemento de revisión manual, ya que no se puede explotar una condición de carrera de forma segura contra un backend en producción. Revisa todas las reglas que dependan de `get()` o `exists()` sobre un documento que puedan cambiar otros.
+
+## ¿Cuál es el impacto?
+
+Un usuario al que se le acaba de revocar el acceso todavía puede completar una escritura que ya estaba autorizada, o dos peticiones pueden eludir conjuntamente un límite que la regla pretendía imponer. El impacto es bajo y depende de la regla.
+
+## ¿Cómo remediarla?
+
+Mantén los datos de autorización cerca de los datos que protegen, por ejemplo en claims personalizados, y usa transacciones o escrituras por lotes cuando varios documentos deban cambiar a la vez.

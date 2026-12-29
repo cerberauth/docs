@@ -1,0 +1,69 @@
+---
+title: Probar el envenenamiento y el engaño de caché
+description: Ejecuta las comprobaciones agresivas de cache-detective contra un objetivo en funcionamiento e interpreta los resultados.
+---
+
+import { Aside } from '@/components/docs';
+
+<Aside type="caution">
+  Usa `--aggressive` únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar. Un resultado positivo significa que la prueba acaba de demostrar que puede colocar contenido en una caché compartida que se puede servir a otros usuarios.
+</Aside>
+
+## Ejecutar las comprobaciones agresivas
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+Esto activa las comprobaciones de [envenenamiento de caché](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/unkeyed-input-cache-poisoning/) y de [engaño de caché](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/): búsqueda de entradas que no forman parte de la clave (cabeceras, cookies, parámetros de consulta), engaño de caché, análisis de delimitadores y normalización, almacenamiento en caché de respuestas de error, response splitting mediante la manipulación de la clave de caché y Cache-Poisoned Denial of Service (CPDoS). Las demás comprobaciones (capacidad de almacenamiento en caché, estado de la caché en vivo, identificación de la CDN, clave de caché y Vary, consistencia de las respuestas) se ejecutan con independencia de `--aggressive`.
+
+## Limitar el volumen de solicitudes
+
+Cada comprobación agresiva envía solicitudes adicionales al objetivo en funcionamiento. `--max-aggressive-requests` (predeterminado `10`) es un límite estricto por recurso, que se aplica incluso con `--aggressive` activado:
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --max-aggressive-requests 4
+```
+
+## Probar el engaño de caché en un endpoint autenticado
+
+El engaño de caché es más peligroso en los endpoints que sirven contenido propio de cada usuario. Pasa credenciales para que la prueba acceda al endpoint como lo haría un usuario con la sesión iniciada:
+
+```sh
+cache-detective scan --url https://staging.example.com/account --aggressive \
+  --bearer "$TOKEN"
+```
+
+Si la respuesta se sirve igual (y se puede almacenar en caché) bajo una URL que confunde la ruta, como `/account.js` o `/account/nonexistent.css`, verás un hallazgo **Cache deception via path confusion** (severidad alta, CWE-524). Si usas credenciales, comprueba también si aparece **Authenticated response marked cacheable** (consulta el [análisis de la capacidad de almacenamiento en caché](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/authenticated-response-cacheable/)): esa comprobación se ejecuta de forma predeterminada, sin `--aggressive`, porque es un análisis pasivo de la respuesta que ha recibido tu propia solicitud.
+
+## Buscar más allá de las cabeceras incluidas
+
+La búsqueda de entradas que no forman parte de la clave también sondea cookies y parámetros de consulta con sus propias listas de palabras predeterminadas, y `--unkeyed-wordlist` permite completar las tres con nombres candidatos propios de tu aplicación:
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-wordlist wordlist.txt
+```
+
+Como `--max-aggressive-requests` se reparte entre las tres superficies (las cabeceras se exploran antes que las cookies y estas antes que los parámetros de consulta), auméntalo cuando uses una lista de palabras personalizada grande; consulta la [sección de `scan` sobre la lista de palabras para entradas fuera de la clave](/es/docs/cache-detective/reference/cli/scan/#lista-de-palabras-para-entradas-fuera-de-la-clave).
+
+## Aislamiento mediante cache-buster
+
+Los pares de solicitudes de envenenamiento y confirmación (búsqueda de entradas fuera de la clave, caché de respuestas de error, response splitting, CPDoS) se envían a una URL o cabecera aislada con un cache-buster distinto en cada intento, en lugar de a la URL canónica del recurso, de modo que confirmar un hallazgo nunca deja envenenada para otros visitantes la entrada de caché real del recurso. Si la caché de un objetivo elimina de su clave los parámetros de consulta (o, con menos frecuencia, las cabeceras que no reconoce), cambia de modo:
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --cache-buster-mode header
+```
+
+Consulta las [opciones de cache-buster de `scan`](/es/docs/cache-detective/reference/cli/scan/#aislamiento-mediante-cache-buster) para `--cache-buster-param`/`--cache-buster-header`.
+
+## Interpretar un hallazgo
+
+```sh
+cache-detective scan --url https://staging.example.com/poison --aggressive --show-all-findings
+```
+
+Un hallazgo **Unkeyed header injection via X-Forwarded-Host** significa que un valor marcador enviado en esa cabecera se reflejó en la respuesta y que una solicitud posterior completamente normal recibió la misma respuesta envenenada. Es la prueba de que la cabecera no forma parte de la clave de caché en tu capa de CDN o proxy inverso: cualquier atacante que pueda llegar al endpoint puede colocar contenido arbitrario para otros visitantes hasta que la entrada de caché caduque o se purgue.
+
+## Integración con CI
+
+Consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#hacer-fallar-la-compilación-ante-un-hallazgo-concreto) para bloquear una compilación ante un hallazgo concreto del modo agresivo.

@@ -1,0 +1,42 @@
+---
+title: "Falta la cabecera Referrer-Policy"
+description: "La respuesta no define una cabecera Referrer-Policy, así que los navegadores deciden cuánta parte de la URL enviar a otros sitios."
+vulnerability:
+  finding: "missing-referrer-policy"
+  severity: "Info"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"proxyaudit":["proxy.headers.referrer_policy"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+La cabecera `Referrer-Policy` controla cuánta parte de la URL de la página envía el navegador en la cabecera `Referer` cuando un usuario sigue un enlace o carga un recurso de otro sitio.
+
+## Ejemplo
+
+Sin una política, el navegador envía a otros sitios la URL completa, incluidos los tokens de la cadena de consulta:
+
+```http
+# page: https://app.example.com/reset?token=abc123
+# clicking a link to https://other.example sends
+Referer: https://app.example.com/reset?token=abc123
+```
+
+## ¿Cuál es el impacto?
+
+Las URL que contienen identificadores, tokens o términos de búsqueda pueden filtrarse a terceros. El hallazgo es informativo.
+
+## ¿Cómo detectarla?
+
+### Con ProxyAudit
+
+Comprueba la presencia de una cabecera `Referrer-Policy`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Añade `Referrer-Policy: strict-origin-when-cross-origin`, o un valor más estricto como `no-referrer`, según lo que la aplicación necesite compartir.

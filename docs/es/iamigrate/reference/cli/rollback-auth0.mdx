@@ -1,0 +1,37 @@
+---
+title: rollback auth0
+description: Elimina de un tenant de Auth0 los usuarios de un archivo CMF.
+---
+
+Elimina del tenant los usuarios de un archivo CMF, cada uno por el `user_id` que le dio `import auth0`: el que figure en `target_ids` de `--report` y, si no, aquel al que lleva su registro CMF (`auth0|` seguido de su `target_ids.auth0` o, en su defecto, de su `source_id`). Antes se comprueba que cada usuario exista; el que no exista figura como `not found`. No se elimina nada más, y nunca una conexión completa.
+
+Úsalo para limpiar un ensayo o una migración fallida. Con `--report`, solo se eliminan los usuarios que creó esa importación, no los que ya encontró allí.
+
+## Uso
+
+```sh
+# list what would be deleted
+iamigrate rollback auth0 --in users.cmf.jsonl.gz --report import-report.json --dry-run --domain your-tenant.us.auth0.com --token $AUTH0_TOKEN
+# delete
+iamigrate rollback auth0 --in users.cmf.jsonl.gz --report import-report.json --domain your-tenant.us.auth0.com --token $AUTH0_TOKEN
+```
+
+Una eliminación real pide confirmación. Cuando no se ejecuta de forma interactiva (en CI o con stdin redirigido), pasa `--yes`.
+
+El token necesita los scopes `read:users` y `delete:users`. Las llamadas se ejecutan en el mismo grupo de workers que la fase de organizaciones y roles de la importación, que retrocede ante los límites de tasa de Auth0.
+
+El informe de la reversión, `rollback-report.json` junto a `--in` salvo que `--out` indique otra cosa, enumera los usuarios `deleted` (con su ID de destino), `not_found` y `failed` (con el error). En una simulación (dry run), `deleted` enumera los usuarios que se eliminarían.
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--report` | `import-report.json` de la importación que se deshace: solo se eliminan sus usuarios `succeeded`, por sus `target_ids` (opcional) |
+| `--out` | Ruta de salida de `rollback-report.json` (predeterminada: junto a `--in`) |
+| `--dry-run` | Enumera los usuarios que se eliminarían, sin eliminarlos |
+| `--yes`, `-y` | Elimina sin pedir confirmación (obligatoria cuando no se ejecuta de forma interactiva) |
+| `--domain` | Dominio del tenant de Auth0 (o `$AUTH0_DOMAIN`) |
+| `--token` | Token de la Management API de Auth0 (o `$AUTH0_TOKEN`) |
+| `--client-id` | ID de cliente de la aplicación Machine-to-Machine (o `$AUTH0_CLIENT_ID`). No se puede combinar con `--token`. |
+| `--client-secret` | Secreto de cliente de la aplicación Machine-to-Machine (o `$AUTH0_CLIENT_SECRET`) |

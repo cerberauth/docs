@@ -1,0 +1,171 @@
+---
+title: scan
+description: Analiza la capacidad de almacenamiento en caché y el comportamiento de la caché en vivo de una o varias URL.
+sidebar:
+  order: 2
+---
+
+import { Aside } from '@/components/docs';
+
+Sondea una o varias URL para determinar si cada respuesta se puede almacenar en caché según la semántica HTTP (RFC 9111), si realmente se está almacenando y cómo trata la clave de caché la CDN o el proxy inverso que hay delante.
+
+## Uso
+
+```sh
+cache-detective scan --url <url> [flags]
+cache-detective scan --list <file> | --sitemap <url> | --har <file> [flags]
+cache-detective scan --url <url> --crawl [flags]
+```
+
+## Selección de recursos
+
+Hay que definir exactamente una de estas opciones:
+
+| Opción | Descripción |
+|---|---|
+| `--url` | Una sola URL objetivo que se escanea |
+| `--list` | Ruta de una lista de URL, una por línea (las líneas que empiezan por `#` son comentarios) |
+| `--sitemap` | URL de un `sitemap.xml` que se escanea (solo un `<urlset>` plano, no `<sitemapindex>`) |
+| `--har` | Ruta de un archivo `.har` del que importar solicitudes GET/HEAD |
+| `--crawl` | Rastrea enlaces del mismo origen a partir de `--url` en lugar de escanear solo esa URL |
+| `--crawl-delay` | Pausa entre las descargas de páginas durante `--crawl` |
+| `--har-replay-headers` | Reproduce las cabeceras y cookies registradas en la solicitud de cada entrada de `--har` (incluidos los tokens de sesión de la captura); `--header`/`--cookie`/`--bearer` explícitos siguen teniendo prioridad por nombre |
+| `--rate-limit` | Número máximo de solicitudes de prueba por segundo entre todos los recursos concurrentes (0 = sin límite) |
+
+### Opciones específicas del rastreo
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--path-prefix` | *(ninguno)* | Restringe `--crawl` a las URL que están bajo este prefijo de ruta |
+| `--max-pages` | `50` | Número máximo de páginas que se descubren con `--crawl` |
+| `--respect-robots` | `true` | Respeta las reglas `Disallow` de `robots.txt` para `*` durante `--crawl` |
+
+```sh
+cache-detective scan --url https://example.com/ --crawl --path-prefix /blog --max-pages 100
+```
+
+## Configuración de las solicitudes
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--method` | `GET` | Método HTTP que se prueba |
+| `--header` | *(ninguno)* | Cabecera de solicitud personalizada `"Name=Value"` (repetible) |
+| `--cookie` | *(ninguno)* | Cookie `"name=value"` que se envía con cada solicitud (repetible) |
+| `--bearer` | *(ninguno)* | Bearer token para las pruebas de caché autenticadas |
+| `--auth-profiles` | *(ninguno)* | Ruta de un archivo JSON que asocia cada origen objetivo (`scheme://host[:port]`) con sus cabeceras, cookies y bearer token, con prioridad sobre `--header`/`--cookie`/`--bearer` en los recursos que coincidan |
+| `--max-retries` | `0` | Número máximo de reintentos por solicitud de prueba ante fallos transitorios (`0` = sin reintentos) |
+| `--retry-delay` | `500ms` | Pausa base entre reintentos (aumenta con backoff y respeta `Retry-After`) |
+| `--requests` | `3` | Solicitudes de prueba que se envían por recurso para detectar el estado de la caché en vivo |
+| `--interval` | `500ms` | Pausa entre solicitudes de prueba consecutivas al mismo recurso |
+| `--timeout` | `15s` | Tiempo de espera por solicitud |
+| `--stale-window-max-wait` | `30s` | Tiempo máximo que se espera a que un recurso entre en su ventana stale-while-revalidate declarada antes de desistir de confirmarla activamente |
+| `--budget` | `0` | Número máximo de solicitudes que puede enviar el escaneo, empezando por las comprobaciones más baratas y útiles (`0` = sin límite) |
+| `--max-concurrency` | número de CPU | Número máximo de comprobaciones concurrentes |
+| `--max-resource-concurrency` | número de CPU | Número máximo de recursos concurrentes por comprobación |
+
+```sh
+cache-detective scan --url https://example.com/account \
+  --bearer "$TOKEN" \
+  --cookie "session=abc123" \
+  --header "X-Api-Version=2"
+```
+
+### Perfiles de autenticación por objetivo
+
+`--header`, `--cookie` y `--bearer` aplican las mismas credenciales a todos los recursos del escaneo. Cuando una ejecución con `--list`, `--sitemap`, `--har` o `--crawl` abarca varios hosts que necesitan credenciales distintas, usa en su lugar `--auth-profiles`: un archivo JSON que asocia el origen de cada objetivo con sus propias cabeceras, cookies o bearer token. Un recurso cuyo origen no tenga ninguna entrada recurre a `--header`/`--cookie`/`--bearer`.
+
+```json title="auth-profiles.json"
+{
+  "https://api.example.com": {
+    "bearer": "eyJhbGciOi...",
+    "headers": { "X-Api-Version": ["2"] }
+  },
+  "https://admin.example.com": {
+    "cookies": { "session": "abc123" }
+  }
+}
+```
+
+```sh
+cache-detective scan --list urls.txt --auth-profiles auth-profiles.json
+```
+
+## Pruebas de seguridad
+
+<Aside type="caution">
+  `--aggressive` busca envenenamiento y engaño de caché: un resultado positivo significa que la prueba acaba de demostrar que puede colocar contenido en una caché compartida que se puede servir a otros usuarios. Ejecútalo únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--aggressive` | `false` | Activa las pruebas de envenenamiento y engaño de caché |
+| `--max-aggressive-requests` | `10` | Límite estricto de solicitudes de prueba adicionales por recurso para las comprobaciones de `--aggressive` (y la comprobación de solo lectura de la clave vary), incluso con `--aggressive` activado |
+| `--cache-buster-mode` | `query` | Cómo aíslan las comprobaciones de `--aggressive` las solicitudes de envenenamiento y confirmación de la entrada de caché real del recurso: `query`, `header` o `both` |
+| `--cache-buster-param` | `cd_cachebuster` | Nombre del parámetro de consulta que se usa en el modo de cache-buster `query`/`both` |
+| `--cache-buster-header` | `X-Cache-Detective-Buster` | Nombre de la cabecera de solicitud que se usa en el modo de cache-buster `header`/`both` |
+| `--unkeyed-wordlist` | *(ninguno)* | Ruta de una lista de nombres candidatos adicionales, uno por línea, que complementa las listas incluidas de cabeceras, cookies y parámetros de consulta para buscar entradas fuera de la clave |
+| `--enable-smuggling` | `false` | Activa además la prueba de [request smuggling/desincronización](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/); requiere también `--aggressive`. Tiene un radio de impacto mayor que el resto de §5, así que permanece desactivada incluso con `--aggressive` |
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+`--aggressive` controla también la [confirmación de stale-if-error](/es/docs/security-testing/vulnerabilities/cwe-16-configuration/stale-directives-not-honored/), ya que confirmarla implica pedir al origen que simule un fallo.
+
+`--enable-smuggling` es una segunda activación independiente, además de `--aggressive`, para el [módulo de request smuggling/desincronización](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/):
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --enable-smuggling
+```
+
+### Aislamiento mediante cache-buster
+
+Cada comprobación que vuelve a escribir contenido controlado por el atacante o una respuesta de error a través de la propia URL del recurso (inyección en cabeceras fuera de la clave, caché de respuestas de error, response splitting, CPDoS) envía su par de solicitudes, envenenar y confirmar, a una URL o cabecera aislada con un cache-buster en lugar de a la URL normal del recurso: un token aleatorio nuevo en cada intento, que se reutiliza en la solicitud de envenenamiento y en su confirmación. Esto permite a la comprobación confirmar que una caché compartida reproduce de verdad lo que acaba de colocar, sin envenenar nunca la entrada de caché de la que leería la solicitud normal de un visitante real a esa URL.
+
+Si la caché de un objetivo normaliza o elimina una de las formas de cache-buster (por ejemplo, descarta los parámetros de consulta que no reconoce), apúntalo a la otra:
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --cache-buster-mode header
+```
+
+### Lista de palabras para entradas fuera de la clave
+
+La comprobación de inyección en cabeceras fuera de la clave (§5) explora tres superficies de entrada (cabeceras, cookies y parámetros de consulta) con una lista de palabras predeterminada para cada una. `--unkeyed-wordlist` complementa las tres con nombres candidatos propios de tu aplicación, por ejemplo, una cookie interna de feature flags o una cabecera de enrutamiento de un gateway de API que las listas incluidas no cubren:
+
+```txt title="wordlist.txt"
+# blank lines and "#" comments are ignored
+X-Internal-Route
+feature-flag
+api_version
+```
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-wordlist wordlist.txt
+```
+
+`--max-aggressive-requests` se reparte entre las tres superficies (las cabeceras se exploran antes que las cookies y estas antes que los parámetros de consulta), así que para explorar la lista de palabras incluida al completo, y más aún una personalizada, puede que tengas que subirlo muy por encima de su valor predeterminado de `10`.
+
+## Salida
+
+`scan` comparte sus opciones de salida e informe con el resto de las CLI de CerberAuth:
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--format` | `terminal` | Formato de visualización en la terminal |
+| `--no-color` | `false` | Desactiva los colores ANSI en la salida de la terminal |
+| `--quiet` | `false` | No muestra el informe en la terminal |
+| `--output` | *(ninguno)* | Ruta de un archivo en el que escribir además el informe |
+| `--output-format` | `json` | Formato para `--output` |
+| `--short-circuit` | `off` | Omite las comprobaciones cuyos hallazgos ya se han encontrado en el recurso: `off`, `shadow` (ejecuta todo y registra lo que se omitiría) u `on` |
+| `--show-all-findings` | `false` | Muestra en stdout todos los hallazgos, no solo los activos |
+| `--report-url` | *(ninguno)* | Endpoint HTTP al que se envía el informe por POST |
+| `--report-header` | *(ninguno)* | Cabeceras HTTP adicionales para el envío del informe (`key=value`) |
+| `--report-format` | `json` | Formato para `--report-url` |
+
+```sh
+cache-detective scan --url https://example.com/ --output-format json --output report.json --quiet
+```
+
+## Códigos de salida
+
+`scan` termina con `1` si alguna comprobación no se ha podido ejecutar (errores de red, tiempos de espera agotados, ...) y con `0` en los demás casos: los hallazgos se notifican, pero por sí solos no afectan al código de salida. Para bloquear una compilación ante hallazgos concretos, analiza la salida JSON (consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#hacer-fallar-la-compilación-ante-un-hallazgo-concreto)) o usa [`diff`](/es/docs/cache-detective/reference/cli/diff/) para detectar desviaciones respecto a una referencia.

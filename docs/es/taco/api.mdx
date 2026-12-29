@@ -1,0 +1,112 @@
+---
+title: Referencia de la API
+description: API REST de autoservicio para gestionar registros de clientes, con el modelo de recursos, la autenticación, las capacidades y la referencia OpenAPI completa.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Taco expone una API REST pública de autoservicio en `/api/v1` para gestionar registros
+de clientes y manejar el flujo de aprobación mediante código. Es una superficie separada
+de la interfaz interna de revisores y administradores; consulta más abajo el límite de alcance.
+
+<Aside type="note">
+  La especificación completa legible por máquinas se sirve siempre en vivo en
+  `GET /api/v1/openapi.json` y se replica en `public/openapi/v1.json` en el
+  repositorio.
+</Aside>
+
+## Autenticación
+
+La API es un **servidor de recursos** OAuth2: valida bearer tokens (JWT u opacos)
+emitidos por un servidor de autorización que tú configuras. Taco nunca emite sus propios tokens de API.
+Consulta las variables `API_AUTH_*` en la página de [configuración](/es/docs/taco/reference/configuration/).
+
+```
+Authorization: Bearer <access_token>
+```
+
+El token afirma _quién_ llama (`sub`) y _qué_ puede hacer (`scope`). Nunca afirma
+_qué organización_: cada solicitud lo indica explícitamente.
+
+## Ámbito de organización
+
+Todos los recursos pertenecen a una organización. Hay dos árboles de rutas equivalentes:
+
+- **Explícito** (siempre disponible): `/api/v1/organizations/{organizationId}/registrations`
+- **Atajo de organización predeterminada** (se activa con `API_DEFAULT_ORGANIZATION_ENABLED=true`):
+  `/api/v1/registrations`, que obtiene la organización de la asignación de organización
+  predeterminada del llamante en lugar de un segmento de la ruta.
+
+Un administrador de la organización concede a un sujeto de token acceso a organizaciones
+concretas (y opcionalmente lo marca como la predeterminada de esa organización) desde
+**Settings → Organization → API Access**.
+
+`GET /api/v1/organizations` lista todas las organizaciones sobre las que puede actuar el sujeto del token del llamante.
+
+## Solo autoservicio
+
+La API pública **no** expone deliberadamente las decisiones de revisión: aprobar, rechazar,
+solicitar cambios, aprobar o rechazar conjuntos de cambios, ni la cola de revisión y los comentarios.
+Un token, por amplios que sean sus scopes, no puede llegar a esas transiciones desde esta API;
+solo se puede desde la interfaz interna de revisión. La API pública permite crear, editar, enviar y
+retirar un registro en una organización autorizada, y proponer conjuntos de cambios sobre un
+cliente activo. Con el scope aparte `registrations:manage` también puede gestionar el ciclo de vida
+del cliente: `POST .../registrations/{id}/actions/suspend` (cuerpo JSON `{"reason": "..."}`),
+`unsuspend` y `deprecate`. Las `actions` de un registro enumeran lo que el token puede hacer ahora. Los clientes se leen con
+`GET .../clients` (scope `clients:read`): los clientes propios de la organización, por nombre, con búsqueda
+por nombre o client ID mediante `?q=`, nunca con su secreto. Se escriben con `clients:write`
+(ver más abajo). Solo el sujeto que envió un registro puede retirarlo. Un conjunto de cambios cuya aprobación
+ha rechazado el proveedor de identidad queda con el estado `failed` hasta que un revisor vuelva a ejecutarlo.
+
+## Gestionar clientes
+
+Con el scope `clients:write`, un token crea, actualiza, elimina y rota el secreto de los clientes **de la organización en cuyo nombre actúa** (los clientes de otra organización figuran como no encontrados). Cada llamada se audita con el sujeto del token.
+
+- **Sin el flujo de clientes**: `POST .../clients` crea el cliente en el proveedor de identidad (`201`) y devuelve su secreto, solo esta vez; `PATCH .../clients/{id}` lo actualiza (`200`); `POST .../clients/{id}/actions/rotate-secret` devuelve un secreto nuevo, solo esta vez.
+- **Con el flujo de clientes activado** (plan Business), la política y la revisión se siguen aplicando: `POST .../clients` crea y envía un registro (`202`, con el registro y la evaluación de la política: un registro aprobado automáticamente pasa a activo y su secreto se recoge entonces con `reveal-secret`), y un `PATCH` sobre un cliente gestionado por un registro envía un conjunto de cambios (`202`). El cuerpo es el mismo `{ "config": { … } }` que en los registros y conjuntos de cambios; un `PATCH` solo cambia los campos que envía.
+- `DELETE .../clients/{id}` elimina el cliente; el registro que lo gestiona, si lo hay, queda obsoleto. El secreto de un cliente gestionado solo se puede rotar mientras su registro está activo.
+
+## Descubrir qué se puede hacer
+
+- `GET /api/v1/organizations/{organizationId}/capabilities`: restricciones del plan, scopes
+  concedidos al llamante, tipos de concesión y de aplicación disponibles por tipo de cliente,
+  restricciones visibles de los perfiles de política, política de la plataforma, plantillas y límites de tasa.
+- Cada respuesta sobre un registro o conjunto de cambios incluye una matriz `actions` (por ejemplo,
+  `["edit", "submit", "delete"]`) que indica exactamente qué transiciones de autoservicio se permiten
+  en ese momento, así que la interfaz nunca tiene que adivinarlo a partir de cadenas de estado.
+
+## Errores
+
+Todas las respuestas que no son 2xx usan una estructura común:
+
+```json
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Request body failed validation.",
+    "fields": [{ "path": "config.redirectUris", "message": "Invalid url" }],
+    "requestId": "..."
+  }
+}
+```
+
+Consulta el documento OpenAPI para ver el enum completo de `code`.
+
+## Referencia de endpoints
+
+| Recurso                             | Ruta explícita                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------- |
+| Registros                           | `GET/POST /api/v1/organizations/{organizationId}/registrations`                         |
+| Registro                            | `GET/PATCH/DELETE .../registrations/{id}`                                               |
+| Acciones del ciclo de vida          | `POST .../registrations/{id}/actions/{submit\|withdraw\|suspend\|unsuspend\|deprecate}` |
+| Conjuntos de cambios                | `GET/POST .../registrations/{id}/change-sets`                                           |
+| Conjunto de cambios                 | `GET .../change-sets/{id}`                                                              |
+| Perfiles de política (solo lectura) | `GET .../policy-profiles[/{id}]`                                                        |
+| Plantillas (solo lectura)           | `GET .../templates[/{id}]`                                                              |
+| Capacidades                         | `GET .../capabilities`                                                                  |
+| Clientes                            | `GET .../clients[/{id}]` (scope `clients:read`)                                         |
+
+Cada una de las anteriores existe también sin prefijo (por ejemplo, `POST /api/v1/registrations`) cuando
+`API_DEFAULT_ORGANIZATION_ENABLED=true`.

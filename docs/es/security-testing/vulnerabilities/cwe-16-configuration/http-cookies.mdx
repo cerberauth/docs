@@ -1,0 +1,135 @@
+---
+title: "Configuración incorrecta de cookies HTTP"
+description: "Los indicadores de seguridad de cookies ausentes o mal configurados exponen los tokens de sesión al robo mediante XSS, a la interceptación en la red y a la falsificación de petición en sitios cruzados."
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+Los indicadores de seguridad de las cookies protegen los tokens de sesión y las cookies de autenticación frente al robo y el uso indebido. Los indicadores ausentes o mal configurados son de severidad baja por separado, pero combinados aumentan significativamente el riesgo de secuestro de sesión, robo de tokens mediante XSS y ataques entre sitios.
+
+## Comprobaciones realizadas
+
+El escaneo `misconfiguration.http_cookies` de VulnAPI busca cinco problemas en cada cabecera de respuesta `Set-Cookie`:
+
+### Falta el indicador `HttpOnly` (CWE-1004)
+
+Sin `HttpOnly`, el JavaScript que se ejecuta en la página (incluidos los scripts inyectados por XSS) puede leer el valor de la cookie mediante `document.cookie`.
+
+```
+Set-Cookie: session=abc123                ← vulnerable
+Set-Cookie: session=abc123; HttpOnly      ← correct
+```
+
+### Falta el indicador `Secure` (CWE-614)
+
+Sin `Secure`, la cookie se envía por conexiones HTTP sin cifrar, lo que la expone a la interceptación en la red (ataques man-in-the-middle).
+
+```
+Set-Cookie: session=abc123               ← vulnerable
+Set-Cookie: session=abc123; Secure       ← correct
+```
+
+### `SameSite=None` sin restricciones (CWE-1275)
+
+`SameSite=None` permite enviar la cookie en cualquier contexto entre sitios, lo que puede habilitar ataques CSRF si no se define además `Secure`. Usa `SameSite=Strict` o `SameSite=Lax`.
+
+```
+Set-Cookie: session=abc123; SameSite=None                    ← vulnerable
+Set-Cookie: session=abc123; SameSite=Strict; Secure          ← correct
+```
+
+### Atributo `SameSite` no definido (CWE-1275)
+
+Sin atributo `SameSite`, los navegadores aplican la política por defecto (Lax en los navegadores modernos, pero None en los antiguos). Define `SameSite` explícitamente para no depender de los valores por defecto del navegador.
+
+### Sin expiración (faltan `Expires` / `Max-Age`) (CWE-613)
+
+Sin expiración, la cookie es una cookie de sesión — solo expira cuando se cierra la pestaña del navegador. Los usuarios que no cierran su navegador pueden conservar el acceso a la sesión indefinidamente.
+
+```
+Set-Cookie: session=abc123                        ← no expiry
+Set-Cookie: session=abc123; Max-Age=3600          ← expires after 1 hour
+```
+
+## Ejemplo
+
+Una cookie a la que le faltan todos los atributos de protección:
+
+```http
+Set-Cookie: session=9f8e7d6c; Path=/
+
+# hardened
+Set-Cookie: __Host-session=9f8e7d6c; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans misconfiguration.http_cookies
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "eyJhbGciOiJSUzUxMiI..." | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans misconfiguration.http_cookies --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans misconfiguration.http_cookies [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con ProxyAudit
+
+La comprobación `proxy.headers.cookie_flags` inspecciona cada cabecera `Set-Cookie` de la respuesta en busca de los atributos `Secure`, `HttpOnly` y `SameSite`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cuál es el impacto?
+
+Cada indicador de cookie ausente es por sí solo un hallazgo de severidad baja, pero combinados crean una superficie de ataque considerable:
+
+- **XSS + falta HttpOnly** → el atacante puede robar el token de sesión mediante `document.cookie`
+- **Falta Secure** → el token queda expuesto por HTTP (p. ej. páginas con contenido mixto o portales cautivos)
+- **Falta SameSite** → los ataques CSRF pueden usar la cookie de sesión entre orígenes
+- **Sin expiración** → las sesiones de larga duración amplían la ventana de oportunidad para el abuso
+
+## ¿Cómo remediarla?
+
+Define todos los indicadores de seguridad en las cookies que transporten tokens de sesión o datos de autenticación:
+
+```http
+Set-Cookie: session=abc123; HttpOnly; Secure; SameSite=Strict; Max-Age=3600; Path=/
+```
+
+| Indicador | Valor | Finalidad |
+|------|-------|---------|
+| `HttpOnly` | (indicador) | Impedir el acceso desde JavaScript |
+| `Secure` | (indicador) | Solo HTTPS |
+| `SameSite` | `Strict` o `Lax` | Restringir el envío entre sitios |
+| `Max-Age` | segundos | Definir la duración de la sesión |
+| `Path` | `/` o una ruta concreta | Restringir el alcance de la cookie |
+
+Para las aplicaciones de página única que necesiten cookies entre orígenes (p. ej. dominios separados para la API y el frontend), usa `SameSite=None; Secure` junto con tokens CSRF.
+
+## Referencias
+
+- [Atributos seguros de cookies de OWASP](https://owasp.org/www-community/controls/SecureCookieAttribute)
+- [Set-Cookie en MDN](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Set-Cookie)
+
+## Vulnerabilidades
+
+Cada debilidad tiene su propia página, con su severidad y las comprobaciones que la detectan:
+
+- [Cookie sin HttpOnly](/es/docs/security-testing/vulnerabilities/cwe-16-configuration/cookie-missing-httponly/)
+- [Cookie sin Secure](/es/docs/security-testing/vulnerabilities/cwe-16-configuration/cookie-missing-secure/)
+- [Cookie sin un SameSite restrictivo](/es/docs/security-testing/vulnerabilities/cwe-16-configuration/cookie-weak-samesite/)
+- [Cookie sin expiración](/es/docs/security-testing/vulnerabilities/cwe-16-configuration/cookie-without-expiration/)

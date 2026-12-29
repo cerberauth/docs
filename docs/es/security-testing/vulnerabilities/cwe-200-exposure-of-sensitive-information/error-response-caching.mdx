@@ -1,0 +1,48 @@
+---
+title: "La respuesta de error es cacheable"
+description: "Una respuesta 4xx o 5xx lleva directivas de caché que permiten a una caché compartida almacenarla y repetir un error transitorio a otros usuarios."
+vulnerability:
+  finding: "error-response-caching"
+  severity: "Medium"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.error_caching"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["caching","denial-of-service"]
+---
+import { Aside } from '@/components/docs'
+
+Una respuesta de error que almacene una caché compartida se sirve a todos los visitantes mientras dure la entrada, incluso después de que el origen se recupere.
+
+## Ejemplo
+
+Un error transitorio se almacena y se repite a todos los visitantes hasta que expira:
+
+```http
+HTTP/1.1 503 Service Unavailable
+Cache-Control: public, max-age=3600
+Age: 1800                    # the outage is over, the error is still served
+```
+
+## ¿Cuál es el impacto?
+
+Un fallo pasajero se convierte en una caída duradera del recurso, y las páginas de error pueden revelar detalles internos a todo el mundo.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`.
+</Aside>
+
+Provoca una respuesta 4xx o 5xx, mediante una petición `Range` fuera de rango, y comprueba si la propia respuesta de error lleva directivas de caché que la hagan cacheable.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Envía `Cache-Control: no-store` en las respuestas de error, o configura la CDN para que no cachee los estados de error, o que los cachee solo unos segundos.

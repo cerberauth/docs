@@ -1,0 +1,82 @@
+---
+title: Firebase
+description: Configura AUMS para gestionar usuarios en Firebase Authentication y organizaciones en Firestore.
+sidebar:
+  order: 5
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                              |
+| ----------------------- | ------------------------------------------- |
+| Gestión de usuarios     | ✅ Completa                                 |
+| Organizaciones          | ❌                                          |
+| Registros de auditoría  | ⚠️ Básicos (requiere Google Cloud Logging)  |
+
+<Aside type="note">
+  Firebase no expone una API nativa de registros de auditoría. Para tener un
+  registro de auditoría completo hay que activar [Google Cloud Audit
+  Logs](https://cloud.google.com/logging/docs/audit) en el proyecto de Firebase
+  y consultarlos externamente.
+</Aside>
+
+## Configuración
+
+<Steps>
+
+1. **Crea un proyecto de Firebase**
+
+   Ve a [console.firebase.google.com](https://console.firebase.google.com) y crea un proyecto, o usa uno existente.
+
+2. **Activa Firebase Authentication**
+
+   En la consola de Firebase: **Authentication → Get started**. Activa los métodos de inicio de sesión que necesiten tus usuarios.
+
+3. **Activa Firestore**
+
+   En la consola de Firebase: **Firestore Database → Create database**. Elige **production mode** y selecciona una región.
+
+   AUMS usa Firestore para guardar los datos de las organizaciones. La colección se crea automáticamente la primera vez que se usa.
+
+4. **Crea una cuenta de servicio**
+
+   En la consola de Firebase: **Project Settings → Service accounts → Generate new private key**.
+
+   Descarga el archivo de clave JSON. Guárdalo de forma segura: concede acceso de administrador a tu proyecto de Firebase.
+
+5. **Define las variables de entorno**
+
+   Obtén los valores del archivo de clave JSON descargado:
+
+   ```bash
+   PROVIDER=firebase
+   FIREBASE_PROJECT_ID=your-project-id
+   FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@your-project-id.iam.gserviceaccount.com
+   FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+   ```
+
+   <Aside type="caution">
+     La clave privada contiene saltos de línea. En los archivos `.env`,
+     codifícalos como `\n` entre comillas dobles. En los secretos de Docker y
+     Kubernetes, pasa el valor PEM sin modificar.
+   </Aside>
+
+</Steps>
+
+## Reglas de seguridad de Firestore
+
+AUMS accede a Firestore con el Admin SDK (se salta las reglas de seguridad). Si además accedes al mismo Firestore desde una aplicación cliente, configura reglas que restrinjan el acceso del lado del cliente a las colecciones de organizaciones de AUMS.
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de AUMS con SSO de Firebase, usa el proveedor OIDC de Google:
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://accounts.google.com
+AUTH_CLIENT_ID=your-oauth-client-id.apps.googleusercontent.com
+AUTH_CLIENT_SECRET=your-oauth-client-secret
+```
+
+Crea credenciales OAuth 2.0 en la [consola de Google Cloud](https://console.cloud.google.com/apis/credentials) y añade `<BASE_URL>/api/auth/callback/oidc` a los URI de redirección autorizados.

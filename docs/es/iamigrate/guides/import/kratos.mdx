@@ -1,0 +1,324 @@
+---
+title: Importar usuarios en Ory Kratos
+description: Guía paso a paso para importar usuarios y hashes de contraseñas en una instancia autoalojada de Ory Kratos con iamigrate, incluido lo que no se traslada.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía recorre una importación completa en Ory Kratos: preparar la instancia y su esquema de identidad, ensayar con usuarios sintéticos, validar, importar, verificar los inicios de sesión y ocuparse de los usuarios que Kratos no puede recibir tal cual.
+
+El ensayo usa `iamigrate testdata generate`, así que puedes ejecutar todo el flujo contra una instancia de Kratos desechable antes de tocar datos reales. Cuando funcione de extremo a extremo, sustituye los datos de prueba por tu propia exportación CMF (consulta el [paso 9](#9-ejecuta-la-migración-real)).
+
+## Cómo funciona la importación en Kratos
+
+Kratos no tiene un trabajo de importación masiva. `iamigrate import kratos` crea las identidades de una en una con la Admin API (`POST /admin/identities`). Para cada usuario CMF:
+
+1. Construye los `traits`, los metadatos y el estado de la identidad a partir del registro CMF.
+2. Traduce el hash de la contraseña a la credencial `hashed_password` de Kratos, para que los usuarios conserven su contraseña actual.
+3. Descarta los factores de MFA que Kratos no puede importar y marca al usuario para seguimiento.
+4. Anota el resultado en `import-report.json`. Un usuario que falla queda registrado y la ejecución continúa.
+
+Kratos no tiene organizaciones ni roles integrados (esos viven en Ory Permissions), así que `organizations.cmf.jsonl` y `roles.cmf.jsonl` no se importan.
+
+## Requisitos previos
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Una instancia de Kratos autoalojada a cuya **Admin API** puedas acceder, normalmente en el puerto `4434`. **Usa una instancia desechable para el ensayo.** Las identidades importadas permanecen hasta que las elimines, por ejemplo con [`rollback kratos`](/es/docs/iamigrate/reference/cli/rollback-kratos/).
+
+<Aside type="caution">
+  iamigrate llama a la Admin API sin credenciales. Kratos no autentica por sí mismo su Admin API, así que esto funciona con una instancia autoalojada a la que se accede por una red privada o un port-forward. Los proyectos de Ory Network, cuya Admin API exige una clave de API, todavía no se admiten.
+</Aside>
+
+## 1. Prepara la instancia de Kratos
+
+### Arrancar una instancia desechable
+
+Para el ensayo, el repositorio de iamigrate incluye una configuración de Kratos v1.3.1 lista para usar en [`.docker/kratos`](https://github.com/cerberauth/iamigrate/tree/main/.docker/kratos), con almacenamiento SQLite y el esquema de identidad que da por supuesto esta guía:
+
+```sh
+git clone https://github.com/cerberauth/iamigrate.git
+docker compose -f iamigrate/.docker/kratos/docker-compose.yml up -d --wait
+
+export KRATOS_ADMIN_URL=http://127.0.0.1:4434
+```
+
+`import kratos`, `diff kratos` y `export --source kratos` leen `$KRATOS_ADMIN_URL`. Puedes pasar `--admin-url` en su lugar.
+
+### Comprueba el esquema de identidad
+
+Cada identidad se valida contra un esquema de identidad, y Kratos rechaza cualquiera que no lo cumpla. iamigrate rellena estos traits:
+
+| Trait | Valor |
+| --- | --- |
+| `email` | El primer correo del usuario en CMF |
+| `username` | El `username` de CMF, solo si está definido |
+| `phone` | El primer número de teléfono del usuario en CMF, solo si está definido |
+| Cada clave de `user_metadata` | Se copia tal cual en `traits` |
+
+Así que el esquema en el que importes debe:
+
+- **Tener un trait `email` marcado como identificador de contraseña.** De lo contrario, los usuarios no pueden iniciar sesión con su correo y contraseña. Si tus usuarios inician sesión con un nombre de usuario o un número de teléfono, marca el trait `username` o `phone` como identificador de contraseña y no exijas `email`.
+- **Aceptar todas las claves de `user_metadata` como traits.** Decláralas o define `"additionalProperties": true` en `traits`. De lo contrario, los traits desconocidos se rechazan.
+- **Declarar un trait `phone` si algún usuario tiene número de teléfono.** Kratos comprueba un trait con `"format": "tel"` mediante libphonenumber, así que los números deben ser E.164 válidos.
+- **No exigir traits que iamigrate no rellene.** Los nombres no se escriben en los traits (consulta [Perfil](#perfil)), así que un esquema que exija `name` rechaza a todos los usuarios.
+
+Un esquema mínimo compatible:
+
+```json
+{
+  "$id": "https://example.com/identity.schema.json",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "traits": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "ory.sh/kratos": {
+            "credentials": { "password": { "identifier": true } },
+            "verification": { "via": "email" },
+            "recovery": { "via": "email" }
+          }
+        },
+        "username": { "type": "string" }
+      },
+      "required": ["email"],
+      "additionalProperties": true
+    }
+  }
+}
+```
+
+Anota el ID del esquema en la configuración de Kratos (`identity.schemas[].id`). Lo pasas como `--schema-id`, que por defecto es `default`.
+
+Comprueba además que el método `password` esté activado en `selfservice.methods`. Los hashes importados no sirven de nada si los usuarios no pueden iniciar sesión con contraseña.
+
+## 2. Genera una exportación de prueba representativa
+
+Kratos acepta dos algoritmos de hash de contraseñas, así que los datos de prueba se centran en ellos, además de los factores de MFA que es probable que tengan tus usuarios:
+
+```sh
+iamigrate testdata generate \
+  --count 100 \
+  --hash bcrypt:cost=10 \
+  --hash argon2:memory=65536,time=2,parallelism=1 \
+  --mfa sms:rate=0.1 \
+  --mfa email:rate=0.1 \
+  --mfa webauthn:rate=0.05 \
+  --seed 42 \
+  --out ./fixtures/
+```
+
+| Caso | Por qué importa en Kratos |
+| --- | --- |
+| `bcrypt`, `argon2` | Los hashes que Kratos puede importar. Los usuarios conservan su contraseña. |
+| `sms`, `email`, `webauthn` | MFA que Kratos no puede importar. Los usuarios afectados necesitan seguimiento. |
+
+Omite de momento `totp` y `recovery_codes`: todos los usuarios que los tengan fallan (consulta [Factores de MFA](#factores-mfa)). Para ver cómo se comportan otros algoritmos, añade por ejemplo `--hash md5` o `--hash pbkdf2`. Esos usuarios fallan con `TRANSLATION_ERROR`.
+
+Para ver todas las opciones, consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/). El comando escribe `users.cmf.jsonl.gz`, `manifest.json` y `answer-key.json`, que contiene la contraseña en texto plano de cada usuario para que puedas demostrar que pueden iniciar sesión. Mantenlo fuera del control de versiones.
+
+## 3. Revisa el manifiesto
+
+```sh
+cat fixtures/manifest.json
+```
+
+Con una exportación real, aquí es donde descubres con qué algoritmos estás tratando. Cualquier algoritmo de `hash_algorithm_counts` distinto de `bcrypt` o `argon2` implica usuarios que no se importarán salvo que te ocupes antes de ellos (consulta el [paso 7](#7-ocúpate-de-los-usuarios-que-necesitan-seguimiento)).
+
+## 4. Valida contra Kratos (sin llamadas de red)
+
+```sh
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target kratos
+```
+
+`validate` comprueba cada usuario contra lo que Kratos puede importar:
+
+- **Algoritmos de contraseña:** solo se admiten `bcrypt` y `argon2`. Todos los demás se notifican, por ejemplo `unsupported password algorithm "pbkdf2"`.
+- **MFA:** se notifica un factor portable que Kratos no pueda importar. `sms`, `email` y `push` fallan con `unsupported MFA type "sms"` y similares. Esos usuarios se importan igualmente, sin el factor.
+
+Con los datos de prueba anteriores, espera problemas en los usuarios `sms` y `email`. Aquí son previsibles, ya que te ocuparás de esos usuarios en el paso 7.
+
+<Aside type="caution">
+  `validate` deja pasar actualmente `totp` y `recovery_codes`, pero Kratos v1.3.1 los rechaza al importar. Considera fallido cualquier usuario con esos factores hasta que los hayas probado con tu versión de Kratos.
+</Aside>
+
+### Comprueba tu base de datos de origen
+
+Para encontrar, antes de exportarlos y sin iamigrate, los usuarios que incumplen las reglas de Ory Kratos, consulta las [reglas de datos de Ory Kratos](/es/docs/iamigrate/guides/data-rules/kratos/). Enumeran cada campo con su obligatoriedad, límites de longitud, formato (con el estándar RFC o ITU-T que sigue, cuando lo hay) y unicidad, con consultas SQL que puedes ejecutar sobre tu base de usuarios actual.
+
+## 5. Entiende cómo se traducen los hashes y los factores
+
+En este paso no se configura nada. Explica lo que acaba en Kratos, lo que ayuda a leer el informe de importación.
+
+### Hashes de contraseñas
+
+| Algoritmo de CMF | Resultado en Kratos |
+| --- | --- |
+| `bcrypt` (`$2a$`, `$2b$`, `$2y$`, cualquier coste) | `credentials.password.config.hashed_password`, transmitido sin cambios |
+| `argon2` | `hashed_password` con la cadena PHC. Debe ser `$argon2id$...`. `argon2i` y `argon2d` se rechazan. |
+| `scrypt`, `pbkdf2`, `md4`, `md5`, `sha1`, `sha256`, `sha512`, `hmac`, `ldap` | No se traducen. El usuario **no se crea** y se notifica como `TRANSLATION_ERROR` en `failed`. |
+| Cualquier hash marcado con `portable: false` | El usuario se crea sin contraseña y figura en `requires_password_reset` |
+
+En el primer inicio de sesión, Kratos verifica el hash importado. Con bcrypt, puede que Kratos vuelva a calcular después el hash de la contraseña con su propio hasher configurado.
+
+### Factores MFA
+
+| Factor de CMF | Resultado en Kratos |
+| --- | --- |
+| `sms`, `email`, `push`, `webauthn` | No se importan. El usuario se crea y figura en `requires_reenrollment`. |
+| `totp` | Se envía como credencial `totp`. **Kratos v1.3.1 la rechaza** (`unknown field "totp"`), así que el usuario no se crea. |
+| `recovery_codes` | Se envían como credencial `lookup_secret`. **Kratos v1.3.1 la rechaza** (`unknown field "lookup_secret"`), así que el usuario no se crea. |
+
+Para importar usuarios que tengan TOTP o códigos de recuperación, elimina antes esos factores de los registros CMF. Así los usuarios se crean y pueden volver a registrarse después de iniciar sesión.
+
+### Perfil
+
+| Campo de CMF | Campo de Kratos |
+| --- | --- |
+| Primer correo | `traits.email`, más una entrada verificada en `verifiable_addresses` si el correo está verificado |
+| `username` | `traits.username` |
+| Primer número de teléfono | `traits.phone`, más una entrada verificada en `verifiable_addresses` (`via: sms`) si el número está verificado |
+| `user_metadata` | `metadata_public`, y además se combina en `traits` |
+| `app_metadata` | `metadata_admin` |
+| `blocked: true` | `state: inactive` |
+
+Estos **no** se importan: `source_id` (Kratos asigna un UUID nuevo), los correos y números de teléfono adicionales y los campos de `profile` (`given_name`, `family_name`, `name`, etc.). Si necesitas los nombres en Kratos, añádelos a `user_metadata` en tu exportación, con los nombres de trait que espere tu esquema.
+
+## 6. Ejecuta la importación
+
+```sh
+iamigrate import kratos --in ./fixtures/users.cmf.jsonl.gz --schema-id default
+```
+
+```
+imported: 100 succeeded, 0 failed -> report fixtures/import-report.json
+```
+
+Las identidades se crean con una solicitud cada una, así que las importaciones grandes tardan. El informe se guarda junto a `--in` salvo que pases `--report`.
+
+<Aside type="caution">
+  El comando termina con el estado `0` incluso cuando fallan usuarios. Revisa siempre el informe, por ejemplo con `jq '.failed | length' fixtures/import-report.json`, sobre todo en scripts.
+</Aside>
+
+De forma predeterminada, la importación no se puede volver a ejecutar sobre los mismos usuarios: Kratos rechaza con `409 Conflict` una identidad cuyo correo ya exista. Para reintentar, vuelve a ejecutar con `--upsert`, que sustituye las identidades existentes por los usuarios entrantes (o con `conflict: {on_duplicate: merge}` en un [mapping](/es/docs/iamigrate/reference/mapping/#conflict), que conserva lo que los usuarios entrantes no indiquen, contraseñas incluidas), o elimina antes las identidades (consulta [Limpia el ensayo](#limpia-el-ensayo)), o vuelve a importar solo los usuarios que figuren en `failed`. Las identidades actualizadas figuran en `upserted` o `merged` en el informe.
+
+## 7. Ocúpate de los usuarios que necesitan seguimiento
+
+Abre el informe:
+
+```sh
+cat fixtures/import-report.json
+```
+
+```json
+{"succeeded":["fx_ae0b6d305f0f4a20","..."],"failed":null,"requires_reenrollment":["fx_0ed9a8ec493c0f4c","..."]}
+```
+
+El informe identifica a los usuarios por su `source_id` de CMF, no por el ID de identidad de Kratos.
+
+| Campo | Qué hacer |
+| --- | --- |
+| `failed` | Cada entrada tiene un `source_id`, un `code` (`TRANSLATION_ERROR` o `REQUEST_ERROR`) y un `message`. Consulta [Resolución de problemas](#resolución-de-problemas). |
+| `requires_password_reset` | El usuario se creó sin contraseña. Envíale un enlace de recuperación o deja que use la recuperación de cuenta en su primer inicio de sesión. |
+| `requires_reenrollment` | Se han descartado las inscripciones de SMS, correo, push o WebAuthn. Pide al usuario que vuelva a configurar un segundo factor después de iniciar sesión. |
+
+Para obtener una lista que puedas pasar a una campaña de correo o a un script:
+
+```sh
+jq -r '.requires_reenrollment[]?' fixtures/import-report.json > reenroll.txt
+```
+
+Los usuarios cuyo algoritmo de hash no puede importar Kratos acaban en `failed`, no en `requires_password_reset`. Para importarlos de todos modos, haz que restablezcan su contraseña y después elimina `password` de sus registros CMF antes de importar, o márcalo con `"portable": false`.
+
+## 8. Verifica la importación
+
+### Contrasta con la instancia
+
+```sh
+iamigrate diff kratos --in ./fixtures/users.cmf.jsonl.gz
+```
+
+```
+users in CMF: 1000, found in target: 1000
+missing in target: 0, attribute drift: 0
+```
+
+Busca cada usuario por correo, o por nombre de usuario o número de teléfono si no tiene correo, e informa de los que faltan y de cualquier diferencia entre `blocked` de CMF y el estado `inactive` de Kratos. Los usuarios de `failed` aparecen aquí como ausentes.
+
+### Demuestra que las contraseñas funcionan
+
+Que una identidad exista en Kratos no demuestra que su hash se haya importado correctamente. Elige al menos un usuario por algoritmo de `answer-key.json` e inicia sesión con cada uno a través del flujo de inicio de sesión por API de Kratos en el puerto **público**:
+
+```sh
+export KRATOS_PUBLIC_URL=http://127.0.0.1:4433
+
+EMAIL=$(jq -r '.entries[0].email' fixtures/answer-key.json)
+PASSWORD=$(jq -r '.entries[0].password' fixtures/answer-key.json)
+
+FLOW=$(curl -s "$KRATOS_PUBLIC_URL/self-service/login/api" | jq -r .id)
+curl -s -X POST "$KRATOS_PUBLIC_URL/self-service/login?flow=$FLOW" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg i "$EMAIL" --arg p "$PASSWORD" '{method:"password",identifier:$i,password:$p}')" \
+  | jq '{signed_in: (.session_token != null), error: .ui.messages}'
+```
+
+`"signed_in": true` demuestra que el hash se tradujo correctamente. Los hashes se asignan por turnos a los usuarios de prueba, así que con los datos anteriores `entries[0]` es un usuario bcrypt y `entries[1]` un usuario argon2.
+
+### Limpia el ensayo
+
+Con la configuración Docker del repositorio, elimina toda la base de datos:
+
+```sh
+docker compose -f iamigrate/.docker/kratos/docker-compose.yml down -v
+```
+
+Un `down` sin más conserva el volumen de SQLite, así que las identidades seguirían ahí la próxima vez. En otra instancia, elimina las identidades con `DELETE /admin/identities/{id}`.
+
+## 9. Ejecuta la migración real
+
+Cuando el ensayo salga bien, repite los pasos 3 a 8 con tus datos reales:
+
+1. Exporta tu origen a CMF con [`iamigrate export`](/es/docs/iamigrate/reference/cli/export/).
+2. Revisa `hash_algorithm_counts` en `manifest.json`. Prevé el restablecimiento de contraseña de todos los usuarios cuyo algoritmo no sea `bcrypt` ni `argon2`.
+3. Elimina los factores `totp` y `recovery_codes` y mueve a `user_metadata` los campos de perfil que necesites.
+4. Ejecuta `validate` y revisa todos los problemas que notifique.
+5. Importa primero un pequeño lote canario y verifica sus inicios de sesión.
+6. Importa el resto, ejecuta `diff kratos` y ocúpate de las listas de seguimiento.
+
+## Resolución de problemas
+
+| Código de error / síntoma | Causa | Solución |
+| --- | --- | --- |
+| `TRANSLATION_ERROR` … `not one of Kratos' supported import hashers` | El algoritmo de hash no es `bcrypt` ni `argon2` | Restablece las contraseñas de esos usuarios (consulta el [paso 7](#7-ocúpate-de-los-usuarios-que-necesitan-seguimiento)) |
+| `TRANSLATION_ERROR` … `argon2 requires a full PHC string` o `only imports argon2id` | El hash argon2 no tiene cadena PHC, o es argon2i/argon2d | Corrige la exportación para que produzca cadenas PHC `$argon2id$...` |
+| `REQUEST_ERROR` con estado `409` | Ya existe una identidad con este correo, a menudo de una ejecución anterior | Vuelve a ejecutar con `--upsert`, o usa `merge`, para actualizarlas; o elimina las identidades existentes, o deja fuera esos usuarios |
+| `REQUEST_ERROR` con estado `400`, `unknown field "totp"` o `"lookup_secret"` | El usuario tiene un factor `totp` o `recovery_codes` | Elimina esos factores del registro CMF y vuelve a importar el usuario |
+| `REQUEST_ERROR` con estado `400` que menciona un trait | La identidad no cumple el esquema: falta un trait obligatorio o no se permite una clave de `user_metadata` | Ajusta el esquema o el `user_metadata` de la exportación |
+| `--admin-url (or $KRATOS_ADMIN_URL) is required` | No se ha definido la URL de la Admin API | `export KRATOS_ADMIN_URL=http://127.0.0.1:4434` |
+| El inicio de sesión falla con la contraseña correcta | El método de contraseña está desactivado, o `email` no es un identificador de contraseña en el esquema | Revisa `selfservice.methods.password` y el esquema (consulta el [paso 1](#comprueba-el-esquema-de-identidad)) |
+
+## Otras herramientas para importar en Ory Kratos
+
+Esto es lo que además puede importar identidades, quién lo mantiene y hasta dónde llega. El importador de Ory es el más capaz de los cuatro proveedores.
+
+| Herramienta | La mantiene | Qué hace | Limitaciones |
+| --- | --- | --- | --- |
+| [`kratos import identities`](https://www.ory.com/docs/kratos/cli/kratos-import-identities) | Ory (oficial) | Importa archivos JSON de identidades o stdin con la Admin API, con `kratos identities validate` para comprobarlos antes. | Escribes tú el JSON de las identidades para tu esquema. Envía una solicitud por identidad, imprime cada fallo y termina con un código distinto de cero, y se detiene en la primera identidad que no puede analizar. |
+| [Admin API](https://www.ory.com/docs/kratos/manage-identities/import-user-accounts-identities) (`POST` y `PATCH /admin/identities` por lotes) | Ory (oficial) | Hashes: bcrypt, Argon2, MD5, SHA, SSHA, PBKDF2, scrypt, scrypt de Firebase, crypt(3) y HMAC, además de contraseñas en texto plano (todos aceptados por v1.3.1 y v26.2.0). También vínculos OIDC, y vínculos SAML a partir de v26.2.0. | La documentación de Ory menciona además la importación de TOTP, passkey y WebAuthn, pero v1.3.1 y v26.2.0 rechazan `totp`, `lookup_secret`, `webauthn` y `passkey` como campos desconocidos. Solo están en la rama principal, y v1.3.1 rechaza también `saml`. La documentación de Ory describe una opción `with_partial_inserts` para los lotes que ambas versiones rechazan como campo desconocido. Una identidad en conflicto dentro de un lote falla sola en v26.2.0, pero en v1.3.1 deja sin guardar el lote completo mientras la respuesta sigue indicando que las demás se han creado. Ninguna de las dos versiones acepta un `id` elegido, y v26.2.0 acepta un `external_id`. Ory aconseja precalcular los hashes a partir de 20 contraseñas en texto plano para evitar tiempos de espera agotados. |
+| [Webhook de migración de contraseñas](https://www.ory.com/docs/kratos/manage-identities/import-user-accounts-identities) | Ory (oficial) | Importa identidades sin hash y después pide a tu endpoint que verifique la contraseña en el primer inicio de sesión. Una contraseña incorrecta se rechaza. Con una correcta se guarda el hash y no se vuelve a llamar al endpoint para esa identidad (probado en v26.2.0). | Necesita un endpoint que pueda comprobar las contraseñas heredadas hasta que todos los usuarios hayan iniciado sesión, y ese endpoint recibe la contraseña en texto plano. |
+| [Migrar desde Auth0](https://www.ory.com/docs/migrate-to-ory/migrate-from-auth0) | Ory (oficial) | Un script que convierte en identidades una exportación de Auth0 y el archivo de hashes del soporte de Auth0. | Auth0 como único origen. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Traduce CMF de cualquier origen a identidades para el esquema que indiques. `validate` comprueba el archivo sin conexión y `diff` comprueba la instancia después. | Solo hashes `bcrypt` y `argon2id`, sin segundos factores (v1.3.1 y v26.2.0 rechazan los payloads de TOTP y de códigos de recuperación, así que esos usuarios no se crean), sin vínculos sociales, sin contraseñas en texto plano y un `POST` por identidad. |
+
+Si puedes escribir tú el JSON de las identidades, las herramientas de Ory importan más que iamigrate. Usa iamigrate cuando los usuarios vengan de otro proveedor y quieras que la conversión, la comprobación previa y el contraste posterior te los den hechos.
+
+## Ver también
+
+- [Exportar usuarios de Ory Kratos](/es/docs/iamigrate/guides/export/kratos/)
+- [Referencia de `import kratos`](/es/docs/iamigrate/reference/cli/import-kratos/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)
+- [Reglas de datos de Ory Kratos](/es/docs/iamigrate/guides/data-rules/kratos/)
+- [Referencia de `diff kratos`](/es/docs/iamigrate/reference/cli/diff-kratos/)
+- [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/)

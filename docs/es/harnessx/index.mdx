@@ -1,0 +1,85 @@
+---
+title: Introducción
+description: Motor de orquestación de comprobaciones para Go, concurrente y consciente de las dependencias
+hero:
+  tagline: Crea flujos de comprobaciones con planificación mediante DAG, ejecución paralela y observaciones estructuradas.
+  actions:
+    - text: Empezar
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: Ver en GitHub
+      link: https://github.com/cerberauth/harnessx
+      icon: github
+      variant: minimal
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+<CardGrid stagger>
+  <Card title="Planificación con DAG" icon="document">
+    Ordenación topológica automática. Las comprobaciones se ejecutan en oleadas paralelas respetando las dependencias.
+  </Card>
+  <Card title="Dos ámbitos de ejecución" icon="approve-check">
+    Ejecuta una vez de forma global o reparte entre los recursos descubiertos. Combina ambos en un mismo escaneo.
+  </Card>
+  <Card title="Dependencias mínimas" icon="puzzle">
+    El núcleo solo necesita la biblioteca estándar y un limitador de tasa. YAML, TOML y OpenTelemetry solo se compilan cuando los importas.
+  </Card>
+  <Card title="Concurrencia acotada" icon="rocket">
+    Semáforos configurables por nivel y por recurso. Propagación completa del contexto.
+  </Card>
+</CardGrid>
+
+## Inicio rápido
+
+```go
+import "github.com/cerberauth/harnessx"
+
+// Define a check
+check := harnessx.Check{
+  ID:       "check-1",
+  Scope:    harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, _ harnessx.Target) (harnessx.Result, error) {
+    // Your check logic here
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+
+// Create engine and run
+engine := harnessx.New()
+engine.Register(check)
+summary, err := engine.Run(ctx, target)
+```
+
+## Explora la documentación
+
+<CardGrid>
+  <LinkCard
+    title="Instalación"
+    description="Añade harnessx a tu proyecto Go con go get."
+    href="/es/docs/harnessx/installation/"
+  />
+  <LinkCard
+    title="Primeros pasos"
+    description="Escribe y ejecuta tus primeras comprobaciones en 5 minutos."
+    href="/es/docs/harnessx/getting-started/"
+  />
+  <LinkCard
+    title="Conceptos"
+    description="Entiende las comprobaciones, los ámbitos, las condiciones, los recursos y las observaciones."
+    href="/es/docs/harnessx/concepts/"
+  />
+  <LinkCard
+    title="Referencia de la API"
+    description="Documentación completa de los tipos y métodos de harnessx."
+    href="/es/docs/harnessx/reference/api/"
+  />
+  <LinkCard
+    title="Guías"
+    description="Patrones habituales: dependencias, recursos, reporters, tiempos de espera."
+    href="/es/docs/harnessx/guides/dependencies/"
+  />
+</CardGrid>

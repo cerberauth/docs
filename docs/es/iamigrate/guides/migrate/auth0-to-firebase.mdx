@@ -1,0 +1,137 @@
+---
+title: Migrar de Auth0 a Firebase
+description: Exporta usuarios de Auth0 sin contraseñas, comprueba qué admite Firebase, impórtalos con iamigrate y verifica el resultado.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía trata el traslado de usuarios de Auth0 a Firebase: qué se traslada y qué no, cómo se tratan sus contraseñas y segundos factores, y los comandos que hay que ejecutar. Se limita a lo propio de esta pareja. La [guía de exportación de Auth0](/es/docs/iamigrate/guides/export/auth0/) y la [guía de importación de Firebase](/es/docs/iamigrate/guides/import/firebase/) cubren cada lado al completo, incluido un ensayo con usuarios sintéticos.
+
+## Qué se traslada
+
+| | De Auth0 a Firebase |
+| --- | --- |
+| **Contraseñas** | No van en la exportación. Si combinas un archivo de hashes del soporte de Auth0 (bcrypt en el ejemplo de la guía), los usuarios conservan su contraseña; si no, la restablecen. |
+| **Segundos factores** | No se exportan: los usuarios vuelven a registrarse en Firebase. |
+| **ID de usuario** | El `user_id` de Auth0 pasa a ser el `uid` de Firebase, hasta 128 caracteres. |
+
+La exportación de Auth0 deja fuera:
+
+- Hashes de contraseñas (Auth0 nunca los devuelve a través de su API)
+- Inscripciones de MFA
+- Identidades vinculadas: un usuario social o corporativo conserva su `user_id`, su correo y su perfil, pero no se traslada el vínculo con el proveedor de identidad
+- Roles, permisos, organizaciones y pertenencias
+- Marcas de tiempo
+
+## Antes de empezar
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Un plan de pago de Auth0 (Auth0 no ofrece trabajos de exportación de usuarios en el plan Free).
+- Una aplicación Machine-to-Machine autorizada para la Management API, con el scope `read:users`. Si la espera del trabajo de exportación falla con un `403`, concede además `create:users`, que Auth0 exige para leer el estado de un trabajo.
+- **Firebase.** Un proyecto de Firebase con **Authentication** activado y el método de inicio de sesión **Email/Password** habilitado (**usa un proyecto desechable para el ensayo**), además de una clave de cuenta de servicio o un token de acceso OAuth2. La [guía de importación](/es/docs/iamigrate/guides/import/firebase/#1-apunta-iamigrate-al-proyecto) lo explica.
+
+<Aside type="caution">
+  La exportación contiene datos personales. Escríbela en un lugar con acceso controlado y elimínala cuando termine la migración.
+</Aside>
+
+## 1. Exporta desde Auth0
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_CLIENT_ID=...       # the Machine-to-Machine application's Client ID
+export AUTH0_CLIENT_SECRET=...   # and its Client Secret
+
+iamigrate export --source auth0 --out ./export/
+```
+
+Se exportan todos los usuarios del tenant, sea cual sea la conexión: usuarios de base de datos, sociales, passwordless y corporativos. Pasa `--connection-id` para exportar una sola conexión y `--limit` para probar antes la exportación con una muestra.
+
+La exportación es una foto fija: los usuarios creados y las contraseñas cambiadas después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio. Busca `skipped_records` en `export/manifest.json`, porque el comando termina con el estado `0` incluso cuando se omiten usuarios.
+
+## 2. Resuelve las contraseñas
+
+De forma predeterminada, los usuarios llegan a Firebase sin contraseña, porque Auth0 nunca devuelve hashes a través de su API. Tienen que definir una nueva. Envíales un correo de restablecimiento de contraseña, por ejemplo con `generatePasswordResetLink` del Admin SDK.
+
+Los usuarios sociales y corporativos nunca tuvieron contraseña de Auth0. El prefijo de su `source_id` (`google-oauth2|…`, `windowslive|…`) los distingue de los usuarios de base de datos, cuyos ID empiezan por `auth0|`, así que solo necesitas avisar a estos últimos.
+
+Para conservar las contraseñas, pide al soporte de Auth0 una **exportación de hashes de contraseñas** y combina los hashes en el archivo CMF, como describe la [guía de exportación de Auth0](/es/docs/iamigrate/guides/export/auth0/#conservar-las-contraseñas-de-tus-usuarios). Requiere un plan de pago y la aprobación de Auth0, así que pídela con antelación. El ejemplo de la guía de exportación es un hash bcrypt, que Firebase acepta. Comprueba el algoritmo de tu propio archivo: `validate` nombra todos los que Firebase no puede admitir.
+
+## 3. Adapta los datos a Firebase
+
+- **Se requiere un correo o un número de teléfono.** Firebase no puede crear un usuario sin ninguno de los dos y notifica `TRANSLATION_ERROR`. Los usuarios de Auth0 que solo inician sesión con un número de teléfono o un nombre de usuario (por ejemplo, los de passwordless por SMS) no tienen correo.
+- **Los nombres de usuario se descartan.** Firebase no permite iniciar sesión con nombre de usuario, así que los usuarios que lo hacían necesitan un correo o un número de teléfono para poder iniciar sesión.
+- **`user_metadata` se descarta.** Firebase no guarda datos libres de perfil. `app_metadata` y `user_metadata` se exportan enteros. Mueve a `app_metadata` lo que necesites (pasa a ser custom claims, limitados a 1000 caracteres serializados y sin nombres de claim reservados) o guárdalo en tu propia base de datos.
+- **Nombres e imagen.** `profile.name` (o, si falta, `given_name` y `family_name`) pasa a ser `displayName`, y `profile.picture` pasa a ser `photoURL`.
+
+## 4. Valida contra Firebase
+
+Define el destino en el mapping generado y comprueba la exportación contra lo que puede importar el destino. `validate` no hace llamadas de red:
+
+```sh
+iamigrate map --target firebase --mapping ./export/mapping.yaml
+iamigrate validate --in ./export/users.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target firebase
+```
+
+Corrige en el origen, o en los registros CMF, todos los problemas que notifique y vuelve a ejecutarlo hasta que salga limpio. Revisa también `mapping.yaml`: las claves de metadatos personalizadas se señalan en `manual_steps` para que decidas dónde van, en lugar de adivinarlo.
+
+## 5. Ensaya y después importa
+
+Haz primero un ensayo. Sigue la [guía de importación de Firebase](/es/docs/iamigrate/guides/import/firebase/) con un pequeño conjunto de datos de prueba, contra un destino desechable, e inicia sesión con algunos de los usuarios (consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Para la ejecución real, apunta iamigrate a Firebase:
+
+```sh
+export FIREBASE_PROJECT_ID=acme-rehearsal
+export GOOGLE_APPLICATION_CREDENTIALS=./service-account.json
+```
+
+Separa un pequeño lote canario, impórtalo y comprueba el resultado antes de importar el resto:
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import firebase \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/canary-report.json
+```
+
+Inicia sesión con algunos usuarios canario y después importa el resto:
+
+```sh
+iamigrate import firebase \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/rest-report.json
+```
+
+El comando termina con el estado `0` incluso cuando fallan usuarios. Lee siempre los informes: cada usuario fallido figura en `failed` con un código, y las listas de seguimiento (`requires_password_reset`, `requires_reenrollment`, etc.) indican quién necesita noticias tuyas. La [guía de importación](/es/docs/iamigrate/guides/import/firebase/) explica cada código.
+
+## 6. Verifica
+
+Contrasta el archivo con el destino real. Informa de los usuarios que faltan en él y de las desviaciones en los campos que puede volver a leer:
+
+```sh
+iamigrate diff firebase --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Si has combinado un archivo de hashes del soporte de Auth0, que un usuario aparezca no demuestra que su hash se haya traducido correctamente. Antes de exportar, crea en Auth0 unos cuantos usuarios de prueba con contraseñas que conozcas e inicia sesión con cada uno en Firebase después de importar: con el endpoint `accounts:signInWithPassword` de Identity Toolkit y la Web API key del proyecto, como muestra la guía de importación de Firebase. Los usuarios de los que no obtuviste hash no tienen contraseña que probar: comprueba que un usuario de prueba pueda definir una nueva en Firebase e iniciar sesión.
+
+Firebase conserva el `source_id` como `uid` del usuario, que Firebase limita a 128 caracteres. Si tus aplicaciones hacen referencia a los usuarios por el ID antiguo, conserva esa correspondencia.
+
+## Cambio definitivo
+
+- Congela los cambios en Auth0, vuelve a exportar e importa el archivo definitivo.
+- Vuelve a conectar lo que la exportación no traslada: los proveedores de identidad sociales y corporativos a los que estaban vinculados los usuarios, y los roles y organizaciones. Después apunta todas las aplicaciones a Firebase.
+- Explica a los usuarios qué pueden esperar. Sus contraseñas siguen funcionando si has combinado los hashes de Auth0. Si no, necesitan restablecerlas. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
+- Limpia el ensayo. Elimina el proyecto de pruebas, o borra sus usuarios en **Authentication → Users**.
+
+## Ver también
+
+- [Exportar usuarios de Auth0](/es/docs/iamigrate/guides/export/auth0/)
+- [Importar usuarios en Firebase](/es/docs/iamigrate/guides/import/firebase/)
+- Referencias de [`export`](/es/docs/iamigrate/reference/cli/export/), [`validate`](/es/docs/iamigrate/reference/cli/validate/) y [`map`](/es/docs/iamigrate/reference/cli/map/)
+- [`import firebase`](/es/docs/iamigrate/reference/cli/import-firebase/) y [`diff firebase`](/es/docs/iamigrate/reference/cli/diff-firebase/)
+- [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)

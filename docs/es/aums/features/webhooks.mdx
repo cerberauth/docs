@@ -1,0 +1,77 @@
+---
+title: Webhooks
+description: Envía a tus sistemas, firmada y en el momento, cada acción de administración realizada a través de AUMS.
+sidebar:
+  order: 6
+---
+
+import { Aside } from '@/components/docs'
+
+Los webhooks envían cada entrada del registro de auditoría de administración a una URL que tú controlas en el momento en que se registra. En AUMS eso es un usuario creado, eliminado o bloqueado, roles modificados, una importación, una eliminación pendiente de aprobación, etc. (consulta los [registros de auditoría](/es/docs/aums/features/audit-logs/)).
+
+Gestiónalos en **Settings > Integrations > Webhooks**. Esa página es para los administradores de la instancia y los propietarios de organizaciones. Los webhooks pertenecen a la organización en la que se crearon.
+
+## Añadir un webhook
+
+Indica la URL, opcionalmente una descripción, y elige **All events** o eventos concretos. El **secreto de firma** se muestra una sola vez, al añadir el webhook: cópialo en ese momento. **Send test** envía un evento `webhook.test` y muestra el resultado. Puedes desactivar o eliminar un webhook en cualquier momento. Hasta 10 por organización.
+
+La URL debe usar `https` y no puede contener credenciales. De forma predeterminada, el producto se niega a enviar a direcciones privadas, de loopback o de enlace local (lo comprueba de nuevo al conectar, para que un host no pueda cambiar su respuesta entre medias) y nunca sigue redirecciones.
+
+<Aside type="note">
+  Para enviar desde una instancia autoalojada a servicios de tu propia red,
+  define `WEBHOOK_ALLOW_PRIVATE_ADDRESSES=true`. Esto permite además `http`.
+  Actívalo solo si confías en todos los administradores que pueden añadir
+  webhooks.
+</Aside>
+
+## Qué se envía
+
+Un `POST` con un cuerpo JSON. `type` es la acción de auditoría y `status` es `success` o `failure`. No se envían la dirección IP ni el user agent del administrador.
+
+```json
+{
+  "id": "0d4f…",
+  "type": "user.delete",
+  "created_at": "2026-10-02T10:00:00.000Z",
+  "organization_id": "org_…",
+  "status": "success",
+  "actor": { "id": "usr_…", "email": "admin@example.com" },
+  "target": { "type": "user", "id": "auth0|123" },
+  "details": { "reason": "left the company" }
+}
+```
+
+Entre los tipos de acción están `user.create`, `user.delete` y `user.roles.update`; el filtro de Audit Logs los enumera todos.
+
+Cabeceras: `X-AUMS-Event`, `X-AUMS-Delivery` (única en cada entrega), `X-AUMS-Timestamp` (segundos Unix) y `X-AUMS-Signature`.
+
+## Verificar la firma
+
+La firma es `v1=` seguido del HMAC-SHA256 en hexadecimal de `<timestamp>.<cuerpo en bruto>`, con tu secreto de firma como clave. Vuelve a calcularla sobre el cuerpo en bruto, compárala en tiempo constante y rechaza las marcas de tiempo antiguas para impedir las repeticiones.
+
+```js
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+function verify(secret, headers, rawBody) {
+  const expected = `v1=${createHmac('sha256', secret)
+    .update(`${headers['x-aums-timestamp']}.${rawBody}`)
+    .digest('hex')}`
+  const given = Buffer.from(headers['x-aums-signature'] ?? '')
+  return (
+    given.length === expected.length &&
+    timingSafeEqual(given, Buffer.from(expected))
+  )
+}
+```
+
+## Entrega y reintentos
+
+Cualquier respuesta `2xx` cuenta como entregada. En caso contrario (o si se agotan los 10 segundos de espera), el producto reintenta al cabo de 1 minuto, 5 minutos, 30 minutos, 2 horas y 12 horas, y desiste tras 6 intentos. Los reintentos se ejecutan desde una tarea programada cada minuto (un cron trigger en Cloudflare). Una entrega puede llegar más de una vez: usa la cabecera `X-AUMS-Delivery` para ignorar las repeticiones. Las entregas se conservan 30 días; la página de ajustes muestra las recientes.
+
+## Rotar el secreto de firma
+
+**Rotate secret** en un webhook emite un secreto de firma nuevo, que se muestra una sola vez. Durante las 24 horas siguientes, cada solicitud lleva dos firmas, `v1=` con el secreto nuevo y `v1=` con el anterior, para que puedas desplegar el secreto nuevo en tu receptor sin perder entregas: acepta una solicitud cuando coincida cualquiera de sus valores `v1=`. Pasado ese plazo, solo firma el secreto nuevo.
+
+## Webhooks en pausa
+
+Un webhook que no deja de fallar se **pausa**: tras 20 intentos fallidos seguidos o tras estar fallando durante 3 días. No se le envía nada más, las entregas en cola esperan y la página de ajustes lo marca como _Paused_. La pausa se anota en el registro de auditoría (`webhook.pause`) como acción del sistema. Arregla el receptor y pulsa **Resume**: el contador de fallos vuelve a empezar y las entregas pendientes se envían de nuevo (`webhook.resume`). Un webhook que desactivas tú no está en pausa, solo desactivado.

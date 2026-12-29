@@ -1,0 +1,41 @@
+---
+title: discover api
+description: Descubre rutas conocidas y huellas tecnológicas de una API.
+---
+
+Sondea una URL base en busca de rutas de API habituales (por ejemplo, `/openapi.json`, `/graphql`, `/.well-known/`) y lee las cabeceras de respuesta para identificar el framework y el lenguaje del servidor.
+
+## Uso
+
+```sh
+vulnapi discover api <URL> [flags]
+```
+
+Acepta todas las [opciones comunes](/es/docs/vulnapi/reference/cli/#opciones-comunes).
+
+## Salida
+
+El comando imprime dos tablas:
+
+- **Rutas conocidas**: rutas que devolvieron una respuesta distinta de 404, con sus códigos de estado HTTP.
+- **Huellas**: tecnologías detectadas a partir de las cabeceras de respuesta (servidor, framework, lenguaje, etc.).
+
+## Ejemplos
+
+**Descubrir rutas conocidas y huellas**
+```sh
+vulnapi discover api https://api.example.com
+```
+
+**Pasar una cabecera Authorization**
+```sh
+vulnapi discover api https://api.example.com \
+  -H "Authorization: Bearer <token>"
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | El descubrimiento se completó correctamente |
+| `1` | Error fatal (URL no válida, fallo de red, etc.) |

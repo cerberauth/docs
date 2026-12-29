@@ -1,0 +1,42 @@
+---
+title: "Bypass del control de acceso mediante el método HTTP"
+description: "Un control de acceso que solo filtra el método HTTP que espera se puede eludir enviando la misma petición con otro método."
+vulnerability:
+  finding: "http-method-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-650: Trusting HTTP Permission Methods on the Server Side","href":"https://cwe.mitre.org/data/definitions/650.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.method_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+Un control de acceso que solo filtra el método HTTP que espera se puede eludir enviando la misma petición con otro método.
+
+## Ejemplo
+
+La regla restringe `GET`, y otro método llega al mismo manejador:
+
+```bash
+curl -i https://app.example.com/admin            # 403
+curl -i -X POST https://app.example.com/admin       # 200
+curl -i -X HEAD https://app.example.com/admin       # 200
+```
+
+## ¿Cuál es el impacto?
+
+A una ruta denegada para GET todavía se puede llegar con HEAD, POST, PUT, PATCH, DELETE u OPTIONS, lo que expone el mismo manejador, y a menudo su comportamiento que modifica estado, a clientes no autorizados.
+
+## ¿Cómo detectarla?
+
+Sondea la misma lista fija de rutas protegidas habituales y, para las que denieguen un `GET`, reintenta la misma ruta con `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` y `OPTIONS`. Un verbo que tiene éxito donde `GET` fue denegado significa que el control de acceso solo filtra el verbo que espera y no todos los verbos que el backend enruta a ese manejador.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Aplica la comprobación de control de acceso con independencia del método HTTP, o deniega por defecto y permite expresamente solo los métodos que deba admitir una ruta.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/http-method-access-control-bypass/) para ver el impacto y cómo la detecta cada herramienta.

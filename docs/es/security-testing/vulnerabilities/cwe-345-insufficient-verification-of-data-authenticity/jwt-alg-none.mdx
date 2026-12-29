@@ -1,0 +1,116 @@
+---
+title: "JWT con algoritmo none"
+description: "Se acepta el algoritmo \"none\" en un JSON Web Token (JWT): cuando un JWT está firmado con el algoritmo \"none\" no hay firma, así que los atacantes pueden manipular fácilmente el contenido del token sin que se detecte."
+vulnerability:
+  finding: "jwt-alg-none"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-345: Insufficient Verification of Data Authenticity","href":"https://cwe.mitre.org/data/definitions/345.html"},{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"},{"text":"CWE-20: Improper Input Validation","href":"https://cwe.mitre.org/data/definitions/20.html"}]
+  capec: [{"text":"CAPEC-475: Signature Spoofing by Improper Validation","href":"https://capec.mitre.org/data/definitions/475.html"}]
+  cves: [{"text":"CVE-2015-9235","href":"https://www.cve.org/CVERecord?id=CVE-2015-9235"},{"text":"CVE-2015-2951","href":"https://www.cve.org/CVERecord?id=CVE-2015-2951"}]
+  checks: {"vulnapi":["jwt.alg_none"],"jwtop":["jwt.alg_none"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","signature-verification"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+Se acepta el algoritmo "none" en un JSON Web Token (JWT): cuando un JWT está firmado con el algoritmo "none" no hay firma, así que los atacantes pueden manipular fácilmente el contenido del token sin que se detecte. Esto puede dar lugar a accesos no autorizados y manipulación de datos.
+
+## Ejemplo
+
+Este es un JWT válido firmado con el algoritmo RS512:
+
+```bash
+eyJhbGciOiJSUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiaWF0IjoxNTE2MjM5MDIyfQ.MnECRBSUQEi8GjiAyWHPhPhhpzCiMLldkq-N_VS-iwI08c4xEVUhT1Xrx9kNGuwusiQuLI3AOBTPwtbdaasQDCOpF0nxxQNKkufJYFds61ooFZfXCuRyXe1yGnXPRzTfgr5YVe9-T8_JDccx5JP70d9hoO4DU4GNYQMvrOQl4xu8DEyyDT2hsjyTbrodVhrV9znMfEBCsYPPLI-Q-HYLquGThPdJe2kBNA-CiLRV6Mwzji67cTd_4P_oUHKXsAxMqVpo-xC2xiVpO2P9X1__uXrRrfiNFUur4B71UMgGYJ2z_cQqwFfSXz9glBIf_-BJU10Rkmyo2ew862d7WsHx8g
+```
+
+Este JWT decodificado contiene las siguientes partes:
+
+```json
+{
+  "alg": "RS512",
+  "typ": "JWT"
+}
+```
+
+```json
+{
+  "sub": "1234567890",
+  "iat": 1516239022
+}
+```
+
+El siguiente JWT no es válido, pero se autoriza erróneamente cuando la implementación es vulnerable a este ataque.
+
+```bash
+eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIxMjM0NTY3ODkwIiwiaWF0IjoxNTE2MjM5MDIyfQ.
+```
+
+El JWT no válido tiene esta cabecera con el algoritmo definido como none.
+
+```json
+{
+  "alg": "none",
+  "typ": "JWT"
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Si quieres probar solo la vulnerabilidad "JWT Alg None", puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans jwt.alg_none
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "eyJhbGciOiJSUzUxMiI..." | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.alg_none --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans jwt.alg_none [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con JWTop
+
+Si quieres probar si tu servidor es vulnerable a la vulnerabilidad "JWT Alg None", puedes usar el comando `crack`:
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+Para generar solo un token con el algoritmo "none", usa el comando `exploit algnone`:
+
+```bash
+jwtop exploit algnone [token]
+```
+
+## ¿Cuál es el impacto?
+
+Los posibles impactos de seguridad de la vulnerabilidad "alg none" de JWT son importantes y pueden incluir:
+
+- **Acceso no autorizado**: los atacantes pueden manipular la carga del JWT para modificar roles de usuario, permisos o identificadores, y obtener acceso no autorizado a recursos o funcionalidades del sistema.
+- **Manipulación de datos**: sin la firma que garantice la integridad, los atacantes pueden modificar los datos de la carga del JWT y alterar información sensible como datos de usuario, parámetros de sesión o el estado de la aplicación.
+- **Suplantación**: los atacantes pueden falsificar JWT creando sus propias cargas y presentarlos como tokens válidos, lo que permite ataques de suplantación en los que asumen la identidad de usuarios o sistemas legítimos.
+- **Escalada de privilegios**: manipulando la carga del JWT, los atacantes pueden elevar sus privilegios en el sistema concediéndose roles o permisos superiores a los asignados originalmente.
+- **Ataques de repetición**: los atacantes pueden capturar y reenviar JWT válidos, ya que no hay validación de firma, y reutilizar los tokens para obtener acceso no autorizado o realizar acciones maliciosas.
+- **Denegación de servicio (DDoS)**: en algunos casos, los atacantes pueden explotar la vulnerabilidad para crear JWT con cargas que provoquen un comportamiento inesperado o errores en la aplicación, lo que puede causar interrupciones del servicio o caídas del sistema.
+- **Elusión de controles de seguridad**: en sistemas que usan JWT para el control de acceso (autorización) o la autenticación, la vulnerabilidad "alg none" puede eludir por completo los controles de seguridad y dejar sin efecto cualquier mecanismo basado en JWT.
+
+## ¿Cómo remediarla?
+
+Remediar la vulnerabilidad "alg none" de JWT consiste en asegurarse de que la biblioteca o implementación de JWT utilizada no sea vulnerable a este problema y esté correctamente configurada.
+
+- **Actualizar la biblioteca**: asegúrate de que tu biblioteca de JWT esté actualizada a una versión que resuelva la vulnerabilidad "alg none". Revisa periódicamente las actualizaciones y parches de seguridad que publiquen sus mantenedores.
+- **Configurar la comprobación del algoritmo**: configura la biblioteca o implementación de JWT para que compruebe el algoritmo usado en la cabecera del JWT. En concreto, configúrala para que rechace los tokens firmados con el algoritmo "none". Así solo se aceptan los tokens firmados con algoritmos seguros (p. ej., HMAC, RSA).

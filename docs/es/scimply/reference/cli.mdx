@@ -1,0 +1,55 @@
+---
+title: Línea de comandos
+description: El comando scimply, sus subcomandos, opciones, señales y variables de entorno.
+sidebar:
+  order: 1
+---
+
+```text
+scimply [command] [flags]
+```
+
+## Comandos
+
+| Comando          | Descripción                                                  |
+| ---------------- | ------------------------------------------------------------ |
+| `scimply serve`  | Arranca el servidor SCIM a partir de un archivo de configuración YAML |
+| `scimply version`| Imprime la versión, el commit y la fecha de compilación      |
+
+### `scimply serve`
+
+```sh
+scimply serve [-c <file>]
+```
+
+| Opción           | Predeterminado  | Descripción                      |
+| ---------------- | --------------- | -------------------------------- |
+| `-c, --config`   | `scimply.yaml`  | Ruta del archivo de configuración YAML |
+
+`serve` carga la configuración, se conecta al almacén, escucha en `server.addr` y atiende solicitudes hasta que recibe una señal. Termina con un código distinto de cero y un mensaje en stderr cuando la configuración no es válida, falta un secreto referenciado, no se puede acceder al almacén o el puerto está ocupado.
+
+Los campos del archivo están en la [referencia de configuración](/es/docs/scimply/reference/configuration/).
+
+## Opciones globales
+
+| Opción           | Descripción                                                                 |
+| ---------------- | --------------------------------------------------------------------------- |
+| `--sqa-opt-out`  | No enviar estadísticas de uso anónimas ni informes de fallos                |
+| `--version`      | Imprime la versión                                                          |
+| `-h, --help`     | Muestra la ayuda de un comando                                              |
+
+## Señales
+
+| Señal                 | Comportamiento                                                                    |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `SIGINT`, `SIGTERM`   | Apagado ordenado. Deja de aceptar conexiones, espera hasta `server.shutdown_timeout` a las solicitudes en curso, cierra el almacén y termina con estado 0 |
+
+No hay señal de recarga. Reinicia el proceso para aplicar un cambio de configuración.
+
+## Variables de entorno
+
+| Variable                          | Efecto                                                                 |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| Los nombres indicados en `auth.token_env` | Contienen los bearer tokens aceptados                          |
+| `OTEL_EXPORTER_OTLP_*`            | Ajustes estándar del exportador de OpenTelemetry, que se usan cuando `telemetry.endpoint` está vacío |
+| `DO_NOT_TRACK=1`, `ARGVIO_DISABLED=1` | Desactivan las estadísticas de uso anónimas                        |

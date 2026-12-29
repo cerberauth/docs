@@ -1,0 +1,54 @@
+---
+title: "Firebase Firestore: path traversal en la ruta de documentos"
+description: "Las lecturas con traversal codificado (%2e%2e%2f) en el segmento del ID de documento alcanzan datos de una colección adyacente que de otro modo se deniega, lo que indica que se puede abusar del manejo de rutas para escapar del alcance de una regla."
+vulnerability:
+  finding: "firestore-path-traversal"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {"baasguard":["firebase.firestore.path_traversal"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","path-traversal"]
+---
+Las lecturas con traversal codificado (%2e%2e%2f) en el segmento del ID de documento alcanzan datos de una colección adyacente que de otro modo se deniega, lo que indica que se puede abusar del manejo de rutas para escapar del alcance de una regla.
+
+## Ejemplo
+
+Un traversal codificado en el ID de documento llega a una ruta que las reglas deniegan cuando se accede a ella directamente:
+
+```bash
+# denied
+curl ".../documents/private/secret"
+# allowed collection, encoded traversal in the id
+curl ".../documents/public/%2e%2e%2fprivate%2fsecret"
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Si código propio construye rutas a partir de la entrada del usuario o un proxy las decodifica de forma distinta al motor de reglas, los datos de las colecciones que protegen las reglas quedan legibles.
+
+## ¿Cómo remediarla?
+
+Nunca construyas rutas de documentos a partir de entrada sin tratar: valida los ID contra un patrón estricto, rechaza `/`, `.` y sus variantes codificadas, y no decodifiques la ruta dos veces.
+
+```js
+const id = String(req.params.id)
+if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new HttpsError('invalid-argument', 'bad id')
+const snap = await db.collection('public').doc(id).get()
+```

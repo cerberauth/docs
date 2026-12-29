@@ -1,0 +1,121 @@
+---
+title: Eventos
+description: Todos los puntos de hook de eventos, qué envían y qué puede hacer su respuesta.
+---
+
+Los eventos se configuran en `events` de `hooks.yaml` (consulta [Hooks](/es/docs/iamigrate/reference/hooks/)). Cada uno es de uno de estos tres tipos:
+
+| Tipo | La respuesta | `on_failure` predeterminado |
+| --- | --- | --- |
+| notify | se ignora | `ignore` |
+| veto | `{"allow": false, "reason": "..."}` detiene el paso y hace fallar el job con ese motivo; cualquier otra cosa (`{}`, un cuerpo vacío, `{"allow": true}`) deja que continúe | `fail` |
+| decide | la interpreta el paso, como se indica en cada hook más abajo | `fail` |
+
+Un veto se registra en el job como `vetoed`.
+
+A un evento se le pueden asignar [varios handlers](/es/docs/iamigrate/reference/hooks/#varios-handlers-por-evento): un evento notify los llama a todos, un evento veto necesita que todos lo permitan y un evento decide admite solo uno.
+
+## Eventos del job
+
+Solo los dispara un job ([`job`](/es/docs/iamigrate/reference/cli/job/), [`serve`](/es/docs/iamigrate/reference/cli/serve/)), nunca un comando independiente.
+
+| Evento | Tipo | Cuándo |
+| --- | --- | --- |
+| `job.before_run` | veto | Cada vez que se ejecuta un job, también al reanudarlo, antes de cualquier paso. Un veto hace fallar el job en el estado en el que estaba |
+| `state.enter` | notify | Antes de trabajar en un estado, incluido `queued`, y de nuevo en el estado en el que está un job reanudado |
+| `state.exit` | notify | Cuando el paso de un estado ha terminado bien, antes de que el job avance. No se dispara en un paso fallido: para eso está `job.failed` |
+| `job.done` | notify | Cuando el job ha terminado |
+| `job.failed` | notify | Cuando el job ha fallado, sea por lo que sea (un paso, un veto, un hook fallido) |
+
+Los cinco envían el job, sin los resultados de sus pasos (los llevan sus propios eventos):
+
+```json
+{
+  "id": "12d52003b49afbca",
+  "state": "importing",
+  "failed_in": "",
+  "error": "",
+  "params": {"source": "flatfile", "target": "kratos", "users": "/srv/work/users.cmf.jsonl"},
+  "created_at": "2026-10-17T09:12:03Z",
+  "updated_at": "2026-10-17T09:12:41Z"
+}
+```
+
+`job.done` y `job.failed` incluyen además un `summary` de cómo ha ido el job, solo con recuentos (cada parte aparece cuando su paso tiene resultado): `{"duration_seconds": 125, "exported": 12, "succeeded": 10, "failed": 1, "skipped": 1, "follow_ups": {"password_reset": 10, "reenrollment": 0, "recovery_code_regen": 2}, "verify": {"source_count": 11, "target_count": 10, "missing": 1, "drift": 0}}`.
+
+Un `state.enter` o `state.exit` que falle con `on_failure: fail` hace fallar el job en ese estado. Un `job.done` o `job.failed` que falle solo se registra: el job ha terminado.
+
+## Eventos de los pasos
+
+Los disparan los pasos de un job y los comandos independientes que hacen el mismo trabajo: [`export`](/es/docs/iamigrate/reference/cli/export/), [`validate`](/es/docs/iamigrate/reference/cli/validate/), `import` y `diff`.
+
+### `export.after` (veto)
+
+Después de la exportación, antes de colocar el archivo de usuarios en su sitio. Una exportación vetada de un job no deja archivo de usuarios; un `export` independiente elimina el que haya escrito.
+
+```json
+{"manifest": {"record_count": 10, "hash_algorithm_counts": {"bcrypt": 10}, "skipped_records": [...]}}
+```
+
+### `validate.after` (decide)
+
+Después de las comprobaciones de validate, con todos los problemas encontrados. `index` es, más abajo, la posición de un problema en `problems`.
+
+```json
+{"problems": [{"source_id": "u17", "field": "username", "rule": "length must be 1-15 characters", "value": "a-very-long-username"}]}
+```
+
+Responde `{"downgrade": [0, 3]}` para convertir esos problemas en advertencias: se notifican (`warnings` en el job y en `validate`) pero no lo hacen fallar. Añade `"fail": true` o `"fail": false` para decidir directamente el resultado, por ejemplo para aplicar un umbral; sin ello, validate falla si queda algún problema.
+
+### `import.before` (veto)
+
+Antes de la importación, una vez que se conoce la conexión en la que se importa: a partir de `--connection-id`, del `connection_id` del mapping o, en Auth0, buscada por nombre.
+
+```json
+{"target": "auth0", "connection_id": "con_1a2b3c", "upsert": false}
+```
+
+Responde `{"connection_id": "con_..."}` para importar en otra conexión.
+
+### `import.chunk.after` (notify)
+
+Después de cada bloque de una importación de Auth0, el único destino que importa por bloques con puntos de control, con el informe del bloque. `batch.index` es el número del bloque. Un bloque que al reanudar ya estaba hecho se vuelve a disparar, con el mismo ID de evento.
+
+```json
+{"chunk": 2, "report": {"succeeded": ["u1001", ...], "failed": [], "target_ids": {"u1001": "auth0|u1001"}}}
+```
+
+### `import.user.result` (notify)
+
+Después de la importación, el resultado de cada usuario, en lotes del `batch_size` del handler: primero los importados y después los que fallaron, cada grupo en el orden de la importación.
+
+```json
+{"items": [
+  {"source_id": "u1", "outcome": "succeeded", "target_id": "d963ec4c-ce8f-41b7-9a5e-0b4a8c1f2e3d", "follow_ups": ["password_reset"]},
+  {"source_id": "u2", "outcome": "failed", "code": "DUPLICATED_USER", "message": "user already exists in this connection"}
+]}
+```
+
+`outcome` es `succeeded` o `failed`; un usuario que ya existía y se ha actualizado, según indique [`conflict.on_duplicate`](/es/docs/iamigrate/reference/mapping/#conflict) o la estrategia [`import.conflict`](/es/docs/iamigrate/reference/hooks/strategies/#importconflict), es `upserted` (sustituido) o `merged`.
+
+`target_id` es el ID que el destino dio al usuario. `follow_ups` enumera lo que el usuario necesita después de la importación: `password_reset`, `reenrollment` (MFA), `recovery_code_regen`. No se incluyen los usuarios omitidos a propósito, por la estrategia [`import.user`](/es/docs/iamigrate/reference/hooks/strategies/) o por la sección [`conflict`](/es/docs/iamigrate/reference/mapping/) del mapping.
+
+### `import.after` (notify)
+
+Después de la importación, con su informe completo, por ejemplo para iniciar una campaña de restablecimiento de contraseñas.
+
+```json
+{"report": {"succeeded": [...], "failed": [...], "skipped": [...], "target_ids": {...}, "requires_password_reset": [...]}}
+```
+
+Un job interrumpido después de importar pero antes de avanzar vuelve a disparar `import.user.result` e `import.after` al reanudarse, con los mismos ID de evento.
+
+### `verify.after` (decide)
+
+Después de verificar (el paso de verificación de un job, o `diff`), con las diferencias.
+
+```json
+{"diff": {"source_count": 10, "target_count": 9, "missing_in_target": ["u4"], "skipped": ["u7"]}}
+```
+
+Responde `{"fail": true}` o `{"fail": false}` para decidir el resultado. Sin respuesta, la verificación de un job falla si falta un usuario o hay desviaciones, y `diff` solo las notifica.

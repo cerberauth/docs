@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Functions: amplificación de costes por autoescalado y concurrencia"
+description: "Una concurrencia o maxInstances sin límite se puede explotar para un DoS de amplificación de costes. BaaSGuard nunca hace pruebas de carga contra el objetivo; es un elemento de revisión manual para verificar maxInstances y los límites de tasa."
+vulnerability:
+  finding: "functions-autoscaling-dos"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.functions.autoscaling_dos"]}
+  tags: ["firebase","cloud-functions","denial-of-service"]
+---
+Una concurrencia o maxInstances sin límite se puede explotar para un DoS de amplificación de costes. BaaSGuard nunca hace pruebas de carga contra el objetivo; es un elemento de revisión manual para verificar maxInstances y los límites de tasa.
+
+## Ejemplo
+
+Una función pública sin límite de instancias escala con la carga, y cada instancia se factura:
+
+```bash
+# 100,000 requests in a minute against a function without maxInstances or rate limit
+hey -n 100000 -c 500 "https://us-central1-<project-id>.cloudfunctions.net/search"
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+BaaSGuard nunca hace pruebas de carga contra un objetivo. Comprueba los `maxInstances`, la concurrencia y los límites de tasa de tus funciones públicas, y las alertas de facturación del proyecto.
+
+## ¿Cuál es el impacto?
+
+Un atacante dispara la factura, un ataque de denial-of-wallet, o agota las cuotas y las bases de datos posteriores hasta que falla el tráfico legítimo.
+
+## ¿Cómo remediarla?
+
+Define `maxInstances` y una concurrencia razonable en todas las funciones, exige autenticación y App Check, limita la tasa por solicitante y añade alertas de presupuesto.
+
+```js
+exports.search = onRequest({ maxInstances: 10, concurrency: 40 }, handler)
+```

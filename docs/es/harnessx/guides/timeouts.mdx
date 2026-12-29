@@ -1,0 +1,132 @@
+---
+title: Tiempos de espera y concurrencia
+description: Controla el tiempo de ejecución de las comprobaciones y el paralelismo
+sidebar:
+  order: 7
+---
+
+## Tiempos de espera por comprobación
+
+Cada comprobación puede tener su propio tiempo de espera:
+
+```go
+check := harnessx.Check{
+  ID:      "fetch-cert",
+  Timeout: 5 * time.Second,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // This check is canceled if it runs longer than 5 seconds
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+Si una comprobación supera su tiempo de espera, devuelve un `ScanError` y el escaneo se detiene (salvo que lo gestiones).
+
+## Tiempo de espera del contexto global
+
+Usa un contexto para limitar la duración de todo el escaneo:
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+defer cancel()
+
+summary, err := engine.Run(ctx, target)
+if errors.Is(err, context.DeadlineExceeded) {
+  println("Scan exceeded 30 seconds")
+}
+```
+
+## Control de concurrencia
+
+### Concurrencia por nivel
+
+Limita cuántas comprobaciones se ejecutan en paralelo en cada nivel de dependencias:
+
+```go
+engine := harnessx.New(
+  harnessx.WithMaxConcurrency(4),  // Max 4 checks at once
+)
+```
+
+### Concurrencia por recurso
+
+Limita cuántas comprobaciones por recurso se ejecutan en paralelo:
+
+```go
+engine := harnessx.New(
+  harnessx.WithMaxResourceConcurrency(8),  // Max 8 resources at once
+)
+```
+
+### Ambas a la vez
+
+```go
+// Level concurrency: 4
+// Resource concurrency: 8
+// Total: up to 4 × 8 = 32 concurrent operations
+engine := harnessx.New(
+  harnessx.WithMaxConcurrency(4),
+  harnessx.WithMaxResourceConcurrency(8),
+)
+```
+
+## Comportamiento del tiempo de espera
+
+Cuando una comprobación supera el tiempo de espera:
+
+1. Se cancela el contexto de la comprobación
+2. La comprobación se registra como fallida (si no ha provocado ya un panic)
+3. El escaneo continúa con las comprobaciones dependientes
+4. El tiempo de espera se registra en el `ScanError` si no se registraron comprobaciones
+
+```go
+check := harnessx.Check{
+  ID:      "slow-check",
+  Timeout: 1 * time.Second,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    select {
+    case <-time.After(2 * time.Second):
+      return harnessx.Result{Passed: true}, nil
+    case <-ctx.Done():
+      // Context canceled due to timeout
+      return harnessx.Result{Passed: false}, ctx.Err()
+    }
+  },
+}
+```
+
+## Buenas prácticas
+
+- Define tiempos de espera por comprobación para las que dependen de E/S (red, operaciones con archivos)
+- Usa un tiempo de espera del contexto global para los escaneos interactivos
+- Empieza con límites de concurrencia conservadores y auméntalos si ves margen
+- Vigila los errores de tiempo de espera para identificar comprobaciones lentas
+- Usa correctamente las señales de cancelación del contexto:
+  ```go
+  select {
+  case result := <-someChannel:
+    return result
+  case <-ctx.Done():
+    return ctx.Err()
+  }
+  ```
+
+## Ejemplo: tiempo de espera adaptativo
+
+```go
+getTimeout := func(checkID string) time.Duration {
+  switch checkID {
+  case "network-check":
+    return 10 * time.Second
+  case "cpu-check":
+    return 5 * time.Second
+  default:
+    return 30 * time.Second
+  }
+}
+
+checks := []harnessx.Check{
+  {ID: "network-check", Timeout: getTimeout("network-check"), ...},
+  {ID: "cpu-check", Timeout: getTimeout("cpu-check"), ...},
+}
+```

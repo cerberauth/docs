@@ -1,0 +1,35 @@
+---
+title: "Ataque de fuerza bruta contra la autenticación de API"
+description: "Un ataque de fuerza bruta, en el contexto de la autenticación de API, es un método de prueba y error que usan los atacantes para adivinar las credenciales correctas (nombre de usuario y contraseña) o los tokens de acceso. Los atacantes usan herramientas automáticas para hacer múltiples peticiones al endpoint de autenticación, probando distintas combinaciones de credenciales hasta dar con la correcta. Este ataque puede dar acceso no autorizado a la API y a datos sensibles."
+vulnerability:
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"},{"text":"CWE-307: Improper Restriction of Excessive Authentication Attempts","href":"https://cwe.mitre.org/data/definitions/307.html"}]
+  cves: [{"text":"CVE-2024-51558","href":"https://www.cve.org/CVERecord?id=CVE-2024-51558"}]
+  checks: {}
+  tags: ["rate-limiting","brute-force","authentication"]
+---
+Un ataque de fuerza bruta, en el contexto de la autenticación de API, es un método de prueba y error que usan los atacantes para adivinar las credenciales correctas (nombre de usuario y contraseña) o los tokens de acceso. Los atacantes usan herramientas automáticas para hacer múltiples peticiones al endpoint de autenticación, probando distintas combinaciones de credenciales hasta dar con la correcta. Este ataque puede dar acceso no autorizado a la API y a datos sensibles.
+
+## Ejemplo
+
+TODO: añadir un ejemplo de ataque de fuerza bruta contra un endpoint de autenticación de una API.
+
+## ¿Cómo detectarla?
+
+TODO: añadir los pasos para probar la vulnerabilidad de ataque de fuerza bruta contra la autenticación de API.
+
+## ¿Cuál es el impacto?
+
+Cuando un endpoint de autenticación de una API es vulnerable a ataques de fuerza bruta, los atacantes pueden obtener acceso no autorizado a la API y a datos sensibles. Esto puede provocar brechas de datos, manipulación de datos y otros incidentes de seguridad.
+
+## ¿Cómo remediarla?
+
+Para evitar los ataques de fuerza bruta contra los endpoints de autenticación de API, plantéate implementar las siguientes medidas de seguridad. Si es una autenticación de usuarios, puedes:
+* Implementar mecanismos de bloqueo de cuenta tras cierto número de intentos fallidos de inicio de sesión.
+* Implementar desafíos CAPTCHA o reCAPTCHA para impedir los ataques de fuerza bruta automatizados.
+
+En cualquier caso, puedes:
+* Implementar limitación de tasa en las peticiones de autenticación para impedir múltiples intentos fallidos de inicio de sesión.
+* Vigilar los logs de autenticación en busca de actividades sospechosas y anomalías.

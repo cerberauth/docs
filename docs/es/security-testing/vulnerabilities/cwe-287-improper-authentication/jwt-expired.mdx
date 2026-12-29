@@ -1,0 +1,59 @@
+---
+title: "JWT caducado"
+description: "Se produce una vulnerabilidad cuando el servidor acepta un JSON Web Token (JWT) incluso después de que haya pasado su momento de expiración (claim `exp`)."
+vulnerability:
+  finding: "jwt-expired"
+  severity: "High"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"},{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"vulnapi":["jwt.expired_accepted"],"jwtop":["jwt.expired_accepted"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","session-management"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+Se produce una vulnerabilidad cuando el servidor acepta un JSON Web Token (JWT) incluso después de que haya pasado su momento de expiración (claim `exp`). Los JWT están pensados para tener una vida corta y, una vez caducados, ya no deberían considerarse válidos para la autenticación ni la autorización.
+
+## Ejemplo
+
+Un JWT contiene un claim `exp`, una marca de tiempo Unix que indica cuándo expira el token:
+
+```json
+{
+  "sub": "1234567890",
+  "name": "John Doe",
+  "iat": 1516239022,
+  "exp": 1516242622
+}
+```
+
+Si la hora actual es `1516243000` (posterior al momento de `exp`), el servidor debe rechazar este token. Si lo acepta, es vulnerable al uso de tokens caducados.
+
+## ¿Cómo detectarla?
+
+Para probar si el servidor acepta tokens caducados, puedes obtener un token válido, esperar a que expire y después intentar usarlo. Como alternativa, si tienes la clave de firma, puedes crear un token ya caducado.
+
+VulnAPI ejecuta tres escaneos sobre el token probado: `jwt.missing_expiry` notifica un token sin `exp`, `jwt.long_lifetime` un token cuya duración (`exp` menos `iat`) supera `--jwt-max-lifetime` (por defecto `24h`), y `jwt.expired_accepted` envía el token cuando ya está caducado y lo notifica si el servidor lo acepta.
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [expired-token]" --jwt-max-lifetime 1h --scans "jwt.missing_expiry" --scans "jwt.long_lifetime" --scans "jwt.expired_accepted"
+```
+
+Para probar un token que aún no ha caducado, en los tokens firmados con HMAC, VulnAPI automatiza esta prueba una vez conocido el secreto de firma (descifrado por la comprobación de secreto débil o pasado con `--jwt-secret`): consulta [Manipulación de marcas de tiempo de JWT](/es/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-timestamp-tampering/). Para otros algoritmos, puedes usar herramientas como [jwtop](https://github.com/cerberauth/jwtop) para crear tokens caducados con los que probar manualmente.
+
+## ¿Cuál es el impacto?
+
+El impacto de aceptar tokens caducados incluye:
+
+- **Ventana de oportunidad prolongada**: los atacantes pueden usar tokens robados durante más tiempo.
+- **Elusión de la revocación**: si un usuario cierra sesión o se le revoca el acceso, un token caducado podría seguir dando acceso si el servidor no comprueba la expiración.
+- **Secuestro de sesión**: aumenta el riesgo de secuestro de sesión si los tokens son válidos demasiado tiempo o indefinidamente.
+
+## ¿Cómo remediarla?
+
+- **Comprobación estricta de la expiración**: asegúrate de que tu biblioteca o implementación de JWT verifique estrictamente el claim `exp`.
+- **Tokens de corta duración**: usa tiempos de expiración cortos para los tokens de acceso (p. ej., 15-60 minutos).
+- **Usa tokens de actualización**: implementa tokens de actualización para que los usuarios obtengan nuevos tokens de acceso sin volver a autenticarse, manteniendo cortos los tokens de acceso.
+- **Considera el desfase de reloj**: admite un desfase pequeño y razonable (p. ej., unos minutos) al verificar la expiración, pero no la ignores por completo.

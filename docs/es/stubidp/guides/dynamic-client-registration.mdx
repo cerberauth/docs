@@ -1,0 +1,147 @@
+---
+title: Registro dinámico de clientes
+description: Usa StubIdP como servidor OIDC compartido para equipos o entornos de prueba con varios servicios mediante RFC 7591/7592.
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+El registro dinámico de clientes permite que cualquier servicio registre su propio cliente OAuth 2.0 en tiempo de ejecución, sin reiniciar el servidor ni compartir un archivo de configuración. Esto hace que StubIdP sirva como un único servidor OIDC compartido para un equipo o un entorno de pruebas con varios servicios.
+
+StubIdP implementa:
+
+- **[RFC 7591](https://www.rfc-editor.org/rfc/rfc7591)**: OAuth 2.0 Dynamic Client Registration Protocol (`POST /reg`)
+- **[RFC 7592](https://www.rfc-editor.org/rfc/rfc7592)**: OAuth 2.0 Dynamic Client Registration Management Protocol (`GET/PUT/DELETE /reg/:id`)
+
+## Arrancar con el registro activado
+
+```bash
+# Open registration — any caller may register a client
+npx @cerberauth/stubidp --enable-registration
+
+# Protected registration — callers must present a bearer token
+npx @cerberauth/stubidp --enable-registration --registration-initial-access-token mysecret
+```
+
+La tabla de arranque mostrará el endpoint de registro:
+
+```
+| Registration URL | http://localhost:8484/reg |
+```
+
+<Aside type="tip">
+  Puedes combinar `--enable-registration` con `--redirect-uri` para tener a la vez un cliente estático preconfigurado y
+  un registro dinámico abierto.
+</Aside>
+
+## Registrar un cliente
+
+<Steps>
+
+1. **Envía una solicitud de registro**
+
+   ```bash
+   curl -X POST http://localhost:8484/reg \
+     -H 'Content-Type: application/json' \
+     -d '{
+       "client_name": "my-service",
+       "redirect_uris": ["http://localhost:3000/callback"],
+       "grant_types": ["authorization_code", "refresh_token"],
+       "response_types": ["code"]
+     }'
+   ```
+
+   Si has arrancado con `--registration-initial-access-token mysecret`, añade:
+
+   ```
+   -H 'Authorization: Bearer mysecret'
+   ```
+
+2. **Guarda la respuesta**
+
+   ```json
+   {
+     "client_id": "abc123",
+     "client_secret": "s3cr3t",
+     "registration_access_token": "rat_xyz...",
+     "registration_client_uri": "http://localhost:8484/reg/abc123",
+     "redirect_uris": ["http://localhost:3000/callback"],
+     ...
+   }
+   ```
+
+   Conserva `client_id`, `client_secret` y `registration_access_token`: los necesitarás después.
+
+3. **Configura tu aplicación**
+
+   Usa el `client_id` y el `client_secret` devueltos exactamente igual que con un cliente configurado de forma estática. El emisor y la URL de descubrimiento no cambian:
+
+   | Ajuste                 | Valor                                                    |
+   | ---------------------- | -------------------------------------------------------- |
+   | Emisor                 | `http://localhost:8484`                                  |
+   | URL de descubrimiento  | `http://localhost:8484/.well-known/openid-configuration` |
+   | Client ID              | el valor de la respuesta del registro                    |
+   | Client Secret          | el valor de la respuesta del registro                    |
+
+</Steps>
+
+## Gestionar un cliente registrado
+
+Usa el `registration_access_token` de la respuesta del registro para leer, actualizar o eliminar el cliente.
+
+### Leer
+
+```bash
+curl http://localhost:8484/reg/<client_id> \
+  -H 'Authorization: Bearer <registration_access_token>'
+```
+
+### Actualizar
+
+`PUT` sustituye el objeto de cliente completo: envía todos los campos, no solo los que han cambiado.
+
+```bash
+curl -X PUT http://localhost:8484/reg/<client_id> \
+  -H 'Authorization: Bearer <registration_access_token>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "client_id": "<client_id>",
+    "redirect_uris": ["http://localhost:3001/callback"],
+    "grant_types": ["authorization_code", "refresh_token"],
+    "response_types": ["code"]
+  }'
+```
+
+### Eliminar
+
+```bash
+curl -X DELETE http://localhost:8484/reg/<client_id> \
+  -H 'Authorization: Bearer <registration_access_token>'
+```
+
+## Entornos de prueba con varios servicios
+
+Cada servicio de tu pila puede registrar su propio cliente al arrancar y eliminarlo después, sin necesidad de coordinación:
+
+```bash
+# service-a bootstrap
+CLIENT=$(curl -sX POST http://stubidp:8484/reg \
+  -H 'Content-Type: application/json' \
+  -d '{"redirect_uris":["http://service-a/cb"],"grant_types":["authorization_code"]}')
+
+CLIENT_ID=$(echo $CLIENT | jq -r .client_id)
+CLIENT_SECRET=$(echo $CLIENT | jq -r .client_secret)
+RAT=$(echo $CLIENT | jq -r .registration_access_token)
+
+# ... run tests ...
+
+# cleanup
+curl -sX DELETE http://stubidp:8484/reg/$CLIENT_ID \
+  -H "Authorization: Bearer $RAT"
+```
+
+<Aside type="caution">
+  StubIdP acepta cualquier nombre de usuario y contraseña al iniciar sesión. Está diseñado solo para desarrollo y pruebas: no
+  lo expongas públicamente ni lo uses para proteger recursos reales.
+</Aside>

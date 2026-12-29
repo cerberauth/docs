@@ -1,0 +1,80 @@
+---
+title: Agent Skills
+description: Maneja BaaSGuard desde un agente de programación con peticiones en lenguaje natural para encontrar una configuración de Firebase, escanear un proyecto y obtener un plan de remediación.
+sidebar:
+  order: 12
+---
+
+import { Card, CardGrid, Aside, Tabs, TabItem } from '@/components/docs';
+
+`baasguard` incluye tres [Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills) en [`skills/`](https://github.com/cerberauth/baasguard/tree/main/skills): paquetes `SKILL.md` portables que enseñan a un agente de programación a auditar un proyecto de Firebase a partir de una petición en lenguaje natural en lugar de un comando escrito. El formato es abierto y no está ligado a ninguna herramienta: Claude Code, Cursor, OpenCode, Codex y otros agentes que cargan paquetes `SKILL.md` pueden usarlos.
+
+<CardGrid>
+  <Card title="baasguard" icon="setting">
+    Controlador general de la CLI: construye el comando `scan` a partir de un `firebaseConfig`, elige las opciones de identidad y las agresivas y lee el informe JSON.
+  </Card>
+  <Card title="firebase-security-audit" icon="warning">
+    Ejecuta un escaneo y convierte los hallazgos en bruto en un veredicto priorizado, con el cambio en las reglas de seguridad, en Auth o en la clave de API que corrige cada uno.
+  </Card>
+  <Card title="firebase-config-recon" icon="magnifier">
+    Recupera la configuración pública de Firebase de una aplicación a partir de su sitio, sus bundles, `init.json`, `google-services.json` o `GoogleService-Info.plist`. Solo lectura: nunca sondea los backends.
+  </Card>
+</CardGrid>
+
+## Instalación
+
+<Tabs>
+  <TabItem label="npx skills (cualquier agente)">
+
+[`npx skills`](https://github.com/vercel-labs/skills) es un instalador abierto de paquetes `SKILL.md`: detecta qué agente estás usando y coloca la skill en el directorio de ese agente:
+
+```sh
+npx skills add cerberauth/baasguard --skill baasguard
+npx skills add cerberauth/baasguard --skill firebase-security-audit
+npx skills add cerberauth/baasguard --skill firebase-config-recon
+```
+
+  </TabItem>
+  <TabItem label="Claude Code (manual)">
+
+Claude Code descubre automáticamente las skills de `.claude/skills/` (a nivel de proyecto) o `~/.claude/skills/` (personales, para todos los proyectos). Dentro de una copia local de `baasguard`, crea un enlace simbólico al directorio `skills/` del repositorio:
+
+```sh
+git clone https://github.com/cerberauth/baasguard.git
+cd baasguard
+ln -s ../skills .claude/skills
+```
+
+En cualquier otro proyecto, cópialas a tu directorio personal de skills:
+
+```sh
+git clone https://github.com/cerberauth/baasguard.git /tmp/baasguard
+cp -r /tmp/baasguard/skills/* ~/.claude/skills/
+```
+
+  </TabItem>
+  <TabItem label="Otros agentes (manual)">
+
+Las skills son paquetes `SKILL.md` normales: una cabecera frontmatter con `name`/`description` más instrucciones en Markdown y, opcionalmente, una subcarpeta `references/` que el agente lee cuando la necesita. Apunta el directorio de skills de tu agente a las carpetas de `skills/`.
+
+  </TabItem>
+</Tabs>
+
+Cada skill da por hecho que `baasguard` está en el `PATH`; consulta [Instalación](/es/docs/baasguard/installation/).
+
+## Peticiones de ejemplo
+
+| Tú dices | Skill que se activa | Qué ocurre |
+|---|---|---|
+| "Aquí tienes nuestro firebaseConfig, escanea nuestro proyecto" | `baasguard` | Traslada la configuración a las opciones, ejecuta `baasguard scan` y resume el informe JSON |
+| "¿Es seguro nuestro Firebase antes del lanzamiento?" | `firebase-security-audit` | Escanea, ordena los hallazgos por su impacto real e indica la regla o el ajuste que corrige cada uno |
+| "¿Qué proyecto de Firebase usa nuestro sitio?" | `firebase-config-recon` | Lee `/__/firebase/init.json` o los bundles de JS e imprime el comando de escaneo |
+
+<Aside type="caution">
+  Un escaneo envía solicitudes reales, escribe datos canario y puede crear cuentas de prueba. Las skills solo escanean un proyecto cuando has dejado claro que es tuyo o que está dentro del alcance de un trabajo autorizado; nunca el proyecto de un tercero encontrado mediante reconocimiento.
+</Aside>
+
+## Cómo funcionan por dentro
+
+- `baasguard/references/flags.md`: todas las opciones de `scan` y las comprobaciones que alimentan
+- `firebase-security-audit/references/remediation.md`: significado, severidad y corrección de cada hallazgo, organizados por código de especificación

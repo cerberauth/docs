@@ -1,0 +1,26 @@
+---
+title: Guías
+description: Guías orientadas a tareas para Cache Detective.
+sidebar:
+  order: 0
+---
+
+import { CardGrid, LinkCard } from '@/components/docs'
+
+<CardGrid>
+  <LinkCard
+    title="Rastrear y escanear un sitio completo"
+    description="Obtén la lista de recursos de un escaneo a partir de una sola URL, un archivo de lista, un sitemap, una importación .har o un rastreo del mismo origen."
+    href="/es/docs/cache-detective/guides/crawl-a-site/"
+  />
+  <LinkCard
+    title="Detectar desviaciones en la configuración de caché"
+    description="Usa la salida JSON de scan y el comando diff para detectar regresiones en el comportamiento de la caché entre despliegues."
+    href="/es/docs/cache-detective/guides/detect-cache-config-drift/"
+  />
+  <LinkCard
+    title="Probar el envenenamiento y el engaño de caché"
+    description="Ejecuta las comprobaciones agresivas de cache-detective contra un objetivo en funcionamiento e interpreta los resultados."
+    href="/es/docs/cache-detective/guides/test-cache-poisoning/"
+  />
+</CardGrid>

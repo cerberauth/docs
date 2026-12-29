@@ -1,0 +1,49 @@
+---
+title: "HTTP sin cifrar aceptado"
+description: "La API responde por HTTP sin cifrar en lugar de redirigir todas las peticiones a HTTPS, así que las credenciales y los datos pueden viajar sin cifrar."
+vulnerability:
+  finding: "tls-cleartext-http"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-319: Cleartext Transmission of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/319.html"}]
+  checks: {"vulnapi":["tls.http_accepted"],"proxyaudit":["proxy.tls.https_redirect"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+La API responde por HTTP sin cifrar en lugar de redirigir todas las peticiones a HTTPS, así que las credenciales y los datos pueden viajar sin cifrar.
+
+## Ejemplo
+
+La API responde en el puerto 80 con los datos, en lugar de redirigir a HTTPS:
+
+```bash
+$ curl -i http://api.example.com/v1/users
+HTTP/1.1 200 OK            # expected: 301 Moved Permanently, Location: https://api.example.com/v1/users
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Para probar solo esta vulnerabilidad, selecciona sus comprobaciones con `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.http_accepted
+```
+
+### Con ProxyAudit
+
+Escanea el proxy inverso o el API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## ¿Cuál es el impacto?
+
+Cualquiera en la ruta de red puede leer y modificar el tráfico: las credenciales, tokens y datos personales enviados por HTTP sin cifrar quedan expuestos, y las respuestas pueden manipularse.
+
+## ¿Cómo remediarla?
+
+Sirve la API solo por HTTPS, redirige toda petición HTTP sin cifrar con un 301 o un 308 y envía `Strict-Transport-Security` para que los navegadores dejen de intentar HTTP.

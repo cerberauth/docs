@@ -1,0 +1,52 @@
+---
+title: verify
+description: Verifica la firma de un JWT y valida sus claims estándar.
+---
+
+import { Aside } from '@/components/docs';
+
+Verifica la firma de un JWT y valida los claims estándar (`exp`, `nbf`, `iss`, etc.). Termina con el código `1` si el token no es válido o la firma no coincide.
+
+## Uso
+
+```sh
+jwtop verify <token> [--secret <secret>] [--key <pem-file>] [--jwks <uri>]
+```
+
+Hay que indicar exactamente una fuente de clave. Cuando se omite `<token>`, se lee de stdin, por ejemplo `jwtop find --file page.html | jwtop verify --secret mysecret`.
+
+## Opciones
+
+| Opción | Descripción |
+|---|---|
+| `--secret` | Cadena del secreto HMAC (para HS256, HS384, HS512) |
+| `--key` | Ruta o URL de un archivo de clave pública o privada codificada en PEM (RSA, EC, Ed25519) |
+| `--jwks` | URL de un endpoint JWKS |
+
+## Ejemplos
+
+**Secreto HMAC**
+
+```sh
+jwtop verify $TOKEN --secret mysecret
+```
+
+**Archivo de clave pública RSA o EC**
+
+```sh
+jwtop verify $TOKEN --key /path/to/public.pem
+jwtop verify $TOKEN --key https://example.com/public.pem
+```
+
+**Endpoint JWKS**
+
+```sh
+jwtop verify $TOKEN --jwks https://example.com/.well-known/jwks.json
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | El token es válido |
+| `1` | El token no es válido, la firma no coincide o hay un error estructural |

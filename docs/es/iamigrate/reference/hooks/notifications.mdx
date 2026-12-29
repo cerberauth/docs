@@ -1,0 +1,76 @@
+---
+title: Notificaciones
+description: Avisa a un canal de chat o a un buzón cuando un job termine, falle o complete su importación o verificación.
+---
+
+Un handler de notificación convierte los [eventos](/es/docs/iamigrate/reference/hooks/events/) a nivel de job en un mensaje legible, para que las personas que ejecutan una migración se enteren sin necesitar un receptor de webhooks propio. Cada tipo es un handler de [`hooks.yaml`](/es/docs/iamigrate/reference/hooks/), al que los eventos hacen referencia como a cualquier otro:
+
+```yaml
+handlers:
+  team:
+    slack: {webhook_url_env: SLACK_WEBHOOK_URL}
+events:
+  job.done: {handler: team}
+  job.failed: {handler: team}
+  import.after: [{handler: audit}, {handler: team}]
+```
+
+Lo que tienen en común:
+
+- **Eventos.** `job.done`, `job.failed`, `import.after` y `verify.after`. Indicar otro evento es un error, y el evento por usuario `import.user.result` se rechaza directamente: un mensaje nunca debe enumerar usuarios.
+- **Contenido.** El ID del job, los recuentos (con éxito, fallidos, omitidos, tareas de seguimiento, lo que ha encontrado la verificación), cuánto ha tardado el job y dónde está el detalle (`iamigrate job report <id>`, o `job status <id>` en caso de fallo). Nunca datos de usuarios: ni identificadores, ni listas por usuario, ni texto de errores, que un conector puede construir a partir de un registro, ni rutas de archivos. `job.done` y `job.failed` llevan estos recuentos como un `summary` en su [payload](/es/docs/iamigrate/reference/hooks/events/#eventos-del-job), para cualquier handler.
+- **Solo publican.** Una notificación no puede responder, así que se rechaza como handler de una estrategia. Se la informa de un evento veto o decide sin que participe en él: `verify.after` puede tener un handler que decida (un [webhook](/es/docs/iamigrate/reference/hooks/) o un handler `exec` o `cel`) y junto a él cualquier número de handlers de notificación, que nunca vetan ni deciden.
+- **Fallos.** Una notificación que no se pueda enviar se registra y se ignora, como el fallo de cualquier evento notify (`on_failure: fail` hace que falle el paso), y se puede hacer [durable](/es/docs/iamigrate/reference/hooks/#entrega-durable).
+- Las **credenciales** (una URL de webhook, un token de bot, una contraseña) proceden del entorno o de un archivo, nunca de `hooks.yaml`, así que el archivo se puede compartir y el secreto nunca acaba en un job. La URL de un webhook es en sí misma una credencial y nunca se incluye en un error.
+
+## Slack
+
+```yaml
+handlers:
+  team:
+    slack:
+      webhook_url_env: SLACK_WEBHOOK_URL   # an incoming webhook URL; or webhook_url_file
+      # or a bot token and the channel it posts to:
+      # token_env: SLACK_BOT_TOKEN         # or token_file
+      # channel: C0123456789
+      timeout: 10s                         # per try (default 10s)
+      retries: 3                           # on a 5xx, a 429 or a network error (default 3, 0 for none)
+```
+
+Exactamente uno: un webhook entrante o un token de bot. El mensaje se compone con Block Kit: una cabecera con el resultado, los recuentos como campos y la referencia al detalle como contexto, dentro de los límites de Slack (una cabecera de 150 caracteres y 10 campos por sección). Los mensajes se separan al menos un segundo, y un `429` se reintenta después del `Retry-After` que pida Slack. Un token de bot publica con `chat.postMessage`, cuyas respuestas `{"ok": false}` son fallos.
+
+## Microsoft Teams
+
+```yaml
+handlers:
+  team:
+    teams:
+      webhook_url_env: TEAMS_WEBHOOK_URL   # or webhook_url_file
+      timeout: 10s                         # per try (default 10s)
+      retries: 3                           # on a 5xx, a 429 or a network error (default 3, 0 for none)
+```
+
+`webhook_url_env` contiene la URL de un webhook de Workflows (Power Automate): un flujo iniciado por "When a Teams webhook request is received" que publica la tarjeta en un canal o en un chat. El mensaje es una Adaptive Card: un título coloreado según el resultado, los recuentos como un conjunto de datos (fact set) y debajo la referencia al detalle. Un `429` se reintenta después del `Retry-After` que pida.
+
+## Correo
+
+```yaml
+handlers:
+  team:
+    email:
+      smtp:
+        host: smtp.example.com           # required
+        port: 587                        # 587 for starttls, 465 for implicit
+        tls: starttls                    # starttls (the default) or implicit
+        username: iamigrate              # optional, with:
+        password_env: SMTP_PASSWORD      # or password_file
+      from: iamigrate@example.com        # "Name <address>" works too
+      to: [ops@example.com]
+      subject_prefix: "[iamigrate] "     # the default; "" for none
+      timeout: 30s                       # per try (default 30s)
+      retries: 3                         # on a network error or a 4xx answer (default 3, 0 for none)
+```
+
+Un mensaje **nunca se envía sin cifrar**: `starttls` cifra la conexión antes de enviar nada y falla si el servidor no lo ofrece, `implicit` es TLS desde el primer byte, y no hay ningún modo sin uno de los dos. El certificado del servidor se comprueba con las raíces del sistema. Las credenciales se autentican con `AUTH PLAIN`, que solo se envía sobre TLS.
+
+El mensaje tiene una parte en texto plano y otra en HTML (un encabezado coloreado según el resultado y los recuentos en una tabla), y un `Message-ID` derivado del ID del evento, así que un aviso [durable](/es/docs/iamigrate/reference/hooks/#entrega-durable) reentregado es el mismo mensaje.

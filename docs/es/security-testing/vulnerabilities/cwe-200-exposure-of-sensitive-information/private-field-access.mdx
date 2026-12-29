@@ -1,0 +1,40 @@
+---
+title: "Acceso a campos privados"
+description: "Una API devuelve o acepta propiedades de objetos que solo deberían ver el propietario del objeto o usuarios privilegiados."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-213: Exposure of Sensitive Information Due to Incompatible Policies","href":"https://cwe.mitre.org/data/definitions/213.html"},{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {}
+  tags: ["information-disclosure"]
+---
+El acceso a campos privados se produce cuando una API serializa objetos completos y confía en que el cliente ignore las propiedades sensibles: hashes de contraseñas, identificadores internos, datos personales, indicadores definidos por moderadores. Quien llama está autorizado a leer el objeto, pero no todas sus propiedades.
+
+## Ejemplo
+
+La API devuelve, o acepta, propiedades que solo deberían manejar el propietario o un administrador:
+
+```json
+GET /api/users/42            (called by another user)
+{ "id": 42, "name": "Alice", "email": "alice@example.com", "role": "user",
+  "passwordHash": "$2b$10$...", "internalNotes": "VIP, refund risk" }
+```
+
+## ¿Cuál es el impacto?
+
+Fuga de datos personales o internos que la interfaz de usuario nunca muestra, pero que cualquier cliente puede leer en la respuesta en bruto.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI incluye Private Field Access en sus [vulnerabilidades de API](/es/docs/vulnapi/vulnerabilities/), pero todavía no tiene un escaneo automático para ella. Pruébala manualmente.
+
+### Manualmente
+
+Compara las propiedades que devuelve cada operación con lo que muestra la interfaz y con lo que puede ver el rol de quien llama. Repítelo con un usuario de pocos privilegios y con un usuario que no sea el propietario del objeto.
+
+## ¿Cómo remediarla?
+
+Devuelve tipos de respuesta explícitos que enumeren las propiedades que puede leer cada rol, y filtra las propiedades en el servidor. No serialices directamente los modelos de persistencia.

@@ -1,0 +1,48 @@
+---
+title: SSRF alcanza hosts internos a través del proxy
+description: "El reenvío a través del proxy alcanza loopback, los endpoints de metadatos de la nube de enlace local y los rangos de redes privadas."
+vulnerability:
+  finding: "ssrf-internal-access"
+  severity: "Critical"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-918: Server-Side Request Forgery (SSRF)","href":"https://cwe.mitre.org/data/definitions/918.html"}]
+  capec: [{"text":"CAPEC-664: Server Side Request Forgery","href":"https://capec.mitre.org/data/definitions/664.html"}]
+  checks: {"proxyaudit":["proxy.ssrf.internal_target_access"]}
+  cvss: {"score":"9.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:H/SI:L/SA:N"}
+  tags: ["ssrf"]
+---
+import { Aside } from '@/components/docs'
+
+El reenvío a través del proxy alcanza loopback, los endpoints de metadatos de la nube de enlace local y los rangos de redes privadas.
+
+## Ejemplo
+
+El proxy reenvía una petición a una dirección de la red interna o al servicio de metadatos de la nube:
+
+```bash
+curl -s --request-target "http://169.254.169.254/latest/meta-data/iam/security-credentials/" https://proxy.example.com/
+curl -s --request-target "http://127.0.0.1:8080/admin" https://proxy.example.com/
+```
+
+## ¿Cuál es el impacto?
+
+Un atacante puede leer las credenciales de la instancia en la nube desde el servicio de metadatos y llegar a servicios que no están expuestos a internet.
+
+## ¿Cómo detectarla?
+
+<Aside type="caution">
+  Esta comprobación pertenece al conjunto agresivo y solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Partiendo de la primitiva de proxy abierto, sondea si el reenvío alcanza el loopback del propio proxy, los endpoints de metadatos de la nube de enlace local (`169.254.169.254`, `metadata.google.internal`) y los rangos privados de RFC 1918. La detección es diferencial: primero averigua cómo responde el proxy a un reenvío que no se puede resolver y después marca solo los destinos internos cuya respuesta sea un éxito distinto de esa referencia. Si el proxy sirve su backend para cualquier autoridad (no reenvía), la comprobación se omite.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Además de desactivar el reenvío de URI absolutas, aplica un filtrado de salida para que el proxy no pueda conectarse a loopback, a direcciones de enlace local ni a rangos privados, y exige IMDSv2 (token de sesión) en las instancias en la nube.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-918-server-side-request-forgery/ssrf-internal-access/) para ver el impacto y cómo la detecta cada herramienta.

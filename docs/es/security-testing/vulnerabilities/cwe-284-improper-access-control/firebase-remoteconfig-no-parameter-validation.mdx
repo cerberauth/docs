@@ -1,0 +1,47 @@
+---
+title: "Firebase Remote Config: el cliente puede sobrescribir los valores"
+description: "Los valores de Remote Config se pueden sobrescribir en el cliente por diseño, así que cualquier decisión de seguridad basada en ellos es insegura. Elemento de revisión manual que recomienda aplicar las decisiones en el servidor; sin sondeo activo."
+vulnerability:
+  finding: "remoteconfig-no-parameter-validation"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-602: Client-Side Enforcement of Server-Side Security","href":"https://cwe.mitre.org/data/definitions/602.html"}]
+  capec: [{"text":"CAPEC-207: Removing Important Client Functionality","href":"https://capec.mitre.org/data/definitions/207.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.no_parameter_validation"]}
+  tags: ["firebase","remote-config","input-validation"]
+---
+Los valores de Remote Config se pueden sobrescribir en el cliente por diseño, así que cualquier decisión de seguridad basada en ellos es insegura. Elemento de revisión manual que recomienda aplicar las decisiones en el servidor; sin sondeo activo.
+
+## Ejemplo
+
+Una app que confía en un valor de Remote Config para una decisión de seguridad deja que decida el usuario, ya que un cliente puede sobrescribir cualquier valor:
+
+```js
+const isPremium = getValue(remoteConfig, 'is_premium').asBoolean()
+if (isPremium) unlockPremiumFeatures()      // a modified client sets it to true
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Remote Config:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+Es un elemento de revisión manual. Busca en el código del cliente los valores de Remote Config que controlen accesos, precios, límites o funciones de seguridad.
+
+## ¿Cuál es el impacto?
+
+Cualquiera con un cliente modificado o un depurador elude la puerta de la funcionalidad, el muro de pago o el límite.
+
+## ¿Cómo remediarla?
+
+Trata Remote Config solo como configuración de presentación y de despliegue gradual, y aplica los derechos de acceso, límites y permisos en el servidor, en reglas o funciones.

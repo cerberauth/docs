@@ -1,0 +1,90 @@
+---
+title: Índice de identidades
+description: Una copia actualizada de los usuarios, organizaciones y sesiones de tu directorio, para que los filtros y las estadísticas funcionen igual con cualquier proveedor de CIAM. Plan Business.
+sidebar:
+  order: 9
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="note">
+  El índice de identidades forma parte del plan **Business** y necesita una base
+  de datos (`DATABASE_URL`).
+</Aside>
+
+La mayoría de los proveedores no pueden filtrar sus usuarios por todo lo que pregunta un administrador. Ory, por ejemplo, no tiene forma de enumerar las identidades con MFA activado: su lista de usuarios ni siquiera indica qué credenciales tiene una identidad. El índice de identidades va leyendo poco a poco el directorio en la base de datos de AUMS y responde él mismo a esas preguntas.
+
+## Qué lee
+
+Cada 15 minutos, dentro de un presupuesto de tiempo, AUMS:
+
+1. **Lee los usuarios.** El directorio completo de vez en cuando (cada hora, o cada día en los proveedores que pueden enumerar qué ha cambiado) y, entre medias, solo los usuarios modificados cuando el proveedor lo permite. Un usuario que no ha cambiado no cuesta ninguna escritura: AUMS guarda una huella de cada usuario y la compara. Una lectura larga que no cabe en una ejecución continúa en la siguiente.
+2. **Lee lo que la lista de usuarios no incluye**, como las credenciales y los segundos factores, con una llamada por usuario: primero para los usuarios nuevos y modificados, y después para los demás una vez a la semana.
+3. **Lee las sesiones** de los usuarios que han iniciado sesión desde la última lectura, y de los demás una vez al día.
+4. **Lee las organizaciones** cada hora, y los miembros de las nuevas o modificadas (todas ellas una vez al día).
+
+Los usuarios que una lectura completa ya no encuentra se marcan como eliminados, tras comprobarlo. Cada diferencia encontrada se guarda en un registro de cambios (180 días), campo por campo: la base para las señales de actividad, riesgo y fraude (un correo que cambia y después se elimina el MFA, una cuenta inactiva que vuelve a iniciar sesión, una sesión nueva desde una dirección desconocida).
+
+Los cambios hechos a través de AUMS se escriben en el índice al instante.
+
+## Qué aporta
+
+- **Filtros** en la lista de usuarios que el proveedor no puede aplicar por sí mismo, sobre todo el directorio y no solo sobre los primeros 2.000 usuarios: MFA activado o no, segundo factor registrado, método de inicio de sesión y dos que solo responde el índice: **sesión activa** y **miembro de una organización** (`organizationId` en la API y en la URL).
+- Nuevas vistas: **Without MFA** y **Signed in now**.
+- Las cifras de usuarios del **panel** se calculan sobre todos los usuarios y no sobre una muestra, y hay una tarjeta **Active sessions**: cuántas sesiones hay abiertas y de cuántos usuarios, las más recientes y cuándo se leyeron por última vez. Las sesiones se leen como mucho una vez al día por usuario (y de nuevo después de una acción sobre el usuario), así que la tarjeta es una imagen reciente, no en tiempo real. Se muestra en los proveedores que figuran más abajo en _Sesiones activas_ y solo a quienes ven el directorio completo.
+- **Settings → Identity index** (administradores de la instancia): cuándo se ejecutó por última vez, qué leyó, adopción del MFA, métodos de inicio de sesión y qué ha cambiado en los últimos 7 días. **Sync now** lo ejecuta de inmediato.
+
+Las listas filtradas se sirven desde el índice para los administradores de la instancia y para las organizaciones que ven el directorio completo. Una organización vinculada a una parte del directorio (algunas bases de datos de usuarios, un tenant) conserva los filtros propios del proveedor.
+
+## Gestionar el trabajo
+
+**Settings → Identity index** (administradores de la instancia) muestra el trabajo:
+
+- **Status**: en ejecución, inactivo, en pausa o _Last run failed_ con el motivo, el último éxito y el último fallo, y cuándo empieza la siguiente ejecución programada.
+- **Current run**: su fase (usuarios, métodos de inicio de sesión y MFA, sesiones, organizaciones), hasta dónde ha llegado la lectura completa del directorio y qué ha hecho la ejecución hasta el momento. La página lo sigue en directo.
+- **Coverage**: cuántos usuarios del directorio están indexados y de cuántos se han leído el MFA, los métodos de inicio de sesión y las sesiones, con el número de ejecuciones que faltan con los presupuestos actuales.
+- **Runs**: todas las ejecuciones de los últimos 90 días: cuándo, cómo se inició (programada, o manual y por quién), cuánto duró, qué leyó y cómo terminó. _Succeeded_; _Finished with errors_ (no se pudo leer a algunos usuarios, por ejemplo por un límite de tasa: se vuelven a leer en la siguiente ejecución); _Failed_ (la ejecución se detuvo por un error, como que el proveedor rechace las credenciales); _Cancelled_; _Interrupted_ (el servidor se detuvo durante la ejecución). Abre una ejecución para ver sus errores.
+
+Sus acciones, cada una registrada en el registro de auditoría de ajustes:
+
+- **Run now** inicia una ejecución de inmediato, y **Cancel run** detiene en unos segundos la que está en curso. Lo leído se conserva y la siguiente ejecución continúa desde ahí.
+- **Pause** omite las ejecuciones programadas hasta que pulses **Resume**.
+- **Restart the full read** vuelve a leer a todos los usuarios desde el principio y descarta la lectura completa que esté en curso.
+- **Read MFA and sessions again** vuelve a leer los métodos de inicio de sesión, los segundos factores y las sesiones de todos los usuarios, dentro del presupuesto de cada ejecución.
+- **Reset the index** elimina todo lo que el índice tiene del proveedor (no el historial de ejecuciones). Las listas vuelven a consultar al proveedor hasta que termine la siguiente lectura completa.
+
+En un servidor Node, una ejecución manual continúa después de cerrar la página. En un despliegue serverless puede detenerse junto con la solicitud; las ejecuciones programadas continúan entonces donde se quedó.
+
+## Compatibilidad según el proveedor
+
+| Proveedor   | Solo usuarios modificados | Métodos de inicio de sesión | MFA | Sesiones activas | Organizaciones y miembros |
+| ----------- | :----------------: | :-------------: | :-: | :-------------: | :-----------------------: |
+| Auth0       |         ✅         |       ✅        | ✅  |       ✅        |            ✅             |
+| Keycloak    |         —          |       ✅        | ✅  |       ✅        |            ✅             |
+| Ory         |         —          |       ✅        | ✅  |       ✅        |     ✅ (Ory Network)      |
+| Cognito     |         —          |        —        |  —  |        —        |             —             |
+| Firebase    |         —          |       ✅        | ✅  |        —        |            ✅             |
+| Entra ID    |         —          |        —        |  —  |        —        |            ✅             |
+| SCIM        |         —          |        —        |  —  |        —        |            ✅             |
+| SuperTokens |         —          |       ✅        |  —  |        —        |            ✅             |
+| Better Auth |         —          |        —        |  —  |       ✅        |  ✅ (propias, ver abajo)  |
+
+- **Solo usuarios modificados**: la búsqueda de usuarios de Auth0 admite una fecha de actualización. Los demás proveedores no tienen una consulta así, por lo que su directorio se lee completo cada hora (una lectura que no escribe nada si nada ha cambiado).
+- **Métodos de inicio de sesión y MFA**: en Auth0 se leen los métodos de autenticación registrados de cada usuario (la lista de usuarios solo da las conexiones); en Keycloak, sus credenciales e inicios de sesión federados; en Ory, sus credenciales (su lista de identidades no tiene ninguna). Firebase y SuperTokens las incluyen en la lista de usuarios. Cognito, Entra ID, SCIM y Better Auth no indican ninguna de las dos cosas de una forma que AUMS lea todavía.
+- **Sesiones activas**: los proveedores que permiten a AUMS enumerar las sesiones de un usuario.
+- Las **organizaciones de Better Auth** son aquellas a las que pertenece su cuenta de servicio y requieren `BETTERAUTH_ORGANIZATIONS=true` (consulta la [configuración de Better Auth](/es/docs/aums/providers/betterauth/)).
+- Las **organizaciones de Ory** requieren una clave de API de Ory Network (`ORY_API_KEY`); Kratos autoalojado no tiene.
+
+## Ajustes
+
+| Variable                               | Predeterminado | Qué hace                                                          |
+| -------------------------------------- | -------------- | ----------------------------------------------------------------- |
+| `IDENTITY_INDEX`                       | on             | `off` desactiva el índice.                                        |
+| `IDENTITY_INDEX_RUN_MINUTES`           | 4              | Cuánto tiempo puede trabajar una ejecución.                       |
+| `IDENTITY_INDEX_FULL_INTERVAL_MINUTES` | 60             | Cada cuánto se lee el directorio completo (sin listado de cambios). |
+| `IDENTITY_INDEX_DETAIL_CALLS`          | 300            | Lecturas de detalle por usuario en cada ejecución (credenciales, MFA). |
+| `IDENTITY_INDEX_SESSION_CALLS`         | 200            | Lecturas de sesiones por ejecución.                               |
+| `IDENTITY_INDEX_MEMBER_CALLS`          | 100            | Listas de miembros de organizaciones que se leen por ejecución.   |
+| `IDENTITY_INDEX_CHANGES_DAYS`          | 180            | Cuánto tiempo se conserva el registro de cambios.                 |
+
+Los presupuestos por ejecución mantienen el índice dentro de los límites de tasa del proveedor: con los valores predeterminados, 10.000 identidades de Ory requieren unas 34 ejecuciones (8 horas) para la primera lectura de credenciales, tras lo cual solo se vuelven a leer las identidades modificadas. Aumenta `IDENTITY_INDEX_DETAIL_CALLS` si tu proveedor lo permite. Los filtros por MFA y método de inicio de sesión responden a partir de la primera lectura completa de los usuarios que termine; hasta entonces muestran un mensaje.

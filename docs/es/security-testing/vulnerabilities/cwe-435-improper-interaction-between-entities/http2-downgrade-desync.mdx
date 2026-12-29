@@ -1,0 +1,52 @@
+---
+title: "Precondición de desincronización por degradación de HTTP/2"
+description: "El objetivo negocia HTTP/2 sobre TLS, que es la precondición común del request smuggling por degradación de HTTP/2."
+vulnerability:
+  finding: "http2-downgrade-desync"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-33: HTTP Request Smuggling","href":"https://capec.mitre.org/data/definitions/33.html"}]
+  checks: {"cache-detective":["cache.smuggling_desync"]}
+  tags: ["request-smuggling"]
+---
+import { Aside } from '@/components/docs'
+
+La RFC 9113 prohíbe a un servidor conforme aceptar juegos con `Content-Length` y `Transfer-Encoding` sobre el propio HTTP/2, así que la exposición está en cómo un front-end traduce HTTP/2 a HTTP/1.1 para su origen. Consulta [HTTP/2: The Sequel is Always Worse](https://portswigger.net/research/http2).
+
+## Ejemplo
+
+El front end habla HTTP/2 con los clientes y reescribe a HTTP/1.1 para el origen, que es la precondición del smuggling por degradación:
+
+```bash
+$ curl -sI --http2 https://app.example.com/ | head -1
+HTTP/2 200
+# a request with content-length and an HTTP/2 body of a different length may be forwarded as two HTTP/1.1 requests
+```
+
+## ¿Cuál es el impacto?
+
+Es una pista orientativa para pruebas manuales y nunca un hallazgo confirmado: un escáner sin un cliente de tramas HTTP/2 en bruto no puede construir las tramas mal formadas necesarias.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Este módulo solo se ejecuta con `--aggressive` y `--enable-smuggling` a la vez.
+</Aside>
+
+Comprueba simplemente si el objetivo negocia HTTP/2 sobre TLS.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive --enable-smuggling
+```
+
+## ¿Cómo remediarla?
+
+Usa un front-end que rechace las peticiones traducidas ambiguas, y es preferible usar HTTP/2 de extremo a extremo hasta el origen. Consulta [request smuggling](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/).
+
+## Referencias
+
+- [HTTP/2: The Sequel is Always Worse](https://portswigger.net/research/http2)

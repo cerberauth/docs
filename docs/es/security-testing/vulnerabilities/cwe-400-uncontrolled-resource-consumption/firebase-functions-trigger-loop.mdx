@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Functions: bucle infinito por encadenamiento de triggers"
+description: "Las funciones disparadas por escrituras que se ramifican pueden entrar en bucle y generar una facturación descontrolada. No se puede probar con seguridad en caja negra; elemento de revisión manual para revisar la ramificación de los triggers de escritura."
+vulnerability:
+  finding: "functions-trigger-loop"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-834: Excessive Iteration","href":"https://cwe.mitre.org/data/definitions/834.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.functions.trigger_loop"]}
+  tags: ["firebase","cloud-functions","denial-of-service"]
+---
+Las funciones disparadas por escrituras que se ramifican pueden entrar en bucle y generar una facturación descontrolada. No se puede probar con seguridad en caja negra; elemento de revisión manual para revisar la ramificación de los triggers de escritura.
+
+## Ejemplo
+
+Una función disparada por una escritura en un documento escribe en el mismo documento, lo que la vuelve a disparar:
+
+```js
+exports.onUpdate = onDocumentUpdated('items/{id}', async (event) => {
+  // every update triggers another update, forever
+  await event.data.after.ref.update({ updatedAt: FieldValue.serverTimestamp() })
+})
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+Es un elemento de revisión manual. Revisa todas las funciones disparadas por escrituras en Firestore, Realtime Database o Storage, y qué escriben a su vez.
+
+## ¿Cuál es el impacto?
+
+Un bucle ejecuta miles de invocaciones por minuto hasta que se agotan las cuotas o el presupuesto. Los atacantes también pueden provocarlo a propósito con una escritura preparada.
+
+## ¿Cómo remediarla?
+
+Detente cuando no haya nada que cambiar (compara antes y después), escribe en un documento o colección distintos de los que disparan la función y define `maxInstances` con alertas de presupuesto.
+
+```js
+if (before.status === after.status) return null   // nothing changed, stop
+```

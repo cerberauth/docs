@@ -1,0 +1,89 @@
+---
+title: Múltiples identidades
+description: Ejecuta comprobaciones con varios conjuntos de credenciales con nombre y compara cómo responde el objetivo a cada uno
+sidebar:
+  order: 11
+---
+
+## Visión general
+
+Los fallos de autorización solo aparecen cuando la misma petición se envía como usuarios distintos: una factura que un cliente puede leer con el token de otro, una ruta de administración a la que llega un usuario normal. Un objetivo puede llevar varias identidades con nombre, y una comprobación puede repartirse entre ellas.
+
+```go
+target := harnessx.Target{
+  URL: "https://api.example.com",
+  Identities: []harnessx.Identity{
+    {Name: "alice", Metadata: map[string]string{"role": "customer", "tenant": "a"}, Data: aliceToken},
+    {Name: "bob", Metadata: map[string]string{"role": "customer", "tenant": "b"}, Data: bobToken},
+  },
+}
+```
+
+`Data` es opaco para el motor: pon ahí lo que tus comprobaciones necesiten para actuar como esa identidad (un token, una cookie, un `probe.RequestMutator`). Los nombres deben ser únicos y no vacíos.
+
+Sin identidades configuradas, nada cambia: cada comprobación se ejecuta exactamente como antes.
+
+## Modos de reparto
+
+| `Check.IdentityMode` | Se ejecuta | Se lee con |
+|---|---|---|
+| `IdentitiesNone` (por defecto) | una vez | — |
+| `IdentitiesEach` | una vez por identidad | `harnessx.IdentityFrom(ctx)` |
+| `IdentityPairs` | una vez por cada par ordenado de identidades distintas | `harnessx.IdentityPairFrom(ctx)` |
+
+Una comprobación `ScopePerResource` se reparte por recurso y por identidad (o par). Todas esas ejecuciones comparten el límite de concurrencia por recurso de la comprobación (`Check.Concurrency`, o `WithMaxResourceConcurrency`), así que añadir identidades nunca multiplica la carga.
+
+Cada ejecución se registra como un `Attempt` con sus `Identities` (`["alice"]`, o `["alice", "bob"]` para un par), en el orden de `Target.Identities`, y sus observaciones llevan las mismas `Identities`. El `Result` del recurso las combina igual que las variantes.
+
+## Requisitos
+
+`RequiresIdentities` declara cuántas identidades necesita una comprobación. Con menos configuradas, la comprobación se omite con un motivo como `requires 2 identities, 1 configured`. Por sí solos, `IdentityPairs` necesita al menos 2 e `IdentitiesEach` al menos 1.
+
+```go
+harnessx.Check{
+  ID:                 "api.admin_route_exposed",
+  RequiresIdentities: 2,
+  Run:                func(ctx context.Context, target harnessx.Target, store harnessx.ResultStore) (harnessx.Result, error) { ... },
+}
+```
+
+## Leer un resultado por identidad
+
+Cada ejecución de una comprobación con un `IdentityMode` se guarda por separado. Una comprobación dependiente lee «la respuesta que la identidad A obtuvo para este recurso» con `GetForIdentity`:
+
+```go
+r, ok := harnessx.GetForIdentity(store, "api.capture", resource.ID, "alice")
+r, ok := harnessx.GetForIdentity(store, "api.cross", resource.ID, "alice", "bob") // a pair run
+r, ok := harnessx.GetForIdentity(store, "api.whoami", "", "bob")                  // a ScopeGlobal check
+```
+
+`GetForIdentity` funciona en cualquier almacén que implemente `IdentityResultStore` (lo hacen el del motor y `StaticResultStore`) y en caso contrario devuelve false.
+
+## Líneas base por identidad
+
+`CaptureBaselineCheckConfig` y `BaselineCheckConfig` aceptan una `Identity` fija (se omite cuando esa identidad no está configurada) o un `IdentityMode`. `BaselineFromIdentityCheck` vuelve a leer una captura para la identidad con la que se ejecuta la comparación (la primera de su par), o para nombres explícitos:
+
+```go
+capture := harnessx.NewCaptureBaselineCheck(harnessx.CaptureBaselineCheckConfig{
+  ID:           "api.capture",
+  DependsOn:    []harnessx.CheckID{"api.discover"},
+  IdentityMode: harnessx.IdentitiesEach,
+  Capture: func(ctx context.Context, _ harnessx.Target, res harnessx.Resource, _ harnessx.ResultStore) (harnessx.Snapshot, error) {
+    who, _ := harnessx.IdentityFrom(ctx)
+    return harnessx.CaptureSnapshot(ctx, p, requestAs(who, res))
+  },
+})
+
+cross := harnessx.NewBaselineCheck(harnessx.BaselineCheckConfig{
+  ID:           "api.cross_user_access",
+  DependsOn:    []harnessx.CheckID{"api.capture"},
+  IdentityMode: harnessx.IdentityPairs,
+  Baseline:     harnessx.BaselineFromIdentityCheck("api.capture"),
+  Capture: func(ctx context.Context, _ harnessx.Target, res harnessx.Resource, _ harnessx.ResultStore) (harnessx.Snapshot, error) {
+    pair, _ := harnessx.IdentityPairFrom(ctx)
+    return harnessx.CaptureSnapshot(ctx, p, requestAs(pair.Second, res))
+  },
+})
+```
+
+Consulta [`examples/multi-identity`](https://github.com/cerberauth/harnessx/tree/main/examples/multi-identity) para ver una comprobación ejecutable de autorización rota a nivel de objeto.

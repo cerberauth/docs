@@ -1,0 +1,168 @@
+---
+title: Migrar de Keycloak a Ory Kratos
+description: Traslada usuarios de Keycloak a Ory Kratos con iamigrate, incluido qué se traslada, cómo se tratan los hashes de contraseñas y los segundos factores, y los pasos para exportar, validar, importar y verificar.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía trata el traslado de usuarios de Keycloak a Ory Kratos: qué se traslada y qué no, cómo se tratan sus contraseñas y segundos factores, y los comandos que hay que ejecutar. Se limita a lo propio de esta pareja. La [guía de exportación de Keycloak](/es/docs/iamigrate/guides/export/keycloak/) y la [guía de importación de Ory Kratos](/es/docs/iamigrate/guides/import/kratos/) cubren cada lado al completo, incluido un ensayo con usuarios sintéticos.
+
+## Qué se traslada
+
+| | De Keycloak a Ory Kratos |
+| --- | --- |
+| **Contraseñas** | Se conservan en parte: se importan los hashes Argon2. Los usuarios con PBKDF2 deben restablecer su contraseña. |
+| **Segundos factores** | TOTP no se puede importar y hace fallar al usuario: elimínalo antes. Los usuarios vuelven a registrarse. |
+| **ID de usuario** | Ory Kratos genera ID nuevos. `target_ids` del informe asocia cada `source_id` con su nuevo ID. |
+
+La exportación de Keycloak deja fuera:
+
+- Pertenencias a grupos y roles
+- Identidades federadas (sociales)
+- Credenciales HOTP, para las que CMF no tiene un tipo
+- Acciones obligatorias, consentimientos y marcas de tiempo
+
+## Antes de empezar
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Acceso por shell al servidor o contenedor de Keycloak para ejecutar `kc.sh export`. La Admin REST API nunca devuelve hashes de contraseñas, así que iamigrate lee una exportación de realm en lugar de una instancia en funcionamiento.
+- **Ory Kratos.** Una instancia de Kratos autoalojada a cuya **Admin API** puedas acceder, con un esquema de identidad que acepte los traits que escribe iamigrate y el método `password` activado (**usa una instancia desechable para el ensayo**). La [guía de importación](/es/docs/iamigrate/guides/import/kratos/#1-prepara-la-instancia-de-kratos) lo explica.
+
+<Aside type="caution">
+  La exportación contiene hashes de contraseñas y datos personales. Escríbela en un lugar con acceso controlado, nunca la subas a un repositorio y elimínala cuando termine la migración.
+</Aside>
+
+## 1. Exporta desde Keycloak
+
+```sh
+# On the Keycloak host, or inside its container
+kc.sh export --dir /tmp/export --realm acme --users realm_file --http-management-port 9001
+
+# Copy the result out, then convert it
+iamigrate export --source keycloak --in ./realm-export --out ./export/
+```
+
+Los usuarios de cuentas de servicio y los usuarios que iamigrate no puede traducir se omiten y se enumeran en `manifest.json`. La [guía de exportación de Keycloak](/es/docs/iamigrate/guides/export/keycloak/#1-exporta-el-realm) explica cómo ejecutar `kc.sh export` junto a un servidor en marcha.
+
+La exportación es una foto fija: los usuarios creados y las contraseñas cambiadas después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio. Busca en `export/manifest.json` los `skipped_records`, porque el comando termina con el estado `0` incluso cuando se omiten usuarios, y los recuentos por algoritmo.
+
+## 2. Resuelve las contraseñas
+
+Keycloak guarda PBKDF2 y Argon2, y Ory Kratos solo importa Argon2. Un usuario cuyo hash no se pueda traducir **no se crea en absoluto**, así que ocúpate de los usuarios con PBKDF2 antes de importar.
+
+| Hash en la exportación | Ory Kratos |
+| --- | --- |
+| PBKDF2 | **No admitido.** El usuario no se crea: no supera `validate` y la importación notifica `TRANSLATION_ERROR`. |
+| Argon2 | Se importa si es `argon2id`. `argon2i` y `argon2d` se rechazan. |
+
+`manifest.json` muestra cuántos usuarios tienen cada algoritmo. Si alguno tiene PBKDF2, elimina su contraseña para que se cree sin ella:
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz \
+  | jq -c 'if .password.algorithm == "pbkdf2" then .password = null else . end' \
+  | gzip > export/users.ready.cmf.jsonl.gz
+```
+
+Después, esos usuarios tienen que definir una contraseña nueva. Deja que usen el flujo de recuperación de Kratos. El esquema de identidad mínimo de la guía de importación permite la recuperación por correo.
+
+En los pasos siguientes, lee desde `export/users.ready.cmf.jsonl.gz`.
+
+## 3. Resuelve los segundos factores
+
+| Segundo factor en la exportación | En Ory Kratos |
+| --- | --- |
+| TOTP (portable) | **El usuario no se crea.** Kratos v1.3.1 rechaza la credencial `totp`, así que elimina antes el factor (ver más abajo). |
+| WebAuthn (marcado como no portable) | No se importa. El usuario se crea, figura en el informe para su seguimiento y vuelve a registrarse después de iniciar sesión. |
+| Códigos de recuperación (marcados como no portables) | No se importan. El usuario se crea, figura en el informe para su seguimiento y vuelve a registrarse después de iniciar sesión. |
+
+Para crear esos usuarios de todos modos, elimina los factores `totp` de los registros CMF. Podrán volver a registrarse después de iniciar sesión:
+
+```sh
+gunzip -c export/users.ready.cmf.jsonl.gz \
+  | jq -c '.mfa_factors = [(.mfa_factors // [])[] | select(.type != "totp")]' \
+  | gzip > export/users.nototp.cmf.jsonl.gz
+```
+
+## 4. Adapta los datos a Ory Kratos
+
+- **El esquema de identidad decide qué se importa.** Kratos rechaza cualquier identidad que no lo cumpla. El esquema necesita un trait `email` marcado como identificador de contraseña (o `username`/`phone`, si es así como inician sesión tus usuarios) y no debe exigir traits que iamigrate no rellene. Ejecuta `validate` con `--schema-file` para encontrar las discrepancias antes de importar.
+- **Los metadatos pasan a ser traits.** Todos los demás atributos de usuario llegan en `user_metadata`. Cada clave de `user_metadata` se copia además en `traits`, así que el esquema debe declararla o definir `"additionalProperties": true`. Una clave llamada `email`, `username` o `phone` colisiona con un identificador, y `validate` informa de ello.
+- **Números de teléfono.** El primero pasa a ser el trait `phone`, así que decláralo en el esquema, con `"format": "tel"` si quieres que se compruebe. Kratos lo valida como E.164.
+- **Los nombres no se importan.** Kratos no recibe `given_name`, `family_name` ni `name`. Para conservarlos, añádelos a `user_metadata` con los nombres de trait que espere tu esquema, mediante una [ruta `metadata` en `mapping.yaml`](/es/docs/iamigrate/reference/mapping/#metadata) o editando los registros CMF.
+- **Nombre de usuario.** Pasa a ser `traits.username`, que debe estar declarado en el esquema y tener como máximo 255 caracteres.
+
+## 5. Valida contra Ory Kratos
+
+Define el destino en el mapping generado y comprueba la exportación contra lo que puede importar el destino. `validate` no hace llamadas de red:
+
+```sh
+iamigrate map --target kratos --mapping ./export/mapping.yaml
+iamigrate validate --in ./export/users.nototp.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target kratos --schema-file identity.schema.json
+```
+
+`--schema-file` comprueba los traits de cada usuario contra tu esquema de identidad, para que los problemas de esquema aparezcan antes de importar.
+
+Corrige en el origen, o en los registros CMF, todos los problemas que notifique y vuelve a ejecutarlo hasta que salga limpio. Revisa también `mapping.yaml`: las claves de metadatos personalizadas se señalan en `manual_steps` para que decidas dónde van, en lugar de adivinarlo.
+
+## 6. Ensaya y después importa
+
+Haz primero un ensayo. Sigue la [guía de importación de Ory Kratos](/es/docs/iamigrate/guides/import/kratos/) con datos de prueba que tengan los mismos algoritmos de hash y segundos factores que tus usuarios, contra un destino desechable, e inicia sesión con algunos de los usuarios (consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Para la ejecución real, apunta iamigrate a Ory Kratos:
+
+```sh
+export KRATOS_ADMIN_URL=http://127.0.0.1:4434
+```
+
+Separa un pequeño lote canario, impórtalo y comprueba el resultado antes de importar el resto:
+
+```sh
+gunzip -c export/users.nototp.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.nototp.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import kratos \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --schema-id default \
+  --report ./export/canary-report.json
+```
+
+Inicia sesión con algunos usuarios canario y después importa el resto:
+
+```sh
+iamigrate import kratos \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --schema-id default \
+  --report ./export/rest-report.json
+```
+
+El comando termina con el estado `0` incluso cuando fallan usuarios. Lee siempre los informes: cada usuario fallido figura en `failed` con un código, y las listas de seguimiento (`requires_password_reset`, `requires_reenrollment`, etc.) indican quién necesita noticias tuyas. La [guía de importación](/es/docs/iamigrate/guides/import/kratos/) explica cada código.
+
+## 7. Verifica
+
+Contrasta el archivo con el destino real. Informa de los usuarios que faltan en él y de las desviaciones en los campos que puede volver a leer:
+
+```sh
+iamigrate diff kratos --in ./export/users.nototp.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Que un usuario aparezca no demuestra que el hash de su contraseña se haya traducido correctamente. Antes de exportar, crea en Keycloak unos cuantos usuarios de prueba con contraseñas que conozcas, uno por cada algoritmo de hash de `manifest.json`, e inicia sesión con cada uno en Ory Kratos después de importar: con el flujo de inicio de sesión de Kratos o con cualquier aplicación construida sobre él.
+
+Kratos genera el UUID de cada identidad y rechaza uno elegido. `target_ids` del informe asocia cada `source_id` con él. Si tus aplicaciones hacen referencia a los usuarios por el ID antiguo, conserva esa correspondencia.
+
+## Cambio definitivo
+
+- Congela los cambios en Keycloak, vuelve a exportar e importa el archivo definitivo.
+- Vuelve a conectar lo que la exportación no traslada: las identidades federadas (sociales) y las pertenencias a grupos y roles. Después apunta todas las aplicaciones a Ory Kratos.
+- Explica a los usuarios qué pueden esperar. Los usuarios cuyo hash se haya importado conservan su contraseña. Los demás necesitan restablecerla. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
+- Limpia el ensayo. Elimina las identidades de prueba con [`rollback kratos`](/es/docs/iamigrate/reference/cli/rollback-kratos/), o desecha la instancia desechable.
+
+## Ver también
+
+- [Exportar usuarios de Keycloak](/es/docs/iamigrate/guides/export/keycloak/)
+- [Importar usuarios en Ory Kratos](/es/docs/iamigrate/guides/import/kratos/)
+- Referencias de [`export`](/es/docs/iamigrate/reference/cli/export/), [`validate`](/es/docs/iamigrate/reference/cli/validate/) y [`map`](/es/docs/iamigrate/reference/cli/map/)
+- [`import kratos`](/es/docs/iamigrate/reference/cli/import-kratos/) y [`diff kratos`](/es/docs/iamigrate/reference/cli/diff-kratos/)
+- [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)

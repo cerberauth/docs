@@ -1,0 +1,54 @@
+---
+title: "Firebase Firestore: falta la comprobación de propiedad"
+description: "Prueba si un usuario autenticado puede sobrescribir el documento de otro, lo que indica que las reglas no exigen la propiedad (request.auth.uid == propietario del recurso)."
+vulnerability:
+  finding: "firestore-cross-user-overwrite"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.firestore.cross_user_overwrite"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","access-control"]
+---
+Prueba si un usuario autenticado puede sobrescribir el documento de otro, lo que indica que las reglas no exigen la propiedad (request.auth.uid == propietario del recurso).
+
+## Ejemplo
+
+La regla comprueba que quien llama haya iniciado sesión, no que el documento sea suyo. Cualquier usuario puede sobrescribir el perfil de otro:
+
+```txt
+match /users/{userId} {
+  allow write: if request.auth != null;   // missing: request.auth.uid == userId
+}
+
+// Alice (uid: alice) writes Bob's document
+await setDoc(doc(db, 'users', 'bob'), { role: 'admin' })
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Una sola cuenta puede manipular los datos de todos los demás usuarios: cambiar correos, escalar roles guardados en documentos o destruir registros. Es un fallo de autorización rota a nivel de objeto.
+
+## ¿Cómo remediarla?
+
+Vincula en la regla cada documento con su propietario y deja los campos privilegiados fuera del alcance del cliente.
+
+```txt
+match /users/{userId} {
+  allow read, write: if request.auth != null && request.auth.uid == userId;
+}
+```

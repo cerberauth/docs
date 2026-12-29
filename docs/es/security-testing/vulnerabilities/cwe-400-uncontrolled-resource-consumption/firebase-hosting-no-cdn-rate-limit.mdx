@@ -1,0 +1,46 @@
+---
+title: "Firebase Hosting: sin limitación de tasa en la CDN"
+description: "Hosting tras una CDN puede ser un objetivo de amplificación DDoS, pero BaaSGuard nunca hace pruebas de estrés. Elemento solo de revisión manual."
+vulnerability:
+  finding: "hosting-no-cdn-rate-limit"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.hosting.no_cdn_rate_limit"]}
+  tags: ["firebase","hosting","rate-limiting"]
+---
+Hosting tras una CDN puede ser un objetivo de amplificación DDoS, pero BaaSGuard nunca hace pruebas de estrés. Elemento solo de revisión manual.
+
+## Ejemplo
+
+Hosting sirve los archivos cacheados desde su CDN, pero los rewrites dinámicos hacia Functions o Cloud Run llegan al origen en cada petición:
+
+```bash
+hey -n 50000 -c 200 "https://<project-id>.web.app/api/search?q=$RANDOM"   # cache miss each time
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Hosting:
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+BaaSGuard nunca hace pruebas de estrés contra un objetivo. Revisa los límites delante de cada rewrite dinámico y los presupuestos de salida de datos e invocaciones del proyecto.
+
+## ¿Cuál es el impacto?
+
+Hosting no ofrece limitación de tasa integrada. Una avalancha de peticiones que eluda la caché cuesta dinero y puede sobrecargar el origen.
+
+## ¿Cómo remediarla?
+
+Coloca un limitador de tasa o un WAF delante de las rutas dinámicas (Cloud Armor, App Check, límites por usuario en la función), cachea con `Cache-Control` lo que se pueda cachear y define `maxInstances` y alertas de presupuesto.

@@ -1,0 +1,96 @@
+---
+title: Agent Skills
+description: Maneja jwtop desde un agente de programación con peticiones en lenguaje natural para decodificar, auditar y falsificar JWT sin escribir cada comando.
+sidebar:
+  order: 12
+---
+
+import { Card, CardGrid, Aside, Tabs, TabItem } from '@/components/docs';
+
+`jwtop` incluye cuatro [Agent Skills](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills) en [`skills/`](https://github.com/cerberauth/jwtop/tree/main/skills): paquetes `SKILL.md` portables que enseñan a un agente de programación a manejar la CLI para trabajar con JWT (decodificar, auditar y falsificar tokens) a partir de una petición en lenguaje natural en lugar de un comando escrito. El formato es abierto y no está ligado a ninguna herramienta: Claude Code, Cursor, OpenCode, Codex y otros agentes que cargan paquetes `SKILL.md` pueden usarlos.
+
+<CardGrid>
+  <Card title="jwtop" icon="setting">
+    Controlador general de toda la CLI: decode, verify, create, sign, crack, exploit. Úsalo cuando la petición no encaje en las otras tres.
+  </Card>
+  <Card title="jwt-decode-explain" icon="magnifier">
+    Pega un token y obtén una explicación en lenguaje claro de la cabecera y los claims, y de *por qué* ciertos campos son un riesgo. Solo lectura: nunca afirma que una firma sea válida.
+  </Card>
+  <Card title="jwt-security-audit" icon="warning">
+    Ejecuta `crack` (comprobaciones criptográficas sin conexión, más una prueba en vivo si hay un endpoint dentro del alcance) y convierte los hallazgos en bruto en un veredicto por cada clase de vulnerabilidad, con su remediación.
+  </Card>
+  <Card title="jwt-token-forge" icon="pencil">
+    Convierte una especificación (claims, algoritmo, tipo de clave) en un JWT de prueba real y firmado, generando con `openssl` un par de claves RSA/EC si aún no tienes uno.
+  </Card>
+</CardGrid>
+
+## Instalación
+
+<Tabs>
+  <TabItem label="npx skills (cualquier agente)">
+
+[`npx skills`](https://github.com/vercel-labs/skills) es un instalador abierto de paquetes `SKILL.md`: detecta qué agente estás usando y coloca la skill en el directorio de ese agente:
+
+```sh
+npx skills add cerberauth/jwtop --skill jwtop
+npx skills add cerberauth/jwtop --skill jwt-decode-explain
+npx skills add cerberauth/jwtop --skill jwt-security-audit
+npx skills add cerberauth/jwtop --skill jwt-token-forge
+```
+
+  </TabItem>
+  <TabItem label="Claude Code (manual)">
+
+Claude Code descubre automáticamente las skills de `.claude/skills/` (a nivel de proyecto) o `~/.claude/skills/` (personales, para todos los proyectos). Un simple directorio `skills/` en la raíz, que es como se distribuyen en el repositorio, no se detecta por sí solo.
+
+Dentro de una copia local de `jwtop`, crea un enlace simbólico al directorio `skills/` del repositorio:
+
+```sh
+git clone https://github.com/cerberauth/jwtop.git
+cd jwtop
+ln -s ../skills .claude/skills
+```
+
+En cualquier otro proyecto, copia las que quieras a tu directorio personal de skills para que estén disponibles en todas partes:
+
+```sh
+git clone https://github.com/cerberauth/jwtop.git /tmp/jwtop
+cp -r /tmp/jwtop/skills/jwtop \
+      /tmp/jwtop/skills/jwt-decode-explain \
+      /tmp/jwtop/skills/jwt-security-audit \
+      /tmp/jwtop/skills/jwt-token-forge \
+      ~/.claude/skills/
+```
+
+  </TabItem>
+  <TabItem label="Otros agentes (manual)">
+
+Las skills son paquetes `SKILL.md` normales, sin convenciones específicas de jwtop: una cabecera frontmatter con `name`/`description` más instrucciones en Markdown y, opcionalmente, una subcarpeta `references/` que el agente lee cuando la necesita. Consulta en la documentación de tu agente dónde busca los archivos `SKILL.md` (a menudo, un directorio de skills configurable o un mecanismo de plugins o marketplace) y apúntalo a las carpetas de `skills/`.
+
+  </TabItem>
+</Tabs>
+
+En cualquier caso, cada skill da por hecho que `jwtop` ya está en el `PATH` (`go install github.com/cerberauth/jwtop@latest`, o `go build -o jwtop .` desde una copia local); consulta [Instalación](/es/docs/jwtop/installation/).
+
+## Peticiones de ejemplo
+
+| Tú dices | Skill que se activa | Qué ocurre |
+|---|---|---|
+| "¿Qué hay en este token? `eyJhbGciOi...`" | `jwt-decode-explain` | Decodifica la cabecera y los claims, explica cada campo y señala los que suponen un riesgo (`alg=none`, falta de `exp`, `jwk` incrustado, ...) |
+| "¿Es seguro este JWT/API?" | `jwt-security-audit` | Ejecuta `jwtop crack`, interpreta los hallazgos por categoría CWE/CVSS/OWASP y devuelve las correcciones ordenadas según lo que realmente se puede explotar |
+| "Dame un token RS256 de prueba con sub=user123 que caduque en 1h" | `jwt-token-forge` | Genera un par de claves RSA si hace falta, ejecuta `jwtop create` y devuelve el token firmado |
+| "¿Este endpoint acepta alg=none?" | `jwtop` | Ejecuta `jwtop exploit algnone` / `jwtop crack --url` e informa del resultado |
+
+<Aside type="caution">
+  `crack --url` y `exploit` envían solicitudes reales o producen tokens falsificables. Las skills solo sondean un endpoint en funcionamiento cuando has dejado claro que es tu propio sistema, un entorno de staging o un pentest/CTF autorizado; nunca las apuntes a un objetivo de terceros sin permiso.
+</Aside>
+
+## Cómo funcionan por dentro
+
+Cada skill es un `SKILL.md` acompañado de material de referencia que el agente lee cuando lo necesita:
+
+- `jwtop/references/techniques.md`: detalle de CWE/CVSS/comportamiento de cada técnica de `crack`/`exploit`
+- `jwt-decode-explain/references/risks.md`: el catálogo completo de riesgos en el que se basa la explicación de la decodificación
+- `jwt-security-audit/references/remediation.md`: indicaciones concretas de corrección para cada hallazgo, organizadas por el nombre del informe
+
+Consulta el código fuente de las skills en GitHub para ver toda la lógica de activación y el flujo de trabajo que sigue cada una.

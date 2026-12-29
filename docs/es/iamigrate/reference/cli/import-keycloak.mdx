@@ -1,0 +1,45 @@
+---
+title: import keycloak
+description: Crea usuarios de Keycloak a partir de un archivo CMF con la Admin API.
+---
+
+import { Aside } from '@/components/docs';
+
+Lee en flujo un archivo CMF y crea un usuario por registro con `POST /admin/realms/{realm}/users`. Keycloak no tiene un trabajo de importación masiva, así que los usuarios se crean de uno en uno; un usuario que falla queda registrado en `import-report.json` sin detener la ejecución.
+
+Keycloak genera el ID de cada usuario (`POST /users` ignora el que se le indique), así que `target_ids` de CMF no puede elegirlo (`validate` rechaza uno). `target_ids` del informe asocia el `source_id` de cada usuario importado con el ID que le dio Keycloak, leído de la cabecera `Location` de la respuesta.
+
+Con un `--mapping`, la importación aplica sus `target_fields`, rutas de `metadata`, `conflict` y [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) de importación. Los usuarios omitidos a propósito, por un hook `import.user` o por `conflict: {on_duplicate: skip}`, figuran en `skipped` del informe y no en `failed`.
+
+Para ver un recorrido paso a paso, incluidas la preparación del realm y la verificación de los inicios de sesión, consulta [Importar usuarios en Keycloak](/es/docs/iamigrate/guides/import/keycloak/).
+
+## Uso
+
+```sh
+iamigrate import keycloak --in users.cmf.jsonl.gz \
+  --url http://127.0.0.1:8080 --realm acme \
+  --username admin --password admin
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--url` | URL del servidor Keycloak, por ejemplo `https://keycloak.example.com` (o `$KEYCLOAK_URL`) |
+| `--realm` | Realm en el que se importan los usuarios (o `$KEYCLOAK_REALM`) |
+| `--auth-realm` | Realm en el que se autentica el usuario administrador o el cliente (o `$KEYCLOAK_AUTH_REALM`; predeterminado: `--realm`) |
+| `--username` / `--password` | Credenciales de administrador, para la concesión de contraseña (o `$KEYCLOAK_USERNAME`/`$KEYCLOAK_PASSWORD`) |
+| `--client-id` / `--client-secret` | Credenciales de un cliente con cuenta de servicio, para la concesión `client_credentials` (o `$KEYCLOAK_CLIENT_ID`/`$KEYCLOAK_CLIENT_SECRET`); también el ID de cliente con el que se autentica `--username` (predeterminado `admin-cli`) |
+| `--upsert` | Sustituye los usuarios que ya existen por los entrantes en lugar de hacerlos fallar (consulta [`conflict`](/es/docs/iamigrate/reference/mapping/#conflict) para saber qué hacen esto y `merge`) |
+| `--report` | Ruta de salida de `import-report.json` (predeterminada: junto a `--in`) |
+| `--mapping` | Ruta de `mapping.yaml`: sus `target_fields`, `metadata`, `conflict`, `transforms` y estrategias de importación (opcional; consulta [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)) |
+| `--hooks` | Ruta de `hooks.yaml`: los [hooks](/es/docs/iamigrate/reference/hooks/) que dispara este comando (opcional) |
+
+Se requiere `--username`/`--password` o `--client-id`/`--client-secret`.
+
+El `username` de cada usuario CMF (si no, el primer correo; si no, el primer número de teléfono) pasa a ser el nombre de usuario de Keycloak; el primer correo pasa a ser `email`; el primer número de teléfono, el atributo `phoneNumber`; y `user_metadata`/`app_metadata`, otros atributos (`app_metadata` prevalece si una clave coincide). `blocked: true` corresponde a `enabled: false`.
+
+<Aside type="caution">
+  Solo se traducen los hashes de contraseñas `pbkdf2` y `argon2`, los dos proveedores de hash integrados de Keycloak. Un usuario con cualquier otro algoritmo no se crea y se notifica en `failed` con `TRANSLATION_ERROR`. Solo se importan los factores de MFA `totp`; `sms`, `email`, `push` y `webauthn` se descartan y el usuario figura en `requires_reenrollment`, y `recovery_codes` en `requires_recovery_code_regen`, ya que Keycloak calcula sus hashes con un esquema propio. Ejecuta antes `iamigrate validate --target keycloak` para detectar los hashes no admitidos antes de importar.
+</Aside>

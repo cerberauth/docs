@@ -1,0 +1,149 @@
+---
+title: Migrar de Keycloak a Auth0
+description: Traslada usuarios de Keycloak a Auth0 con iamigrate, incluido qué se traslada, cómo se tratan los hashes de contraseñas y los segundos factores, y los pasos para exportar, validar, importar y verificar.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía trata el traslado de usuarios de Keycloak a Auth0: qué se traslada y qué no, cómo se tratan sus contraseñas y segundos factores, y los comandos que hay que ejecutar. Se limita a lo propio de esta pareja. La [guía de exportación de Keycloak](/es/docs/iamigrate/guides/export/keycloak/) y la [guía de importación de Auth0](/es/docs/iamigrate/guides/import/auth0/) cubren cada lado al completo, incluido un ensayo con usuarios sintéticos.
+
+## Qué se traslada
+
+| | De Keycloak a Auth0 |
+| --- | --- |
+| **Contraseñas** | Se conservan. Auth0 admite PBKDF2 y Argon2. |
+| **Segundos factores** | Las inscripciones TOTP se trasladan. El resto requiere volver a registrarse. |
+| **ID de usuario** | El UUID de usuario de Keycloak se conserva como `source_id`, y Auth0 le añade el prefijo de su conexión. |
+
+La exportación de Keycloak deja fuera:
+
+- Pertenencias a grupos y roles
+- Identidades federadas (sociales)
+- Credenciales HOTP, para las que CMF no tiene un tipo
+- Acciones obligatorias, consentimientos y marcas de tiempo
+
+## Antes de empezar
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Acceso por shell al servidor o contenedor de Keycloak para ejecutar `kc.sh export`. La Admin REST API nunca devuelve hashes de contraseñas, así que iamigrate lee una exportación de realm en lugar de una instancia en funcionamiento.
+- **Auth0.** Un tenant de Auth0 (**usa un tenant de desarrollo para el ensayo**), una conexión de base de datos en la que importar, los factores de MFA que pienses importar activados en **Security → Multi-factor Auth** y credenciales de la Management API. La [guía de importación](/es/docs/iamigrate/guides/import/auth0/#1-prepara-el-tenant-de-auth0) lo explica.
+
+<Aside type="caution">
+  La exportación contiene hashes de contraseñas y datos personales. Escríbela en un lugar con acceso controlado, nunca la subas a un repositorio y elimínala cuando termine la migración.
+</Aside>
+
+## 1. Exporta desde Keycloak
+
+```sh
+# On the Keycloak host, or inside its container
+kc.sh export --dir /tmp/export --realm acme --users realm_file --http-management-port 9001
+
+# Copy the result out, then convert it
+iamigrate export --source keycloak --in ./realm-export --out ./export/
+```
+
+Los usuarios de cuentas de servicio y los usuarios que iamigrate no puede traducir se omiten y se enumeran en `manifest.json`. La [guía de exportación de Keycloak](/es/docs/iamigrate/guides/export/keycloak/#1-exporta-el-realm) explica cómo ejecutar `kc.sh export` junto a un servidor en marcha.
+
+La exportación es una foto fija: los usuarios creados y las contraseñas cambiadas después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio. Busca en `export/manifest.json` los `skipped_records`, porque el comando termina con el estado `0` incluso cuando se omiten usuarios, y los recuentos por algoritmo.
+
+## 2. Resuelve las contraseñas
+
+Los usuarios conservan su contraseña: Auth0 admite todos los algoritmos de hash que guarda Keycloak.
+
+| Hash en la exportación | Auth0 |
+| --- | --- |
+| PBKDF2 | Se importa como `custom_password_hash`. Necesita un salt y un digest que Auth0 admita. |
+| Argon2 | Se importa como `custom_password_hash`, a partir de la cadena PHC completa. |
+
+Mira `hash_algorithm_counts` en `manifest.json` para ver cuáles de estos tienen realmente tus usuarios de Keycloak.
+
+## 3. Resuelve los segundos factores
+
+| Segundo factor en la exportación | En Auth0 |
+| --- | --- |
+| TOTP (portable) | Se importa. El usuario conserva su aplicación de autenticación. Auth0 necesita el secreto en Base32 sin relleno, que `validate` comprueba, y el factor **One-time Password** activado. |
+| WebAuthn (marcado como no portable) | No se importa. El usuario se crea, figura en el informe para su seguimiento y vuelve a registrarse después de iniciar sesión. |
+| Códigos de recuperación (marcados como no portables) | No se importan: los códigos antiguos no se pueden trasladar. El usuario figura en `requires_recovery_code_regen`. |
+
+## 4. Adapta los datos a Auth0
+
+- **El correo es obligatorio.** La importación masiva de Auth0 necesita un correo, así que un usuario sin él no se envía y se notifica como `TRANSLATION_ERROR`. Keycloak no exige correo, así que un realm puede tener usuarios que solo inician sesión con un nombre de usuario.
+- **Metadatos.** Todos los demás atributos de usuario llegan en `user_metadata`. Auth0 recibe `app_metadata` y `user_metadata` tal como están, y `validate` informa de una clave de primer nivel de `app_metadata` que Auth0 reserve, como `email` o `blocked`.
+
+## 5. Valida contra Auth0
+
+Define el destino en el mapping generado y comprueba la exportación contra lo que puede importar el destino. `validate` no hace llamadas de red:
+
+```sh
+iamigrate map --target auth0 --mapping ./export/mapping.yaml --connection-id con_XXXXXXXXXXXXXXXX
+iamigrate validate --in ./export/users.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target auth0
+```
+
+Añade `--connection-config connection.json` (una respuesta de `GET /connections/{id}`) para comprobar los nombres de usuario contra las reglas propias de la conexión.
+
+Corrige en el origen, o en los registros CMF, todos los problemas que notifique y vuelve a ejecutarlo hasta que salga limpio. Revisa también `mapping.yaml`: las claves de metadatos personalizadas se señalan en `manual_steps` para que decidas dónde van, en lugar de adivinarlo.
+
+## 6. Ensaya y después importa
+
+Haz primero un ensayo. Sigue la [guía de importación de Auth0](/es/docs/iamigrate/guides/import/auth0/) con datos de prueba que tengan los mismos algoritmos de hash y segundos factores que tus usuarios, contra un destino desechable, e inicia sesión con algunos de los usuarios (consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Para la ejecución real, apunta iamigrate a Auth0:
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_CLIENT_ID=...       # a Machine-to-Machine application with the scopes the import guide lists
+export AUTH0_CLIENT_SECRET=...
+```
+
+Separa un pequeño lote canario, impórtalo y comprueba el resultado antes de importar el resto:
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import auth0 \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --connection-id con_XXXXXXXXXXXXXXXX \
+  --report ./export/canary-report.json
+```
+
+Inicia sesión con algunos usuarios canario y después importa el resto:
+
+```sh
+iamigrate import auth0 \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --connection-id con_XXXXXXXXXXXXXXXX \
+  --report ./export/rest-report.json
+```
+
+El comando termina con el estado `0` incluso cuando fallan usuarios. Lee siempre los informes: cada usuario fallido figura en `failed` con un código, y las listas de seguimiento (`requires_password_reset`, `requires_reenrollment`, etc.) indican quién necesita noticias tuyas. La [guía de importación](/es/docs/iamigrate/guides/import/auth0/) explica cada código.
+
+## 7. Verifica
+
+Contrasta el archivo con el destino real. Informa de los usuarios que faltan en él y de las desviaciones en los campos que puede volver a leer:
+
+```sh
+iamigrate diff auth0 --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Que un usuario aparezca no demuestra que el hash de su contraseña se haya traducido correctamente. Antes de exportar, crea en Keycloak unos cuantos usuarios de prueba con contraseñas que conozcas, uno por cada algoritmo de hash de `manifest.json`, e inicia sesión con cada uno en Auth0 después de importar: **Authentication → Database → tu conexión → Try Connection** en el Dashboard, o cualquier aplicación que tenga la conexión activada.
+
+Auth0 construye el `user_id` como `auth0|<source_id>`, así que el ID de usuario de Keycloak `3f2b9c1e-…` pasa a ser `auth0|3f2b9c1e-…`. Si tus aplicaciones hacen referencia a los usuarios por el ID antiguo, conserva esa correspondencia.
+
+## Cambio definitivo
+
+- Congela los cambios en Keycloak, vuelve a exportar e importa el archivo definitivo.
+- Vuelve a conectar lo que la exportación no traslada: las identidades federadas (sociales) y las pertenencias a grupos y roles (Auth0 puede tomarlas de archivos que escribas, consulta [Organizaciones, roles y grupos](/es/docs/iamigrate/guides/migrate/#organizaciones-roles-y-grupos)). Después apunta todas las aplicaciones a Auth0.
+- Explica a los usuarios qué pueden esperar. Sus contraseñas siguen funcionando, salvo las de los usuarios que el informe enumere en `requires_password_reset`, que necesitan restablecerlas. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
+- Limpia el ensayo. Elimina los usuarios de prueba en **User Management → Users**, o elimina la conexión y vuelve a crearla, antes de importar los reales. Los usuarios eliminados de cualquier otra forma pueden quedarse en el almacén de usuarios de Auth0 y provocar después `DUPLICATED_USER`.
+
+## Ver también
+
+- [Exportar usuarios de Keycloak](/es/docs/iamigrate/guides/export/keycloak/)
+- [Importar usuarios en Auth0](/es/docs/iamigrate/guides/import/auth0/)
+- Referencias de [`export`](/es/docs/iamigrate/reference/cli/export/), [`validate`](/es/docs/iamigrate/reference/cli/validate/) y [`map`](/es/docs/iamigrate/reference/cli/map/)
+- [`import auth0`](/es/docs/iamigrate/reference/cli/import-auth0/) y [`diff auth0`](/es/docs/iamigrate/reference/cli/diff-auth0/)
+- [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)

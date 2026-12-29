@@ -1,0 +1,127 @@
+---
+title: "Fuzzing de claims de JWT"
+description: "Una vulnerabilidad por la que un servidor falla, filtra una traza de la pila o se comporta de forma errática cuando un claim de JWT contiene un tipo inesperado, una cadena desmesurada, caracteres especiales o un valor nulo."
+vulnerability:
+  finding: "jwt-claim-fuzzing"
+  severity: "Medium"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-20: Improper Input Validation","href":"https://cwe.mitre.org/data/definitions/20.html"}]
+  capec: [{"text":"CAPEC-28: Fuzzing","href":"https://capec.mitre.org/data/definitions/28.html"}]
+  checks: {"vulnapi":["jwt.fuzz"],"jwtop":["jwt.fuzz"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:L/SI:N/SA:N"}
+  tags: ["jwt","authentication"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+Las API que decodifican los claims de un JWT en campos tipados (structs, ORM, variables de plantilla, parámetros SQL, ...) no siempre validan el tipo o la longitud de un claim antes de usarlo. Si un claim que normalmente es una cadena corta llega como un número, un array, una cadena desmesurada o `null`, el servidor puede lanzar una excepción no controlada, filtrar una traza de la pila o responder con un tamaño muy distinto — todo ello señales de que el claim se ha consumido sin validar, y un punto de partida para seguir explotándolo (denegación de servicio, divulgación de información o algo peor si el valor llega a un motor de plantillas, una consulta SQL o un shell).
+
+A diferencia de las demás vulnerabilidades de JWT documentadas aquí, esto no es un único exploit a medida, sino una pasada de fuzzing: cada claim se muta con una batería de valores límite y cada respuesta se compara con una respuesta de referencia capturada con el token original sin mutar.
+
+## ¿Cuáles son los distintos escenarios?
+
+- **Confusión de tipos**: un claim que normalmente es una cadena, un número o un booleano se sustituye por un tipo JSON distinto — un número, un decimal, un booleano, un array o un objeto.
+- **Cadena desmesurada**: un claim se sustituye por una cadena muy larga (10 000 caracteres por defecto) para detectar problemas de búfer o de reserva de memoria.
+- **Caracteres especiales**: un claim se sustituye por una carga que ejercita casos límite habituales de inyección y codificación — inyección SQL, XSS, path traversal, bytes nulos, cadenas de formato, inyección CRLF, anulaciones de dirección Unicode e inyección de comandos.
+- **Valor nulo**: un claim se sustituye por un `null` literal de JSON.
+
+## Ejemplo
+
+### VulnAPI
+
+Dado un token con el claim `"sub": "user123"`, VulnAPI prueba mutaciones como:
+
+```json
+"sub": ["user123"]
+"sub": 1337
+"sub": {"a":"b"}
+"sub": true
+"sub": "AAAA..."   // 10,000 characters
+"sub": "' OR '1'='1"
+"sub": "<script>alert(1)</script>"
+"sub": "../../../../etc/passwd"
+"sub": "${7*7}{{7*7}}"
+"sub": null
+```
+
+Cada token mutado se envía al objetivo y la respuesta se compara con la respuesta de referencia capturada con el token original. Una mutación se marca cuando:
+
+- el estado de la respuesta es `5xx`
+- el cuerpo de la respuesta coincide con una firma conocida de traza de pila o excepción no controlada (p. ej. `Traceback (most recent call last)`, `panic: ... goroutine`, `NullPointerException`, `Whitelabel Error Page`, ...)
+- la longitud del cuerpo de la respuesta difiere de la referencia en más de un 50 %
+
+Si la comprobación de [secreto débil de JWT](/es/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-weak-secret/) descifra primero un secreto HMAC, los tokens mutados se vuelven a firmar con él, de modo que el fuzzing alcanza también a los manejadores que verifican la firma en lugar de limitarse a rechazar el token.
+
+### JWTop
+
+JWTop muta por turnos el valor de cada claim, sin tocar los demás claims ni la cabecera, y elimina la firma (ya que deja de coincidir con la carga mutada):
+
+**Claim original**: `"sub": "user123"`
+
+**Confusión de tipos**: `"sub": ["user123"]`, `"sub": 1337`, `"sub": {"a":"b"}`, `"sub": true`
+
+**Cadena desmesurada**: `"sub": "AAAA...` (10 000 caracteres por defecto)
+
+**Caracteres especiales**: `"sub": "' OR '1'='1"`, `"sub": "<script>alert(1)</script>"`, `"sub": "../../../../etc/passwd"`, `"sub": "${7*7}{{7*7}}"`, ...
+
+**Valor nulo**: `"sub": null`
+
+Cada token mutado se envía al objetivo y la respuesta se compara con la respuesta de referencia capturada con el token original sin mutar. Una mutación se marca cuando:
+
+- el estado de la respuesta es `5xx`
+- el cuerpo de la respuesta coincide con una firma conocida de traza de pila o excepción no controlada (p. ej. `Traceback (most recent call last)`, `panic: ... goroutine`, `NullPointerException`, `Whitelabel Error Page`, ...)
+- la longitud del cuerpo de la respuesta difiere de la referencia en más de un 50 %
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Si quieres probar solo la vulnerabilidad "Fuzzing de claims de JWT", puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans jwt.fuzz
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "eyJhbGciOiJSUzUxMiI..." | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.fuzz --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans jwt.fuzz [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI también permite escanear en busca de otros tipos de vulnerabilidades de JWT.
+
+### Con JWTop
+
+`fuzz` está desactivado por defecto — actívalo con `--fuzz` junto al conjunto fijo de comprobaciones:
+
+```bash
+jwtop crack [token] --url [url] --fuzz
+```
+
+Usa `--fuzz-max-string-len` para cambiar la longitud de la carga de cadena desmesurada (por defecto `10000`):
+
+```bash
+jwtop crack [token] --url [url] --fuzz --fuzz-max-string-len 100000
+```
+
+## ¿Cuál es el impacto?
+
+- **Denegación de servicio**: una excepción no controlada en cada petición que lleve un claim mal formado puede tumbar un proceso worker o agotar los recursos con un valor desmesurado.
+- **Divulgación de información**: una traza de pila filtrada puede revelar rutas de archivos internas, versiones de frameworks y bibliotecas, el esquema de la base de datos u otros detalles útiles para nuevos ataques.
+- **Inyección en sistemas posteriores**: si el valor de un claim llega a una consulta SQL, un comando de shell o un motor de plantillas sin sanear, las cargas de caracteres especiales usadas aquí son un punto de partida para la inyección SQL, la inyección de comandos o la inyección de plantillas en el servidor.
+
+## ¿Cómo remediarla?
+
+1. **Valida los tipos y las longitudes de los claims** después de decodificar y antes de usarlos — no des por hecho que un claim que esperas que sea una cadena corta lo es de verdad.
+2. **Usa un esquema o un struct tipado** para decodificar los claims (muchas bibliotecas de JWT lo admiten), de modo que un tipo inesperado haga fallar la decodificación limpiamente en lugar de propagarse a la lógica de la aplicación.
+3. **Devuelve respuestas de error genéricas** ante una entrada mal formada — nunca dejes que una traza de pila o un mensaje de excepción lleguen al cliente.
+4. **Acota el tamaño de los claims** en el API gateway o en la capa de middleware (p. ej. rechaza las peticiones en las que el token o un claim concreto superen una longitud razonable) antes de que lleguen al código de la aplicación.
+5. **Sanea o parametriza** cualquier valor de claim que se use en una consulta SQL, un comando de shell, una plantilla o una línea de log, igual que cualquier otra entrada de usuario no fiable.

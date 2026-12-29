@@ -1,0 +1,98 @@
+---
+title: Autenticación y seguridad
+description: Protege un servidor SCIMply con bearer tokens, TLS, límites a las solicitudes y un proxy inverso.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+Un endpoint SCIM puede crear y eliminar todas las cuentas de tu aplicación, así que protégelo como una API de administración. Esta página explica lo que hace SCIMply por sí mismo y lo que añades a su alrededor. Si quieres una lista ya preparada, consulta la [lista de comprobación para producción](/es/docs/scimply/deployment/production/).
+
+## Autenticación con bearer token
+
+```yaml
+auth:
+  type: bearer_token
+  token_env:
+    - SCIM_TOKEN
+  token_files:
+    - /run/secrets/scim_token
+```
+
+Con `type: bearer_token`, todas las solicitudes deben llevar `Authorization: Bearer <token>`, incluidas las de los endpoints de descubrimiento. Una solicitud sin un token válido recibe `401` con la cabecera `WWW-Authenticate: Bearer realm="SCIM"`, y los tokens se comparan en tiempo constante.
+
+Hay tres formas de proporcionar tokens, y SCIMply acepta la unión de todas ellas:
+
+| Campo         | Origen                                           | Uso                                            |
+| ------------- | ------------------------------------------------ | ---------------------------------------------- |
+| `token_env`   | Nombres de variables de entorno, un token en cada una | Contenedores y gestores de procesos       |
+| `token_files` | Rutas de archivos, un token en cada uno (se recortan los espacios) | Secretos de Docker y Kubernetes, archivos montados |
+| `tokens`      | Texto plano en el archivo de configuración       | Solo para experimentos locales                 |
+
+El arranque falla si una variable referenciada no está definida o si un archivo no existe o está vacío, para que un secreto mal configurado nunca deje el servidor abierto.
+
+<Aside type="caution">
+  `auth.type` es `none` de forma predeterminada, lo que acepta todas las
+  solicitudes. No expongas nunca un servidor con `type: none` en una red que no
+  controles por completo.
+</Aside>
+
+### Rotar un token
+
+Como se aceptan varios tokens a la vez, puedes rotarlos sin interrumpir el servicio:
+
+1. Añade el token nuevo junto al antiguo y reinicia SCIMply.
+2. Actualiza el token en el proveedor de identidad.
+3. Quita el token antiguo y reinicia otra vez.
+
+SCIMply lee los tokens al arrancar, así que hace falta reiniciar cada vez.
+
+### Lo que el servicio no ofrece
+
+La autenticación se limita a bearer tokens estáticos. SCIMply no valida tokens de acceso OAuth 2.0 ni JWT, y no admite TLS mutuo ni permisos por token. Si los necesitas, termínalos en un gateway delante de SCIMply que le reenvíe un token estático, o integra la [biblioteca de Go](/es/docs/scimply/library/reference/server-options/), que acepta tu propia función de autenticación.
+
+## TLS
+
+Los proveedores de identidad exigen HTTPS. Tienes dos opciones.
+
+**Terminar TLS en SCIMply** definiendo ambos archivos. TLS se activa cuando están los dos:
+
+```yaml
+server:
+  tls:
+    cert_file: /etc/certs/server.crt
+    key_file: /etc/certs/server.key
+```
+
+**Terminar TLS en un proxy inverso o balanceador de carga** y ejecutar SCIMply en un puerto HTTP privado. Es la configuración habitual porque el proxy renueva los certificados y se encarga de la limitación de tasa. En ese caso, define `server.base_url` con la URL pública `https://` para que las cabeceras `Location` sean correctas.
+
+## Límites y tiempos de espera
+
+| Campo                           | Predeterminado | Propósito                                                              |
+| ------------------------------- | ------------- | ----------------------------------------------------------------------- |
+| `server.read_timeout`           | `5s`          | Tiempo permitido para leer una solicitud                                |
+| `server.write_timeout`          | `10s`         | Tiempo permitido para escribir una respuesta                            |
+| `server.max_body_size`          | 1 MiB         | Los cuerpos de solicitud mayores reciben `413`                          |
+| `server.max_bulk_payload_size`  | 1 MiB         | Límite del cuerpo de `/Bulk`, que se anuncia a los clientes             |
+| `server.max_bulk_ops`           | `100`         | Operaciones permitidas en una solicitud bulk                            |
+| `server.max_page_size`          | `1000`        | Límite superior de `count` en las solicitudes de listado                |
+
+Aumenta `write_timeout` si ejecutas trabajos bulk grandes o usas un servidor upstream lento con el almacén `scim`.
+
+## Pon un proxy delante
+
+SCIMply no tiene limitación de tasa integrada ni lista de IP permitidas. Un proxy inverso o gateway de API debe proporcionar:
+
+- HTTPS con certificados gestionados
+- limitación de tasa por cliente
+- una lista de permitidos con las direcciones de salida de tu proveedor de identidad, cuando el proveedor las publique
+- registro de las solicitudes con la cabecera `Authorization` censurada
+
+## Auditoría
+
+Activa el [registro de auditoría](/es/docs/scimply/guides/observability/#registro-de-auditoría) para conservar constancia de cada operación SCIM, además del registro de la aplicación.
+
+## Privacidad y datos
+
+SCIM transporta datos personales: nombres, direcciones de correo y pertenencia a grupos. Elige una base de datos con cifrado en reposo y acceso restringido, aplica tu política de retención y recuerda que un `DELETE` del proveedor de identidad elimina el recurso de SCIMply, así que las copias posteriores que tenga tu aplicación son responsabilidad tuya.

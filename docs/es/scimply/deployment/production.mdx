@@ -1,0 +1,81 @@
+---
+title: Lista de comprobación para producción
+description: Qué configurar y qué colocar alrededor de SCIMply antes de que un proveedor de identidad real aprovisione usuarios en producción.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+Repasa esta lista antes de conectar un proveedor de identidad de producción. Cada punto enlaza a la página que lo explica.
+
+## Imprescindible
+
+- [ ] **La autenticación está activada.** `auth.type: bearer_token`, nunca `none`. Usa un token aleatorio de al menos 32 bytes. [Detalles](/es/docs/scimply/guides/authentication-and-security/)
+- [ ] **Los tokens no están en el archivo de configuración.** Usa `token_env` o `token_files`, no `tokens`.
+- [ ] **Solo HTTPS.** Termina TLS en un proxy o define `server.tls`. Los proveedores de identidad no llaman a HTTP sin cifrar.
+- [ ] **Un almacén duradero.** `postgres`, `mysql` o `mongodb`. No `memory`. [Elegir un almacén](/es/docs/scimply/guides/choose-a-store/)
+- [ ] **Las tablas existen.** Define `auto_migrate: true` en el primer arranque o crea el esquema tú mismo.
+- [ ] **`server.base_url` está definido** con la URL pública, para que las cabeceras `Location` y `meta.location` sean correctas detrás de un proxy.
+- [ ] **La conexión a la base de datos está protegida** (`sslmode=require` o los equivalentes de MySQL y MongoDB), con una cuenta dedicada.
+- [ ] **El archivo de configuración está protegido**, ya que contiene las credenciales de la base de datos.
+
+## Recomendable
+
+- [ ] **Limitación de tasa y lista de IP permitidas en el proxy.** SCIMply no tiene ninguna de las dos.
+- [ ] **Registro de auditoría activado** (`audit.type: json`) y enviado a tu archivo de registros o SIEM. [Observabilidad](/es/docs/scimply/guides/observability/)
+- [ ] **Registros de la aplicación en JSON** (`log.format: json`) en nivel `info`.
+- [ ] **Copias de seguridad de la base de datos** y una restauración probada. La base de datos es el único estado.
+- [ ] **Una etiqueta de imagen o versión del binario fijada**, que actualizas de forma deliberada.
+- [ ] **Dos o más réplicas** detrás del balanceador de carga, si la interrupción del servicio importa.
+- [ ] **Monitorización.** No hay endpoint de estado, así que configura alertas sobre el puerto TCP y sobre la tasa de `401` y `5xx` en el proxy.
+- [ ] **Un procedimiento de rotación de tokens**, probado una vez antes de necesitarlo.
+
+## Verificación
+
+1. `GET {base_url}/ServiceProviderConfig` con el token devuelve `200`, y sin él devuelve `401`.
+2. Crea, lee, modifica y elimina un usuario de prueba a través de la URL pública.
+3. Reinicia el contenedor y comprueba que el usuario sigue ahí.
+4. Ejecuta la [batería de conformidad](/es/docs/scimply/library/guides/compliance-testing/) contra la URL de staging.
+5. Ejecuta la prueba de conexión del propio proveedor de identidad y una primera sincronización con un usuario de prueba.
+
+## Configuración de referencia
+
+```yaml
+server:
+  addr: ":8080"
+  base_path: "/scim/v2"
+  base_url: "https://scim.example.com/scim/v2"
+  read_timeout: "10s"
+  write_timeout: "30s"
+  shutdown_timeout: "30s"
+
+log:
+  level: info
+  format: json
+
+audit:
+  type: json
+  output: stdout
+
+auth:
+  type: bearer_token
+  token_files:
+    - /run/secrets/scim_token
+
+store:
+  type: postgres
+  postgres:
+    dsn: "postgres://scim:REDACTED@db:5432/scimdb?sslmode=require"
+    table_prefix: "scim_"
+    max_conns: 10
+    auto_migrate: true
+
+telemetry:
+  endpoint: "https://otel-collector.example.com:4318"
+```
+
+<Aside type="tip">
+  Aquí TLS termina en el proxy, así que se omite `server.tls` y SCIMply escucha
+  en HTTP sin cifrar dentro de una red privada.
+</Aside>

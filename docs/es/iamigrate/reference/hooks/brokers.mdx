@@ -1,0 +1,221 @@
+---
+title: Brokers de mensajes
+description: Publica eventos de notificación en Kafka, NATS, RabbitMQ y las colas y buses de eventos en la nube, en un solo sentido.
+---
+
+Un handler de broker publica [eventos de notificación](/es/docs/iamigrate/reference/hooks/events/) en un broker de mensajes, para los sistemas que se ocupan después del seguimiento de una migración: el `password_reset`, `reenrollment` y `recovery_code_regen` de cada usuario en `import.user.result`, un job que ha terminado, una importación completada. Cada uno es un tipo de handler de **solo publicación** de `hooks.yaml`, con las reglas de [Handlers de solo publicación](/es/docs/iamigrate/reference/hooks/#handlers-de-solo-publicación): solo eventos de notificación (un evento veto o decide, o una estrategia, necesitan una respuesta que un broker no puede dar), las mismas claves `format`, `mode` y `batch_size`, el ID del evento como ID de mensaje o clave de deduplicación cuando el broker tiene uno, lotes divididos para respetar su tamaño máximo de mensaje y nunca un hash de contraseña ni un secreto de MFA.
+
+```yaml
+handlers:
+  bus:
+    kafka: {brokers: [kafka:9092], topic: iamigrate.events}
+events:
+  import.user.result: {handler: bus, filter: {follow_ups: password_reset}, delivery: durable}
+  job.done: {handler: bus}
+```
+
+Un [`filter`](/es/docs/iamigrate/reference/hooks/#filter) restringe `import.user.result` a los usuarios que interesan a un consumidor, y [`delivery: durable`](/es/docs/iamigrate/reference/hooks/#entrega-durable) conserva un mensaje en el job hasta que el broker lo acepta, así que un broker caído durante un tiempo no pierde nada. Las credenciales proceden del entorno o de un archivo, nunca de `hooks.yaml`.
+
+## Apache Kafka
+
+```yaml
+handlers:
+  bus:
+    kafka:
+      brokers: [kafka-1:9092, kafka-2:9092]   # required, host:port
+      topic: iamigrate.events                 # required
+      tls: {}                                 # encrypt; {ca_file: /etc/ssl/kafka-ca.pem} adds a CA
+      sasl:
+        mechanism: scram-sha-512              # plain, scram-sha-256 or scram-sha-512
+        username: iamigrate
+        password_env: KAFKA_PASSWORD          # or password_file
+      format: iamigrate                       # or cloudevents (structured, or mode: binary)
+      max_message_bytes: 900000               # larger batches are split (default 900000)
+      timeout: 30s                            # per message (default 30s)
+```
+
+- **Productor idempotente**, que espera a que todas las réplicas sincronizadas tengan el mensaje antes de dar la llamada por buena, así que un envío reintentado no es un duplicado.
+- **La clave del mensaje es el ID del job**, así que los eventos de un job van a una sola partición, en orden. Un comando independiente, que no tiene job, no envía clave.
+- **Las cabeceras** contienen `hook`, `event_id` y `job_id` (y `content-type`). Kafka no tiene ID de mensaje: los consumidores deduplican por `event_id`.
+- **El modo binario de CloudEvents** sigue el binding del protocolo Kafka: los datos son el valor y los atributos son cabeceras con el prefijo `ce_` (`ce_specversion`, `ce_id`, `ce_type`, `ce_source`, ...) junto a `content-type`.
+- **SASL** sin `tls` enviaría la contraseña sin cifrar y se rechaza, salvo con `allow_plaintext_auth: true` para un broker de la red local.
+
+## NATS
+
+```yaml
+handlers:
+  bus:
+    nats:
+      url: nats://nats-1:4222                 # required; several, comma separated, work too
+      subject: "iamigrate.{hook}"             # required; {hook} gives each hook its own subject
+      jetstream: true                         # publish through JetStream and wait for the stream's acknowledgement
+      token_env: NATS_TOKEN                   # or token_file, creds_file, nkey_seed_file (at most one)
+      ca_file: /etc/ssl/nats-ca.pem           # for a server with a private CA (tls:// URLs)
+      format: cloudevents
+      mode: binary
+      max_message_bytes: 900000               # larger batches are split (default 900000, or the server's max_payload if lower)
+      timeout: 30s                            # per message (default 30s)
+```
+
+- **Core NATS** (predeterminado) entrega como máximo una vez: un mensaje al que nadie esté suscrito se pierde. Usa JetStream para todo lo que un consumidor no deba perderse.
+- **JetStream**: debe existir un stream para el subject (`iamigrate.>` en el ejemplo anterior), o la publicación falla indicándolo. Cada mensaje se envía con `Nats-Msg-Id` igual al ID del evento, así que **el stream deduplica un evento reentregado** dentro de su ventana de duplicados (dos minutos de forma predeterminada). La llamada tiene éxito cuando el stream confirma el mensaje.
+- **Autenticación**: un token del entorno o de un archivo, un archivo de credenciales (JWT y NKey) o un archivo de seed NKey. La conexión se establece con el primer mensaje, así que un servidor caído cuando empieza una ejecución no la detiene.
+- **Las cabeceras** contienen `X-Iamigrate-Hook`, `X-Iamigrate-Event-Id` y `X-Iamigrate-Job-Id`, además de `Content-Type`. El modo binario de CloudEvents sigue el binding del protocolo NATS: cabeceras con el prefijo `ce-`.
+
+## RabbitMQ (AMQP 0-9-1)
+
+```yaml
+handlers:
+  bus:
+    amqp:
+      url_env: AMQP_URL                # amqp:// or amqps://user:password@host/vhost; or url_file
+      exchange: iamigrate              # "" is the default exchange, which routes by queue name
+      routing_key: "{hook}"            # the default; {hook} is the hook point
+      mandatory: true                  # the default: a message no queue takes is a failure
+      ca_file: /etc/ssl/rabbitmq-ca.pem   # for an amqps URL with a private CA
+      format: cloudevents
+      mode: binary
+      max_message_bytes: 900000        # larger batches are split (default 900000)
+      timeout: 30s                     # per message (default 30s)
+```
+
+- **Confirmaciones del publicador**: una llamada solo tiene éxito cuando el broker ha confirmado el mensaje. Un `nack` es un fallo, y también lo es un mensaje para el que no hay ninguna cola enlazada (`mandatory`, activado de forma predeterminada), en lugar de un mensaje descartado sin avisar: declara y enlaza las colas que leen los consumidores antes de que se ejecute el job.
+- **`message_id` es el ID del evento**, `type` el hook, y el mensaje es persistente. RabbitMQ no deduplica: el consumidor deduplica por `message_id`. La routing key es de forma predeterminada el nombre del hook (`import.user.result`), así que una cola enlazada a `import.user.#` o a `#` en un exchange de tipo topic recoge lo que necesita.
+- **La URL contiene las credenciales**, así que procede del entorno o de un archivo y nunca se incluye en un error. La conexión se establece con el primer mensaje y se vuelve a establecer si se corta.
+- **Las cabeceras** contienen `hook`, `event_id` y `job_id`. El modo binario de CloudEvents usa cabeceras con el prefijo `cloudEvents:` (`cloudEvents:specversion`, `cloudEvents:id`, ...), los nombres que el binding del protocolo AMQP da a sus propiedades de aplicación, con el tipo de contenido en `content_type`.
+
+## Amazon SQS
+
+```yaml
+handlers:
+  bus:
+    sqs:
+      queue_url: https://sqs.eu-west-1.amazonaws.com/123456789012/iamigrate   # required
+      region: eu-west-1                       # from an amazonaws.com queue_url, else from $AWS_REGION
+      endpoint_url: http://localhost:4566     # to reach an emulator
+      format: cloudevents                     # structured; binary mode isn't available
+      max_message_bytes: 250000               # larger batches are split (default 250000, under SQS's 256 KiB)
+      timeout: 30s                            # per message (default 30s)
+```
+
+- **Las credenciales** son la cadena predeterminada del SDK de AWS: el entorno (`AWS_ACCESS_KEY_ID`, ...), los archivos compartidos de credenciales y configuración, o el rol de la instancia, tarea o pod. `hooks.yaml` nunca contiene una clave. Se resuelven con el primer mensaje.
+- **Atributos**: `hook`, `event_id` y `job_id` son atributos del mensaje, así que un consumidor puede enrutar o deduplicar sin abrir el cuerpo.
+- **Colas FIFO** (una URL de cola `.fifo`): `MessageDeduplicationId` es el ID del evento, así que SQS descarta un evento reentregado dentro de su ventana de deduplicación de cinco minutos, y `MessageGroupId` es el ID del job, así que los eventos de un job se entregan en orden. Un comando independiente, que no tiene job, usa el grupo `iamigrate`. Actives o no en la cola la deduplicación basada en contenido, el ID siempre se envía.
+- **Las colas estándar** entregan al menos una vez y sin orden, y no deduplican: el consumidor deduplica por el atributo `event_id`.
+- El cuerpo del mensaje es el JSON del sobre (o del CloudEvent), que junto con sus atributos debe caber en el tamaño máximo de mensaje de la cola: los lotes mayores se dividen, así que mantén `max_message_bytes` por debajo del `MaximumMessageSize` de la cola.
+
+## Amazon SNS
+
+```yaml
+handlers:
+  bus:
+    sns:
+      topic_arn: arn:aws:sns:eu-west-1:123456789012:iamigrate   # required
+      region: eu-west-1                       # from the ARN when unset
+      endpoint_url: http://localhost:4566     # to reach an emulator
+      format: cloudevents                     # structured; binary mode isn't available
+      max_message_bytes: 250000               # larger batches are split (default 250000, under SNS's 256 KiB)
+      timeout: 30s                            # per message (default 30s)
+```
+
+- **Las credenciales** son la cadena predeterminada del SDK de AWS (el entorno, los archivos compartidos, un rol), nunca `hooks.yaml`.
+- **Los atributos del mensaje** permiten a las suscripciones filtrar sin abrir el cuerpo: `hook`, `event_id`, `job_id` y `outcome`, que es `done` o `failed` en `job.done` y `job.failed`, y en un lote de `import.user.result` es `succeeded`, `failed` o `mixed` cuando contiene ambos. Combínalo con un [`filter`](/es/docs/iamigrate/reference/hooks/#filter) en la referencia para publicar solo los usuarios fallidos, o con la política de filtrado de una suscripción para enviarlos a otro sitio:
+
+  ```json
+  {"hook": ["import.user.result"], "outcome": ["failed"]}
+  ```
+
+- **Temas FIFO** (un ARN terminado en `.fifo`): el ID de deduplicación es el ID del evento, así que SNS descarta un evento reentregado dentro de su ventana de cinco minutos, y el ID de grupo es el ID del job, así que los eventos de un job se entregan en orden. Un comando independiente, que no tiene job, usa el grupo `iamigrate`.
+- Los suscriptores que quieran el cuerpo tal cual (una cola SQS, por ejemplo) activan la entrega de mensajes sin procesar (raw message delivery) en la suscripción; de lo contrario, SNS lo envuelve en su propio sobre JSON.
+
+## Amazon EventBridge
+
+```yaml
+handlers:
+  bus:
+    eventbridge:
+      event_bus: iamigrate                    # the bus's name or ARN; the default bus when unset
+      region: eu-west-1                       # from an ARN when event_bus is one, else from $AWS_REGION
+      endpoint_url: http://localhost:4566     # to reach an emulator
+      retries: 3                              # for an entry PutEvents reports failed (default 3, 0 for none)
+      format: cloudevents                     # structured; binary mode isn't available
+      max_message_bytes: 240000               # larger batches are split (default 240000, under the 256 KB entry limit)
+      timeout: 60s                            # per message (default 60s)
+```
+
+- **Las reglas coinciden con tres cosas**: `source` es `iamigrate`, `detail-type` es el hook (`import.user.result`, `job.done`, ...) y `detail` es el [sobre](/es/docs/iamigrate/reference/hooks/#solicitudes-de-webhook) (o el CloudEvent), así que una regla puede seleccionar también por sus campos:
+
+  ```json
+  {
+    "source": ["iamigrate"],
+    "detail-type": ["job.failed"],
+    "detail": {"job_id": ["12d52003b49afbca"]}
+  }
+  ```
+
+- **Las credenciales** son la cadena predeterminada del SDK de AWS (el entorno, los archivos compartidos, un rol), nunca `hooks.yaml`.
+- **`PutEvents` responde por entrada**: una llamada que tiene éxito puede notificar aun así una entrada fallida. Una entrada limitada o que falló internamente se envía de nuevo, hasta `retries`, con una espera creciente; una entrada que no puede tener éxito (mal formada o demasiado grande) es un error inmediato.
+- EventBridge no deduplica y da a cada evento un ID propio: el consumidor deduplica por el `event_id` del sobre (el `id` del CloudEvent) en `detail`.
+
+## Google Cloud Pub/Sub
+
+```yaml
+handlers:
+  bus:
+    pubsub:
+      topic: projects/acme/topics/iamigrate   # required, the topic's full name
+      ordering: true                          # the job ID as ordering key (default false)
+      format: cloudevents
+      mode: binary
+      max_message_bytes: 9000000              # larger batches are split (default 9000000, under the 10 MB limit)
+      timeout: 30s                            # per message (default 30s)
+```
+
+- **Las credenciales** son las Application Default Credentials: `GOOGLE_APPLICATION_CREDENTIALS`, las credenciales de `gcloud auth application-default login` o la cuenta de servicio de la carga de trabajo. `hooks.yaml` nunca contiene una clave. Define `PUBSUB_EMULATOR_HOST` para usar el emulador. El cliente se conecta con el primer mensaje.
+- **Ordenación**: con `ordering: true`, la clave de ordenación es el ID del job, así que una suscripción con la ordenación de mensajes activada entrega los eventos de un job en el orden en que se publicaron. La ordenación es una propiedad de la suscripción (`enable_message_ordering`), y el publicador tiene que pedirla. Tras una publicación fallida, Pub/Sub rechazaría todos los mensajes posteriores con la misma clave, así que la clave se reanuda y la siguiente llamada, o una reentrega [durable](/es/docs/iamigrate/reference/hooks/#entrega-durable), sale adelante.
+- **Atributos**: `hook`, `event_id`, `job_id` y `content-type`. Pub/Sub no deduplica al publicar: el suscriptor deduplica por `event_id`.
+- **El modo binario de CloudEvents** sigue el binding del protocolo Pub/Sub: los datos son el mensaje y los atributos son atributos del mensaje con el prefijo `ce-` (`ce-specversion`, `ce-id`, `ce-type`, `ce-source`, ...).
+
+## Azure Service Bus
+
+```yaml
+handlers:
+  bus:
+    servicebus:
+      namespace: acme.servicebus.windows.net   # reached with DefaultAzureCredential; or:
+      # connection_string_env: SERVICEBUS_CONNECTION_STRING   # or connection_string_file
+      entity: iamigrate                        # required: the queue, or the topic
+      sessions: false                          # true for a session-enabled entity
+      format: cloudevents                      # structured; binary mode isn't available
+      max_message_bytes: 200000                # larger batches are split (default 200000, under the standard tier's 256 KB)
+      timeout: 30s                             # per message (default 30s)
+```
+
+- **Autenticación**: `DefaultAzureCredential` (el entorno, una identidad administrada, la Azure CLI, ...) contra `namespace`, que necesita el rol *Azure Service Bus Data Sender*; o una cadena de conexión, una credencial que procede del entorno o de un archivo, nunca de `hooks.yaml`. Exactamente una de las dos. La conexión se establece con el primer mensaje.
+- **`MessageId` es el ID del evento**, así que una entidad con la detección de duplicados activada descarta un evento reentregado dentro de su ventana de detección.
+- **Sesiones**: en una entidad con sesiones, define `sessions: true`: el ID de sesión es el ID del job (`iamigrate` en un comando independiente), así que los eventos de un job se entregan en orden. Una entidad que exige sesiones rechaza un mensaje sin ellas.
+- **Colas y temas**: `entity` puede ser cualquiera de los dos. El hook es el `Subject` del mensaje y una propiedad de aplicación, junto a `event_id`, `job_id` y `outcome` (`done` o `failed` en los eventos del job; `succeeded`, `failed` o `mixed` en un lote de resultados por usuario), así que el filtro SQL de una suscripción puede elegir lo que quiere:
+
+  ```sql
+  hook = 'import.user.result' AND outcome = 'failed'
+  ```
+
+## Azure Event Grid
+
+```yaml
+handlers:
+  bus:
+    eventgrid:
+      endpoint: https://acme.westeurope-1.eventgrid.azure.net/api/events   # required, https
+      # a namespace topic instead of a custom topic: the namespace's endpoint and the topic's name
+      # endpoint: https://acme.westeurope-1.eventgrid.azure.net
+      # topic: iamigrate
+      # access_key_env: EVENTGRID_ACCESS_KEY   # or access_key_file; DefaultAzureCredential when neither is set
+      max_message_bytes: 800000                # larger batches are split (default 800000, under the 1 MB limit)
+      timeout: 30s                             # per event (default 30s)
+```
+
+- **Solo CloudEvents.** Event Grid admite de forma nativa el esquema CloudEvents, así que cada mensaje es un CloudEvent estructurado (`format` se puede omitir o ser `cloudevents`; `iamigrate` y el modo binario se rechazan). El tema tiene que estar configurado con el esquema de entrada CloudEvents v1.0.
+- **Temas personalizados y temas de espacio de nombres**: solo con `endpoint`, los eventos se publican en un tema personalizado (un lote de un evento a `/api/events`). Con `topic`, en ese tema del espacio de nombres de `endpoint`.
+- **Autenticación**: `DefaultAzureCredential` (el entorno, una identidad administrada, la Azure CLI, ...), que necesita el rol *EventGrid Data Sender*; o la clave de acceso del tema, una credencial que procede del entorno o de un archivo, nunca de `hooks.yaml`, y que nunca aparece en un error. La conexión se establece con el primer mensaje.
+- **El `id` del evento es el ID del evento**, `type` es `io.cerberauth.iamigrate.<hook>` y `source` el job, así que las suscripciones pueden filtrar por ellos. Event Grid no deduplica: el suscriptor deduplica por `id`.

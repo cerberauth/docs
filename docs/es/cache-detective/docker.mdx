@@ -1,0 +1,108 @@
+---
+title: Docker
+description: Ejecuta Cache Detective desde un contenedor, sin instalar nada localmente.
+sidebar:
+  order: 11
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@/components/docs';
+
+`cache-detective` se publica en Docker Hub y en GHCR. El entrypoint es el propio binario `cache-detective`, así que cualquier comando de la CLI funciona escrito después del nombre de la imagen.
+
+## Inicio rápido
+
+```sh
+docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://example.com/
+```
+
+```sh
+docker run --rm cerberauth/cache-detective scan --url https://example.com/
+```
+
+## Montar un archivo de lista, la salida de un sitemap o una importación .har
+
+Los comandos que leen un archivo local (`--list`, `--har`) necesitan tener ese archivo dentro del contenedor. Monta como volumen el directorio que lo contiene y usa la ruta dentro del contenedor:
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  scan --list /data/urls.txt
+```
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  scan --har /data/session.har
+```
+
+## Sondear un servidor en funcionamiento
+
+<Aside type="caution">
+  Ejecuta escaneos con `--aggressive` únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+```sh
+docker run --rm ghcr.io/cerberauth/cache-detective \
+  scan --url https://staging.example.com/ --aggressive
+```
+
+Cuando sondees un servidor que se ejecuta en otro contenedor, únete a su red:
+
+```sh
+docker run --rm --network container:api ghcr.io/cerberauth/cache-detective \
+  scan --url http://localhost:8080/
+```
+
+## Docker Compose
+
+Ejecuta `cache-detective` como un paso puntual junto al servicio que se está probando:
+
+```yaml
+services:
+  api:
+    build: .
+    ports:
+      - '8080:8080'
+
+  cache-detective:
+    image: ghcr.io/cerberauth/cache-detective
+    depends_on:
+      - api
+    command: ['scan', '--url', 'http://api:8080/']
+```
+
+```sh
+docker compose run --rm cache-detective
+```
+
+## Compilar desde el código fuente
+
+<Steps>
+
+1. Clona el repositorio:
+
+   ```sh
+   git clone https://github.com/cerberauth/cache-detective.git
+   cd cache-detective
+   ```
+
+2. Construye la imagen con el Dockerfile de desarrollo:
+
+   ```sh
+   docker build -f .docker/Dockerfile-build -t cache-detective .
+   ```
+
+3. Ejecútala:
+
+   ```sh
+   docker run --rm cache-detective scan --url https://example.com/
+   ```
+
+</Steps>
+
+## GitHub Actions
+
+Para ejecutar `cache-detective` en CI, consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/). Para usar la imagen del contenedor directamente en un paso de un workflow:
+
+```yaml
+- name: Scan for cache misconfigurations
+  run: docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://staging.example.com/ --output-format json --output report.json
+```

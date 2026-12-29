@@ -1,0 +1,40 @@
+---
+title: "Respuesta autenticada servida a una petición sin autenticar"
+description: "Una caché que ignora Authorization o Cookie en su clave repite una respuesta personalizada ante una petición sin credenciales."
+vulnerability:
+  finding: "authenticated-response-served-to-unauthenticated-request"
+  severity: "Info"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"proxyaudit":["proxy.caching.vary_consistency"],"cache-detective":["cache.vary_key"]}
+  tags: ["caching","access-control","information-disclosure"]
+---
+Una caché que ignora `Authorization` o `Cookie` da la misma respuesta para otro token válido y para ningún token. Es el caso de la falta de `Vary: Cookie`: una página personalizada cacheada bajo una clave compartida.
+
+## Ejemplo
+
+La clave de caché ignora las credenciales, así que la respuesta generada para Alice se repite ante una petición sin ninguna:
+
+```bash
+curl -s https://app.example.com/api/me -H "Authorization: Bearer <alice-token>"   # MISS, stored
+curl -s https://app.example.com/api/me                                                      # HIT, returns Alice's data
+```
+
+## ¿Cuál es el impacto?
+
+Cualquiera puede leer contenido que el origen solo sirve a usuarios autenticados. El hallazgo es de severidad Crítica cuando el origen niega el contenido a una petición sin credenciales y la caché lo repite igualmente, y Alta cuando la caché además ignora la cadena de consulta, de modo que no se ha podido observar el origen de forma aislada.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+Cuando el escaneo lleva credenciales (`--bearer`, `--cookie` o un perfil de autenticación), la comprobación repite la petición sin `Authorization` ni `Cookie`. Si esa petición vuelve idéntica, una segunda petición sin credenciales contra una URL aislada con un cache-buster distingue una página pública de una repetición desde la caché. Cuesta dos peticiones del presupuesto de `--max-aggressive-requests` y no necesita `--aggressive`.
+
+```bash
+cache-detective scan --url https://example.com/account --bearer "$TOKEN"
+```
+
+## ¿Cómo remediarla?
+
+Añade a `Vary` las cabeceras de credenciales que cambian la respuesta (por ejemplo, `Vary: Cookie` o `Vary: Authorization`), o marca las respuestas personalizadas como `private, no-store` para que ninguna caché compartida las almacene.

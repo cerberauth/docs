@@ -1,0 +1,105 @@
+---
+title: Almacén personalizado
+description: Implementa ResourceStore para conectar scimply a cualquier backend.
+---
+
+Toda la persistencia de scimply pasa por la interfaz `store.ResourceStore`. Al implementarla puedes conectarte a cualquier base de datos, caché o API externa.
+
+## La interfaz
+
+```go
+// store/store.go
+type ResourceStore interface {
+    Create(ctx context.Context, resourceType string, res *resource.Resource) (*resource.Resource, error)
+    Get(ctx context.Context, resourceType string, id string) (*resource.Resource, error)
+    List(ctx context.Context, resourceType string, params ListParams) (*ListResult, error)
+    Replace(ctx context.Context, resourceType string, id string, res *resource.Resource) (*resource.Resource, error)
+    Patch(ctx context.Context, resourceType string, id string, ops []resource.PatchOp) (*resource.Resource, error)
+    Delete(ctx context.Context, resourceType string, id string) error
+}
+```
+
+Todas las implementaciones deben ser seguras para el uso concurrente.
+
+## Errores centinela
+
+Devuélvelos desde tu almacén para que el servidor genere el código de estado HTTP correcto:
+
+| Error | Estado HTTP | Cuándo devolverlo |
+|---|---|---|
+| `store.ErrNotFound` | 404 | El recurso no existe |
+| `store.ErrConflict` | 409 | Se ha incumplido una restricción de unicidad (por ejemplo, un `userName` duplicado) |
+
+## Ejemplo mínimo
+
+```go
+package mystore
+
+import (
+    "context"
+    "sync"
+
+    "github.com/cerberauth/scimply/resource"
+    "github.com/cerberauth/scimply/store"
+)
+
+type MyStore struct {
+    mu   sync.RWMutex
+    data map[string]map[string]*resource.Resource // resourceType → id → resource
+}
+
+func New() *MyStore {
+    return &MyStore{data: make(map[string]map[string]*resource.Resource)}
+}
+
+func (s *MyStore) Create(ctx context.Context, resourceType string, res *resource.Resource) (*resource.Resource, error) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    if _, ok := s.data[resourceType]; !ok {
+        s.data[resourceType] = make(map[string]*resource.Resource)
+    }
+    // TODO: generate ID, set meta fields, check uniqueness
+    s.data[resourceType][res.ID] = res
+    return res, nil
+}
+
+func (s *MyStore) Get(ctx context.Context, resourceType, id string) (*resource.Resource, error) {
+    s.mu.RLock()
+    defer s.mu.RUnlock()
+    if m, ok := s.data[resourceType]; ok {
+        if r, ok := m[id]; ok {
+            return r, nil
+        }
+    }
+    return nil, store.ErrNotFound
+}
+
+// ... implement remaining methods
+```
+
+## Delegar la evaluación de filtros
+
+Si tu backend no puede traducir `params.Filter` a una consulta nativa, usa `store.ClientFilter`. Pásale todos los recursos candidatos y devuelve su `Result()`: aplica el filtro, la ordenación y la paginación de SCIM dentro del proceso y establece `TotalResults` correctamente. `NewClientFilter` recibe un límite de exploración; `Add` devuelve `store.ErrTooMany` al superarlo en lugar de truncar los resultados sin avisar.
+
+```go
+func (s *MyStore) List(ctx context.Context, resourceType string, params store.ListParams) (*store.ListResult, error) {
+    cf := store.NewClientFilter(params, store.DefaultMaxFilterScan)
+    for _, r := range s.fetchAll(resourceType) {
+        if err := cf.Add(r); err != nil {
+            return nil, err
+        }
+    }
+    return cf.Result(), nil
+}
+```
+
+## Registrar el almacén
+
+Pasa tu almacén a `server.New` con `WithStore`:
+
+```go
+srv, err := server.New(
+    server.WithStore(mystore.New()),
+    server.WithSchemaRegistry(reg),
+)
+```

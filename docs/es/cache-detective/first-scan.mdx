@@ -1,0 +1,109 @@
+---
+title: Tu primer escaneo
+description: Ejecuta tu primer escaneo de caché HTTP y CDN en menos de un minuto con cache-detective scan.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+La forma más rápida de probar Cache Detective es con `cache-detective scan --url`. Apúntalo a una página servida a través de tu CDN o proxy inverso y empieza de inmediato a analizar cómo se almacena la respuesta en caché.
+
+## Escaneo básico
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+Eso es todo. Cache Detective envía unas pocas solicitudes a la URL, lee las cabeceras de caché y el estado de la caché en ese momento, identifica la CDN e imprime un informe. Ninguna de las comprobaciones predeterminadas escribe en la caché.
+
+## Escanear una página autenticada
+
+El contenido propio de cada usuario nunca debe almacenarse en una caché compartida. Pasa credenciales para que las solicitudes accedan a la página como lo haría un usuario con la sesión iniciada:
+
+```bash
+cache-detective scan --url https://example.com/account \
+  --bearer "$TOKEN" \
+  --cookie "session=abc123"
+```
+
+## Buscar envenenamiento y engaño de caché
+
+Las comprobaciones de envenenamiento de caché y de engaño de caché confirman un hallazgo colocando contenido en la caché compartida, por lo que solo se ejecutan con `--aggressive`:
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+<Aside type="caution">
+  Ejecuta escaneos con `--aggressive` únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar. Consulta [Probar el envenenamiento y el engaño de caché](/es/docs/cache-detective/guides/test-cache-poisoning/).
+</Aside>
+
+## Leer el informe
+
+Cuando termina el escaneo, Cache Detective imprime un informe como este:
+
+```
+Cache Behavior Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://example.com/account
+  Tool:       cache-detective 0.3.0
+  Scan date:  2026-12-15T08:16:28Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  23 run, 0 skipped, 0 errored
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Authenticated response marked cacheable
+    URL:        https://example.com/account
+    CWE:        CWE-524
+    CVSS 4.0:   8.1  CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N
+    OWASP:      A01:2021-Broken Access Control
+    Status:     active
+    Tags:       cacheability, security, rfc9111, passive
+
+    Description
+      the request carried credentials (bearer token or cookie) and the
+      response is cacheable but carries none of the RFC 9111 §3.5 opt-in
+      directives (must-revalidate, public, s-maxage) — a shared cache/CDN in
+      front of the origin may store and serve it to other users
+```
+
+| Campo | Qué significa |
+|--------|---------------|
+| **Title** | El problema encontrado, agrupado por nivel de riesgo: Critical / High / Medium / Low / Info |
+| **URL** | El recurso al que se refiere el hallazgo |
+| **CWE** | La debilidad CWE del problema |
+| **CVSS** | Puntuación numérica de 0.0 a 10.0 y su vector |
+| **OWASP** | La categoría del OWASP Top 10 |
+| **Description** | Una breve descripción del hallazgo |
+
+<Aside type="tip">
+El resumen de la parte superior cuenta los hallazgos por nivel de riesgo. Empieza por ahí para saber rápidamente si la configuración de la caché tiene problemas críticos.
+</Aside>
+
+## ¿Sin hallazgos?
+
+Un escaneo sin hallazgos significa que Cache Detective no ha encontrado ninguno de los problemas que prueba. Es una buena señal, pero no una garantía: Cache Detective prueba un conjunto concreto de [vulnerabilidades conocidas](/es/docs/cache-detective/vulnerabilities/); escanea con credenciales las páginas autenticadas y ejecuta `--aggressive` en un entorno de staging para cubrir el envenenamiento y el engaño de caché.
+
+`cache-detective scan` termina con `0` incluso cuando notifica hallazgos, y con `1` cuando una comprobación no se puede ejecutar. Consulta la [referencia de la CLI](/es/docs/cache-detective/reference/cli/scan/#códigos-de-salida).
+
+## Siguientes pasos
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/es/docs/cache-detective/github-actions/" description="Automatiza los escaneos en cada pull request." />
+  <LinkCard title="Formatos de salida" href="/es/docs/cache-detective/reference/output-formats/" description="Exporta los resultados como JSON, SARIF y más." />
+  <LinkCard title="Referencia de la CLI" href="/es/docs/cache-detective/reference/cli/" description="Todas las opciones de escaneo y sus valores predeterminados." />
+  <LinkCard title="Vulnerabilidades" href="/es/docs/cache-detective/vulnerabilities/" description="Todas las vulnerabilidades que comprueba Cache Detective." />
+</CardGrid>

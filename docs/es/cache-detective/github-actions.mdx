@@ -1,0 +1,123 @@
+---
+title: GitHub Actions
+description: Ejecuta Cache Detective en GitHub Actions para detectar configuraciones incorrectas de caché y desviaciones en su configuración antes de que lleguen a producción.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs';
+
+Ejecuta `cache-detective` en tus workflows de GitHub Actions para detectar configuraciones incorrectas de caché antes de que lleguen a producción.
+
+Todavía no existe la action `cerberauth/cache-detective-action`: instala la CLI en un paso del workflow, con `go install` o con la imagen de Docker.
+
+## Usar la CLI directamente
+
+```yaml
+- name: Install cache-detective
+  run: go install github.com/cerberauth/cache-detective@latest
+
+- name: Scan for cache misconfigurations
+  run: cache-detective scan --url https://staging.example.com/
+```
+
+O usa la imagen de Docker para no necesitar Go:
+
+```yaml
+- name: Scan for cache misconfigurations
+  run: docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://staging.example.com/
+```
+
+`cache-detective scan` termina con un código distinto de cero cuando una comprobación no se puede ejecutar (errores de red, etc.). Los hallazgos por sí solos no hacen fallar la compilación: evalúa el informe JSON o usa `diff`, como en los [casos de uso](#casos-de-uso-habituales) siguientes.
+
+### Ejemplo: escanear en una pull request
+
+```yaml
+name: Cache behavior scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cache-detective:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install cache-detective
+        run: go install github.com/cerberauth/cache-detective@latest
+
+      - name: Scan staging deployment
+        run: cache-detective scan --url ${{ vars.STAGING_URL }}
+```
+
+### Ejemplo: subir SARIF a code scanning
+
+```yaml
+- name: Scan for cache misconfigurations
+  run: cache-detective scan --url ${{ vars.STAGING_URL }} --output cache-detective.sarif --output-format sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: cache-detective.sarif
+```
+
+<Aside type="caution">
+  `--aggressive` sondea deliberadamente en busca de un envenenamiento o engaño de caché explotable. Apúntalo únicamente a sistemas que sean tuyos o que tengas permiso explícito por escrito para probar, y guarda las URL y credenciales de los objetivos en [secretos cifrados](https://docs.github.com/en/actions/security-guides/encrypted-secrets).
+</Aside>
+
+## Casos de uso habituales
+
+### Hacer fallar la compilación ante un hallazgo concreto
+
+El informe JSON enumera el resultado de todas las comprobaciones: una vulnerabilidad encontrada tiene el estado `active`.
+
+```yaml
+- name: Assert no cache deception findings
+  run: |
+    cache-detective scan --url ${{ vars.STAGING_URL }} --aggressive \
+      --output-format json --output report.json --quiet
+    count=$(jq '[.findings[] | select(.status == "active" and .title == "Cache deception via path confusion")] | length' report.json)
+    if [ "$count" -gt 0 ]; then
+      echo "::error::Cache deception detected"
+      exit 1
+    fi
+```
+
+### Detectar desviaciones en la configuración de caché entre despliegues
+
+Guarda la salida JSON de cada escaneo como artefacto de compilación y después compara el escaneo actual con el anterior. Para descargar un artefacto de otra ejecución del workflow hacen falta su `run-id` y un `github-token` con `actions: read`:
+
+```yaml
+- name: Download previous scan
+  uses: actions/download-artifact@v8
+  with:
+    name: cache-scan-baseline
+    path: baseline
+    run-id: ${{ vars.BASELINE_RUN_ID }}
+    github-token: ${{ secrets.GITHUB_TOKEN }}
+
+- name: Scan current deployment
+  run: cache-detective scan --url ${{ vars.STAGING_URL }} --output-format json --output after.json --quiet
+
+- name: Compare against baseline
+  run: cache-detective diff baseline/after.json after.json
+
+- name: Upload as new baseline
+  uses: actions/upload-artifact@v7
+  with:
+    name: cache-scan-baseline
+    path: after.json
+```
+
+`cache-detective diff` termina con un código distinto de cero cuando se han añadido hallazgos o ha cambiado su severidad, así que puede bloquear la compilación directamente. Consulta [`diff`](/es/docs/cache-detective/reference/cli/diff/) para ver los detalles.
+
+### Rastrear un sitio en lugar de escanear una sola URL
+
+```yaml
+- name: Crawl and scan
+  run: |
+    cache-detective scan --url ${{ vars.STAGING_URL }} --crawl --path-prefix /blog \
+      --output-format json --output report.json
+```

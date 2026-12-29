@@ -1,0 +1,209 @@
+---
+title: "Azure Entra ID"
+description: "Conecta AUMS a Azure Entra ID."
+sidebar:
+  order: 3
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+¿Buscas Taco? Consulta [Azure Entra ID para Taco](/es/docs/taco/providers/entra/).
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                                                           |
+| ----------------------- | ------------------------------------------------------------------------ |
+| Gestión de usuarios     | ✅ Completa                                                              |
+| Organizaciones          | ✅ Mediante grupos o un atributo personalizado (ver más abajo)           |
+| Registros de auditoría  | ⚠️ Solo inicios de sesión (requiere el permiso `AuditLog.Read.All`)      |
+
+## Configuración
+
+<Steps>
+
+1. **Registra una aplicación en Entra ID**
+
+   En el [centro de administración de Microsoft Entra](https://entra.microsoft.com), ve a **App registrations → New registration**.
+   - **Name**: `AUMS Management` (o el nombre que prefieras)
+   - **Supported account types**: Accounts in this organizational directory only
+   - Haz clic en **Register**
+
+   Anota el **Application (client) ID** y el **Directory (tenant) ID** de la página de información general.
+
+2. **Crea un secreto de cliente**
+
+   Ve al registro de la aplicación → **Certificates & secrets → New client secret**.
+   - Escribe una descripción y elige un periodo de caducidad
+   - Copia el **Value** de inmediato: solo se muestra una vez
+
+3. **Concede los permisos de API**
+
+   Ve a **API permissions → Add a permission → Microsoft Graph → Application permissions**.
+
+   Concede los permisos según las funcionalidades que necesites:
+
+   | Funcionalidad                                              | Permisos necesarios |
+   | ---------------------------------------------------------- | ------------------- |
+   | Gestión de usuarios                                        | `User.Read.All`, `User.ReadWrite.All` |
+   | Organizaciones (estrategia groups)                         | `Group.ReadWrite.All`, `GroupMember.ReadWrite.All` |
+   | Organizaciones (estrategia custom_attribute)               | `User.ReadWrite.All` (ya incluido arriba) |
+   | Restablecer MFA                                            | `UserAuthenticationMethod.ReadWrite.All` |
+   | Vinculación de tenant (unidad administrativa / grupo)      | `AdministrativeUnit.ReadWrite.All` o `GroupMember.ReadWrite.All` (consulta [Administración delegada](/es/docs/aums/features/delegated-administration/)) |
+   | Registros de auditoría                                     | `AuditLog.Read.All` |
+
+   Después de añadir los permisos, haz clic en **Grant admin consent** para tu tenant.
+
+4. **Elige una estrategia de organizaciones**
+
+   Elige cómo representa AUMS las "organizaciones" en tu tenant de Entra. Consulta [Estrategias de organizaciones](#estrategias-de-organizaciones) más abajo como orientación.
+
+5. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=entra
+   ENTRA_TENANT_ID=your-tenant-id
+   ENTRA_CLIENT_ID=your-client-id
+   ENTRA_CLIENT_SECRET=your-client-secret
+
+   # Organization strategy (default: groups)
+   ENTRA_ORGANIZATION_STRATEGY=groups
+
+   # Required only when ENTRA_ORGANIZATION_STRATEGY=custom_attribute:
+   # ENTRA_ORGANIZATION_ATTRIBUTE_NAME=extension_abc123_organizationId
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  Los usuarios creados por AUMS son **cuentas solo en la nube**. El
+  `userPrincipalName` (y nombre de inicio de sesión) se define con la dirección
+  de correo proporcionada. Esto exige que el dominio del correo sea un **dominio
+  verificado** en tu tenant de Entra ID.
+</Aside>
+
+## Estrategias de organizaciones
+
+Entra ID no tiene un objeto "organización" nativo. AUMS admite dos enfoques:
+
+### ¿Qué estrategia debo usar?
+
+**Usa `groups`** si:
+
+- Tu tenant de Entra es de empleados (workforce) o B2B
+- Las organizaciones de tus clientes ya tienen grupos de seguridad de Entra
+- Necesitas CRUD completo (crear, renombrar y eliminar organizaciones desde AUMS)
+- Los usuarios pueden pertenecer a varias organizaciones
+
+**Usa `custom_attribute`** si:
+
+- Tu tenant de Entra es externo (CIAM)
+- Los usuarios se registraron mediante un flujo de registro o un proveedor de identidad social
+- Guardas un único `organizationId` por usuario como atributo de extensión personalizado
+- No necesitas crear ni eliminar organizaciones desde AUMS
+
+---
+
+### Estrategia: `groups`
+
+Cada grupo de seguridad de Entra se trata como una organización. AUMS gestiona la pertenencia a los grupos para asignar y quitar usuarios de las organizaciones.
+
+**Permisos necesarios:** `Group.ReadWrite.All`, `GroupMember.ReadWrite.All`
+
+**Qué hace AUMS:**
+
+| Operación             | Llamada a la Graph API                              |
+| --------------------- | --------------------------------------------------- |
+| Listar organizaciones | `GET /v1.0/groups`                                  |
+| Crear organización    | `POST /v1.0/groups` (grupo de seguridad, sin correo) |
+| Eliminar organización | `DELETE /v1.0/groups/{id}`                          |
+| Listar miembros       | `GET /v1.0/groups/{id}/members`                     |
+| Añadir miembro        | `POST /v1.0/groups/{id}/members/$ref`               |
+| Quitar miembro        | `DELETE /v1.0/groups/{id}/members/{userId}/$ref`    |
+
+**Configuración:**
+
+```bash
+ENTRA_ORGANIZATION_STRATEGY=groups
+```
+
+<Aside type="note">
+  Con esta estrategia no se admiten invitaciones. Añade usuarios desde la
+  interfaz de gestión de usuarios de AUMS y después asígnalos a una
+  organización.
+</Aside>
+
+---
+
+### Estrategia: `custom_attribute`
+
+Un atributo de extensión en el perfil de cada usuario guarda el ID de su
+organización. AUMS obtiene la lista de organizaciones reuniendo los valores
+distintos y no nulos de ese atributo en todos los usuarios.
+
+**Permisos necesarios:** `User.ReadWrite.All`
+
+**Qué hace AUMS:**
+
+| Operación                       | Llamada a la Graph API                                               |
+| ------------------------------- | -------------------------------------------------------------------- |
+| Listar organizaciones           | Se deriva de `GET /v1.0/users?$select={attr}` (todas las páginas)    |
+| Listar miembros                 | Filtrar `GET /v1.0/users` por el valor del atributo                  |
+| Asignar usuario                 | `PATCH /v1.0/users/{id}` con `{ "{attr}": "{orgId}" }`               |
+| Quitar usuario                  | `PATCH /v1.0/users/{id}` con `{ "{attr}": null }`                    |
+| Crear/eliminar organización     | ❌ No admitido: devuelve un error 405                                |
+
+**Configuración:**
+
+```bash
+ENTRA_ORGANIZATION_STRATEGY=custom_attribute
+ENTRA_ORGANIZATION_ATTRIBUTE_NAME=extension_abc123def456abc123def456abc12345_organizationId
+```
+
+**Cómo encontrar el nombre de tu atributo de extensión:**
+
+Los atributos de extensión registrados por `b2c-extensions-app` siguen el patrón
+`extension_{appId sin guiones}_{attributeName}`. Puedes listarlos con:
+
+```
+GET /v1.0/applications/{b2cExtensionsAppObjectId}/extensionProperties
+```
+
+O busca el nombre del atributo en **Entra admin center → External Identities →
+Custom user attributes**.
+
+<Aside type="caution">
+  La estrategia `custom_attribute` obtiene **todos los usuarios** para derivar
+  la lista de organizaciones. En tenants con muchos usuarios (más de 10.000)
+  puede ser lenta. Valora la estrategia `groups` en tenants grandes.
+</Aside>
+
+## Notas sobre la gestión de usuarios
+
+### Correo y UPN
+
+Entra ID usa `userPrincipalName` (UPN) como identificador principal de inicio de sesión. AUMS define el UPN con la dirección de correo del usuario al crearlo. El dominio del correo debe ser un dominio verificado en tu tenant.
+
+### Política de contraseñas
+
+Al crear un usuario sin contraseña, AUMS genera una contraseña temporal aleatoria. El usuario tendrá que restablecerla en su primer inicio de sesión o mediante el restablecimiento de contraseña de autoservicio (SSPR), si está configurado en tu tenant.
+
+## Registros de auditoría
+
+Los registros de auditoría muestran los eventos de inicio de sesión de Microsoft Entra (`/v1.0/auditLogs/signIns`). Se admite el filtrado por ID de usuario y por rango de fechas.
+
+<Aside type="note">
+  Los registros de inicio de sesión se conservan **30 días** en los tenants
+  gratuitos o P1 y **90 días** en los tenants P2.
+</Aside>
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de AUMS con SSO de Entra ID, registra una aplicación aparte (plataforma web, flujo estándar de código de autorización):
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://login.microsoftonline.com/{tenant-id}/v2.0
+AUTH_CLIENT_ID=your-oidc-app-client-id
+AUTH_CLIENT_SECRET=your-oidc-app-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a **Redirect URIs** de la aplicación.

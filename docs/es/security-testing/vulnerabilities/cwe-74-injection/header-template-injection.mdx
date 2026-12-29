@@ -1,0 +1,47 @@
+---
+title: "Cabecera de petición renderizada como plantilla en el servidor"
+description: "El proxy aplica un motor de plantillas sobre una cabecera de petición reflejada y evalúa expresiones aportadas por el atacante."
+vulnerability:
+  finding: "header-template-injection"
+  severity: "Critical"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine","href":"https://cwe.mitre.org/data/definitions/1336.html"}]
+  checks: {"proxyaudit":["proxy.templateinjection.header_ssti"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+import { Aside } from '@/components/docs'
+
+El proxy aplica un motor de plantillas sobre una cabecera de petición reflejada y evalúa expresiones aportadas por el atacante.
+
+## Ejemplo
+
+Un motor de plantillas renderiza el valor de una cabecera y la expresión se evalúa:
+
+```bash
+$ curl -s https://proxy.example.com/ -H "X-Request-Id: {{7*7}}"
+... X-Request-Id: 49
+```
+
+## ¿Cuál es el impacto?
+
+La inyección de plantillas del lado del servidor escala hasta la lectura de archivos y la divulgación de variables de entorno en el proxy.
+
+## ¿Cómo detectarla?
+
+<Aside type="caution">
+  Esta comprobación pertenece al conjunto agresivo y solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Inyecta una expresión aritmética benigna (`7919*8039`, cuyo producto es `63660841`) con varias sintaxis de motores de plantillas — `{{ }}` (Jinja2/Twig/Nunjucks), `{{mul }}` (`text/template` de Go + sprig, como usa la directiva `templates` de Caddy), `${ }` (JSP/Spring EL) y `#{ }` (Ruby/Thymeleaf) — en cabeceras de petición que se reflejan (`Referer`, `User-Agent`, `X-Forwarded-Host`). Solo se notifica un hallazgo cuando el producto evaluado aparece en la respuesta, una petición de control limpia no lo contenía y la expresión en bruto no se devuelve literalmente — es decir, la expresión se evaluó, no solo se reflejó.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Nunca apliques un motor de plantillas sobre entrada controlada por el cliente. Quita las cabeceras de petición (y cualquier otro valor aportado por el cliente) de los contextos de las plantillas, o escápalas antes de renderizar, para que los datos reflejados se traten como datos y no como código de plantilla.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-74-injection/header-template-injection/) para ver el impacto y cómo la detecta cada herramienta.

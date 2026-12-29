@@ -1,0 +1,77 @@
+---
+title: Observabilidad
+description: Registros de la aplicación, registro de auditoría SCIM, exportación OpenTelemetry y estadísticas de uso anónimas en SCIMply, y cómo desactivarlas.
+sidebar:
+  order: 4
+---
+
+SCIMply ofrece tres flujos distintos, cada uno con su propósito.
+
+| Flujo           | Responde a                                      | Configuración | Predeterminado |
+| --------------- | ----------------------------------------------- | ----------- | ------------- |
+| Registro de la aplicación | ¿Está sano el servicio? ¿Qué ha fallado? | `log`       | JSON, `info`, stderr |
+| Registro de auditoría | ¿Quién hizo qué a qué recurso, y cuándo?  | `audit`     | Desactivado   |
+| OpenTelemetry   | ¿Qué rendimiento tiene? ¿Cuánto cuesta una solicitud? | `telemetry` | Sin endpoint |
+
+## Registro de la aplicación
+
+```yaml
+log:
+  level: info    # debug | info | warn | error
+  format: json   # json | text
+```
+
+Los registros van a stderr como registros estructurados. Usa `json` en producción para que tu pipeline de registros pueda indexar los campos, y `text` en una terminal. El servidor registra su arranque (dirección y ruta base), su apagado y cualquier panic con su traza de pila mientras responde a la solicitud con un `500`.
+
+## Registro de auditoría
+
+```yaml
+audit:
+  type: json       # none | json
+  output: stdout   # stdout | stderr | /path/to/file.ndjson
+```
+
+Con `type: json`, cada operación SCIM se escribe como un objeto JSON por línea (NDJSON), separado del registro de la aplicación. Envíalo a tu SIEM o archivo de registros para poder responder quién aprovisionó o desaprovisionó una cuenta.
+
+En contenedores, escribe el registro de auditoría en `stdout` y deja que la plataforma lo recoja. Para escribir en un archivo, el proceso necesita permisos de escritura en el directorio del archivo, y la imagen distroless se ejecuta con un usuario sin privilegios de root.
+
+## OpenTelemetry
+
+```yaml
+telemetry:
+  endpoint: "https://otel-collector.example.com:4318"
+  headers:
+    authorization: "Bearer <collector-token>"
+```
+
+SCIMply exporta por OTLP/HTTP: trazas (cada operación del almacén es un span, así que puedes ver el tiempo empleado en la base de datos o en el upstream) y registros a través del puente de registros de OpenTelemetry. Si `endpoint` está vacío, se aplican las variables de entorno estándar `OTEL_EXPORTER_OTLP_*`, así que puedes configurar el exportador sin tocar el YAML.
+
+El nombre del servicio es `scimply` y el recurso incluye la versión y el commit.
+
+## Estadísticas de uso anónimas
+
+El binario `scimply` recopila estadísticas de uso anónimas e informes de fallos para ayudar a mejorar la herramienta. Nunca se recopila nada de tus datos: ni recursos, ni ID, ni filtros, ni tokens, ni nombres de host, ni el contenido de las solicitudes.
+
+- **En todos los comandos**: qué comando se ejecutó, los nombres (nunca los valores) de las opciones usadas, cómo terminó y cuánto tardó, la versión, el sistema operativo y la arquitectura, y si se produjo un fallo inesperado (nunca el mensaje del fallo).
+- **`serve`, al arrancar**: cuántas opciones de configuración se han cambiado respecto a sus valores predeterminados, el backend del almacén, el tipo de autenticación, si TLS está activado y cuánto tardó el arranque. Un fallo de arranque se notifica con un motivo fijo, como `config`, `store`, `auth` o `listen`, nunca con el mensaje de error.
+- **`serve`, en ejecución**: el número de solicitudes SCIM, contadas por endpoint (`Users`, `Groups`, etc.), método HTTP y clase de estado, con su duración, y qué opciones de listado usan los clientes (`filter`, ordenación, paginación, `attributes`), nunca sus valores.
+- **`serve`, al apagarse**: cuánto tiempo estuvo en ejecución y cuántas solicitudes atendió.
+
+Los programas que integran la biblioteca de Go no envían nada.
+
+### Desactivación
+
+Pasa la opción o define una variable de entorno. Basta con cualquiera de las dos:
+
+```sh
+scimply serve --sqa-opt-out
+DO_NOT_TRACK=1 scimply serve
+```
+
+En un contenedor:
+
+```sh
+docker run --rm -e DO_NOT_TRACK=1 ghcr.io/cerberauth/scimply serve -c /etc/scimply/config.yaml
+```
+
+`ARGVIO_DISABLED=1` tiene el mismo efecto que `DO_NOT_TRACK=1`.

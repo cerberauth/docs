@@ -1,0 +1,65 @@
+---
+title: "Web Cache Deception"
+description: "Una página dinámica, posiblemente autenticada, se sirve y se cachea bajo una URL con aspecto de recurso estático, así que cualquiera puede pedir la copia cacheada."
+vulnerability:
+  finding: "web-cache-deception"
+  severity: "High"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"proxyaudit":["proxy.caching.cache_deception"],"cache-detective":["cache.cache_deception","cache.delimiter_deception"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-deception","caching"]
+---
+import { Aside } from '@/components/docs'
+
+En el web cache deception, el atacante engaña a una caché para que almacene la respuesta privada de una víctima. El origen sigue enrutando una ruta como `/account.js` o `/account/nonexistent.css` a la página dinámica `/account`, pero la caché considera cacheable el sufijo con apariencia estática. Cuando la víctima visita el enlace preparado, se almacena su respuesta autenticada y el atacante pide la misma URL.
+
+## Ejemplo
+
+El atacante atrae a la víctima a una URL que el origen trata como la página de la cuenta y la caché como un recurso estático:
+
+```bash
+# 1. the victim opens https://app.example.com/account/nothing.css   (origin returns /account)
+# 2. the cache stores it because of the .css extension
+# 3. the attacker requests the same URL without credentials
+curl https://app.example.com/account/nothing.css      # HIT, victim's page
+```
+
+## ¿Cuál es el impacto?
+
+Divulgación de páginas de cuenta, tokens y datos personales a cualquiera que pida la URL cacheada. La severidad va de Media a Crítica: una coincidencia solo se notifica una vez confirmado que el contenido almacenado es privado (la petición llevaba credenciales, o el cuerpo o `Set-Cookie` contienen un marcador de datos personales, token o sesión), y sube a Crítica cuando se dan ambas cosas.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`: un resultado positivo significa que la sonda ha plantado contenido en una caché compartida bajo una ruta elegida por el atacante.
+</Aside>
+
+Añade a la ruta del recurso una extensión de archivo estático o una subruta inexistente (`/nonexistent.js`, `.css`, `/nonexistent.jpg` y más), usando las extensiones estáticas que las CDN cachean por defecto, y comprueba si la respuesta del origen se sirve, y parece cacheable, bajo esa URL. También prueba delimitadores de ruta solo del origen (`;`, `%00`, `%0a`, `$`) delante de los sufijos simples y, para cada delimitador [confirmado como solo del origen](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/cache-origin-delimiter-discrepancy/) en el objetivo, sondea `<dynamic-path><delimiter><static-looking-suffix>` tanto en su forma codificada como decodificada. Una coincidencia con un delimitador confirmado se notifica como cache deception mediante delimitador de origen confirmado, de severidad Media a Crítica.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+### Con ProxyAudit
+
+<Aside type="caution">
+  Requiere `--aggressive`: un resultado positivo ha plantado contenido en una caché compartida bajo una ruta elegida por el atacante.
+</Aside>
+
+Añade una extensión de archivo estático o una subruta inexistente a la propia ruta del objetivo y comprueba si el origen sirve exactamente la misma respuesta bajo esa ruta, y si parece cacheable.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Usa como clave de caché la ruta completa normalizada, o desactiva el caché en las rutas autenticadas sea cual sea la extensión. Haz que el origen devuelva `404` en las subrutas y sufijos de las rutas dinámicas en lugar de servir el contenido dinámico, y envía `Cache-Control: private, no-store` en las respuestas autenticadas.
+
+## Referencias
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

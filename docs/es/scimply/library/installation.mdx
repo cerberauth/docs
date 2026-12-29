@@ -1,0 +1,95 @@
+---
+title: Instalación
+description: Añade la biblioteca scimply y un conector de almacenamiento a tu módulo de Go.
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@/components/docs'
+
+<Aside>
+  Esta página trata de la biblioteca de Go. Para instalar el binario `scimply` o
+  la imagen de contenedor independientes, consulta
+  [Instalar el servicio](/es/docs/scimply/installation/).
+</Aside>
+
+## Biblioteca principal
+
+```sh
+go get github.com/cerberauth/scimply
+```
+
+Con esto basta para los paquetes `schema`, `resource`, `protocol`, `store` y `server`, que usan solo la biblioteca estándar de Go, y para el almacén en memoria.
+
+scimply es un único módulo de Go. Los conectores son paquetes dentro de él, así que no se instalan por separado: al importar `connector/postgres` se añade el driver de PostgreSQL a tu compilación, y si no lo importas, el driver queda fuera.
+
+## Conectores de almacenamiento
+
+Importa el conector de tu base de datos. Después ejecuta `go mod tidy` para resolver su driver.
+
+<Tabs>
+  <TabItem label="PostgreSQL">
+
+```go
+import "github.com/cerberauth/scimply/connector/postgres"
+```
+
+Usa [pgx/v5](https://github.com/jackc/pgx).
+
+  </TabItem>
+  <TabItem label="MySQL / MariaDB">
+
+```go
+import "github.com/cerberauth/scimply/connector/mysql"
+```
+
+Usa la interfaz estándar `database/sql` con el driver [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql).
+
+  </TabItem>
+  <TabItem label="MongoDB">
+
+```go
+import "github.com/cerberauth/scimply/connector/mongodb"
+```
+
+Usa el [mongo-driver](https://github.com/mongodb/mongo-go-driver) oficial.
+
+  </TabItem>
+  <TabItem label="Proxy SCIM">
+
+```go
+import scimclient "github.com/cerberauth/scimply/connector/scim"
+```
+
+Reenvía todas las operaciones a un servidor SCIM upstream por HTTP y no necesita driver.
+
+  </TabItem>
+</Tabs>
+
+Consulta [Conectores](/es/docs/scimply/library/reference/connectors/) para ver las opciones de cada uno.
+
+## Desde el código fuente
+
+<Steps>
+
+1. Clona el repositorio:
+
+   ```sh
+   git clone https://github.com/cerberauth/scimply.git
+   cd scimply
+   ```
+
+2. Ejecuta las pruebas:
+
+   ```sh
+   go test ./...
+   ```
+
+   Las pruebas de integración de los conectores que necesitan una base de datos se omiten cuando no hay ninguna disponible.
+
+</Steps>
+
+## Siguientes pasos
+
+- [Primeros pasos](/es/docs/scimply/library/guides/getting-started/): construye tu primer endpoint SCIM
+- [Opciones del servidor](/es/docs/scimply/library/reference/server-options/): configura el handler

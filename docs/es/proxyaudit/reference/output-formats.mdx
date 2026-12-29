@@ -1,0 +1,81 @@
+---
+title: Formatos de salida
+description: Referencia de los formatos de informe de ProxyAudit (terminal, JSON, YAML, JSONL, SARIF, Markdown y HTML) y de la integración con CI/CD.
+sidebar:
+  order: 2
+---
+
+ProxyAudit admite siete formatos de informe: `terminal` (predeterminado), `json`, `yaml`, `jsonl`, `sarif`, `markdown` y `html`. Usa `--format` para elegir el formato que se imprime en stdout, `--output` y `--output-format` para escribir además el informe en un archivo y `--report-url` para enviarlo a un endpoint HTTP.
+
+| Formato | Úsalo para |
+|--------|------------|
+| `terminal` | Informe legible para personas, el predeterminado en stdout |
+| `json` | Procesamiento automatizado, paneles y artefactos de CI/CD. Es el predeterminado de `--output` y `--report-url` |
+| `yaml` | Los mismos datos que JSON, con sintaxis YAML |
+| `jsonl` | Un hallazgo por línea, para pipelines de registros |
+| `sarif` | GitHub code scanning y otros visores de SARIF |
+| `markdown` | Comentarios en pull requests, resúmenes de jobs y wikis |
+| `html` | Un informe autónomo para compartir |
+
+## Terminal (predeterminado)
+
+El formato de terminal imprime un informe legible para personas, en cuatro partes:
+
+- **Cabecera**: el objetivo, la versión de la herramienta y la fecha del escaneo.
+- **Resumen**: el número de hallazgos por nivel de riesgo, Critical / High / Medium / Low / Info.
+- **Errores / Cobertura**: cuántas comprobaciones se ejecutaron, se omitieron o fallaron.
+- **Hallazgos**: agrupados por nivel de riesgo, cada uno con su CWE, puntuación y vector CVSS 4.0, categoría OWASP, estado, etiquetas, evidencia, descripción y referencias.
+
+Solo se muestran los hallazgos vulnerables: añade `--show-all-findings` para ver el resultado de todas las comprobaciones. `--no-color` desactiva los colores y `--quiet` oculta el informe, por ejemplo cuando solo se necesita un archivo.
+
+## JSON
+
+Escribe un informe JSON estructurado en un archivo, además del informe en la terminal:
+
+```bash
+proxyaudit scan https://proxy.example.com \
+  --output report.json
+```
+
+El informe tiene un objeto `metadata` (título, herramienta, versión, fecha del escaneo, objetivo y número de hallazgos por severidad), un objeto `coverage` (`run`, `skipped`, `errored`) y una matriz `findings`. Cada hallazgo tiene `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` y `tags`. La clave `$schema` apunta al JSON Schema del informe.
+
+Los archivos y `--report-url` siempre reciben el resultado de todas las comprobaciones, independientemente de `--show-all-findings`.
+
+## SARIF
+
+```bash
+proxyaudit scan https://proxy.example.com \
+  --output report.sarif --output-format sarif
+```
+
+Sube el archivo a GitHub code scanning para ver los hallazgos en la pestaña Security: consulta [GitHub Actions](/es/docs/proxyaudit/github-actions/).
+
+## Otros formatos
+
+`yaml`, `jsonl`, `markdown` y `html` funcionan igual, con `--output-format` para un archivo o `--format` para stdout:
+
+```bash
+# Markdown on stdout, HTML in a file
+proxyaudit scan https://proxy.example.com \
+  --format markdown --output report.html --output-format html > report.md
+```
+
+## Enviar el informe a un endpoint
+
+`--report-url` envía el informe por POST a un endpoint HTTP, como un panel o un webhook de gestión de tickets, en el formato de `--report-format` (predeterminado `json`). Añade cabeceras con `--report-header` (repetible):
+
+```bash
+proxyaudit scan https://proxy.example.com \
+  --report-url https://reports.example.com/ingest \
+  --report-header "Authorization=Bearer $REPORT_TOKEN"
+```
+
+## Códigos de salida e integración con CI/CD
+
+`proxyaudit scan` termina con `0` cuando no hay hallazgos, con `1` cuando los hay y con `2` si se produce un error de ejecución o de conexión (objetivo inaccesible, fallo del handshake TLS, error al generar el informe). Un código distinto de cero hace fallar un paso de CI/CD sin necesidad de un script envoltorio:
+
+```bash
+proxyaudit scan https://staging.example.com --output report.sarif --output-format sarif
+```
+
+Consulta los [códigos de salida](/es/docs/proxyaudit/reference/cli/scan/#códigos-de-salida).

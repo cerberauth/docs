@@ -1,0 +1,105 @@
+---
+title: Archivo de configuración
+description: Describe un escaneo en un archivo vulnapi.yaml versionado, para que las ejecuciones en CI sean reproducibles y la línea de comandos sea corta.
+sidebar:
+  order: 3
+---
+
+VulnAPI lee su configuración de `vulnapi.yaml` (o `.vulnapi.yaml`) en el directorio de trabajo, del archivo indicado con `--config` o de la variable de entorno `VULNAPI_CONFIG`. Las rutas que aparecen en el archivo son relativas al propio archivo.
+
+Con un objetivo definido en el archivo, `vulnapi scan` lo ejecuta sin ningún argumento:
+
+```sh
+vulnapi scan
+vulnapi scan --env production
+```
+
+## Ejemplo
+
+```yaml
+# yaml-language-server: $schema=https://schemas.cerberauth.com/vulnapi/config/v1.json
+version: 1
+
+target:
+  openapi: ./openapi.yaml
+  server: https://staging.api.example.com
+
+identities:
+  user:
+    schemes:
+      bearerAuth: { env: USER_TOKEN }
+
+scan:
+  checks: { exclude: [misconfiguration.http_headers_cors_missing] }
+  operations: { excludePaths: ["/internal/**"], tags: [public] }
+  allowUnsafeMethods: false
+  rate: 10/s
+  timeout: 30s
+
+report:
+  failOn: high
+  outputs:
+    - { format: sarif, path: vulnapi.sarif }
+
+suppressions:
+  - check: misconfiguration.http_headers_hsts_missing
+    operation: getHealth
+    reason: served behind a TLS-terminating proxy
+    expires: 2027-03-01
+
+environments:
+  production:
+    target: { server: https://api.example.com }
+    scan: { rate: 2/s }
+```
+
+El archivo se descodifica de forma estricta: una clave desconocida es un error, así que una errata nunca desactiva un ajuste sin avisar. `version` es obligatoria.
+
+## Precedencia
+
+Las opciones tienen prioridad sobre las variables de entorno, estas sobre el entorno seleccionado con `--env` (o `VULNAPI_ENV`), este sobre el archivo y el archivo sobre los valores predeterminados.
+
+## Secciones
+
+| Clave | Descripción |
+|---|---|
+| `target.openapi` | Ruta o URL de un documento OpenAPI, que escanea `vulnapi scan` o `vulnapi scan openapi` |
+| `target.server` | URL base que sustituye a los servidores del documento OpenAPI (`--server-url`) |
+| `target.graphql` | Endpoint GraphQL, que escanea `vulnapi scan` o `vulnapi scan graphql` |
+| `target.request` | Solicitud al estilo de curl (`url`, `method`, `data`), que escanea `vulnapi scan` o `vulnapi scan curl` |
+| `target.headers` | Cabeceras que se envían con todas las solicitudes, como `-H`; los valores son cadenas o referencias a secretos |
+| `identities.<name>` | Credenciales de cada esquema de seguridad de OpenAPI, con `role` y `tenant` opcionales. El esquema `"*"` se aplica a todos los esquemas sin credencial propia, como `--token-stdin`. Un escaneo usa la única identidad que haya o la llamada `default` |
+| `scan.checks` | IDs o patrones de comprobaciones de `include` / `exclude`, como `--scans` / `--exclude-scans`. Los IDs incluidos que esta versión compilada no conoce se omiten |
+| `scan.operations` | Filtros de operaciones: `paths`, `excludePaths` (`*` coincide con un segmento, `**` con cualquier número), `tags`, `operationIds`, `methods` |
+| `scan.allowUnsafeMethods` | `--allow-unsafe-methods` |
+| `scan.rate`, `scan.timeout` | `--rate` y el tiempo de espera de la solicitud (`--max-time`), por ejemplo `10/s` y `30s` |
+| `report.failOn` | `info`, `low`, `medium`, `high`, `critical` o una puntuación CVSS; sustituye a `--severity-threshold` |
+| `report.outputs` | Archivos de informe, cada uno con un `format` y un `path` |
+| `report.url`, `report.format`, `report.headers` | `--report-url`, `--report-format` y `--report-header` |
+| `suppressions` | Hallazgos que se aceptan: `check`, ID de `operation` opcional, y `reason` y `expires` (`YYYY-MM-DD`) obligatorios. Pasada la fecha de `expires`, el hallazgo se vuelve a notificar |
+| `environments.<name>` | Capa que se superpone a `target`, `identities`, `scan` y `report`, seleccionada con `--env` |
+| `enterprise` | Ajustes de la versión VulnAPI Enterprise, que esta versión acepta e ignora |
+
+## Secretos
+
+Los secretos nunca se escriben en el archivo. Las credenciales solo admiten una referencia y una cadena de texto plano se rechaza:
+
+| Referencia | Valor |
+|---|---|
+| `{ env: NAME }` | Variable de entorno |
+| `{ file: path }` | Contenido de un archivo, relativo al archivo de configuración |
+| `{ command: "..." }` | Salida estándar de un comando |
+| `{ oauth2: { clientId, clientSecret, scopes, tokenUrl } }` | Token de acceso obtenido con la concesión de credenciales de cliente de OAuth2, o con la de contraseña cuando se definen `username` y `password`. `tokenUrl` toma de forma predeterminada el del esquema de seguridad |
+
+`vulnapi config show` imprime la configuración efectiva con los valores literales de las cabeceras enmascarados.
+
+## Comandos
+
+```sh
+vulnapi config validate [--config <path>] [--env <name>]
+vulnapi config show [--config <path>] [--env <name>]
+```
+
+## JSON Schema
+
+El esquema se publica en `https://schemas.cerberauth.com/vulnapi/config/v1.json`. La versión 1 solo recibe cambios aditivos.

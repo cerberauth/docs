@@ -1,0 +1,154 @@
+---
+title: Reglas de datos de Keycloak
+description: Las reglas que debe cumplir un registro de usuario para importarse en Keycloak, con los límites de longitud, los estándares que siguen sus formatos, expresiones regulares y SQL para comprobar tu propia base de datos de usuarios, sin iamigrate ni Keycloak.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta página enumera todas las reglas que debe cumplir un usuario para que Keycloak lo acepte tal como lo importa iamigrate: qué campos son obligatorios, sus longitudes mínima y máxima, su formato y cuáles deben ser únicos. Cuando un estándar define el formato, como la RFC 5322 para las direcciones de correo o la RFC 4648 para Base32, la regla lo cita, junto con una expresión regular para la forma habitual del formato. Cada regla incluye una condición SQL, para que puedas comprobar tu base de datos de usuarios actual **antes** de migrar, sin iamigrate y sin una instancia de Keycloak.
+
+Las reglas se han probado con Keycloak 26 y los ajustes predeterminados de un realm nuevo: el perfil de usuario predeterminado, los atributos no gestionados activados, el inicio de sesión por correo permitido y los correos duplicados no permitidos.
+
+<Aside type="caution">
+  El perfil de usuario se puede cambiar en cada realm. Si tu realm define otros límites `length`, o elimina los validadores `username-prohibited-characters` o `person-name-prohibited-characters`, ajusta en consecuencia las reglas siguientes. Compruébalos en **Realm settings → User profile** o con `GET /admin/realms/{realm}/users/profile`.
+</Aside>
+
+## Reglas de los campos
+
+Todos los campos que iamigrate escribe en un usuario de Keycloak. Las longitudes cuentan caracteres (puntos de código Unicode), no bytes.
+
+| Campo de Keycloak | Procede de | Obligatorio | Longitud | Formato | Único |
+| --- | --- | --- | --- | --- | --- |
+| `username` | El nombre de usuario; si no, el primer correo; si no, el primer número de teléfono | Sí | 3–255 | Letras latinas, incluidas las acentuadas (los bloques Unicode Latin-1 Supplement y Latin Extended-A y -B, de `À` a `ɏ`), dígitos y `+` `-` `.` `_` `@` | Sí, sin distinguir mayúsculas, y también frente a los correos de otros usuarios |
+| `email` | El primer correo | No | Como máximo 255, como máximo 64 antes de la `@` ([RFC 5321](https://www.rfc-editor.org/rfc/rfc5321#section-4.5.3.1)), como máximo 63 por etiqueta del dominio ([RFC 1035](https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4)) | Una dirección (`addr-spec`) según la define la [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322#section-3.4.1), sin nombre visible. Expresión regular: ``^[A-Za-z0-9!#$%&'*+/=?^_`{\|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{\|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$`` | Sí, sin distinguir mayúsculas, y también frente a los nombres de usuario de otros usuarios |
+| `firstName` | `given_name` | No | 0–255 | Ninguno de `<` `>` `&` `"` `$` `%` `!` `#` `?` `§` `;` `*` `~` `/` `\` `\|` `^` `=` `[` `]` `{` `}` `(` `)`, y sin caracteres de control (categoría Unicode `Cc`) | No |
+| `lastName` | `family_name` | No | 0–255 | Igual que `firstName` | No |
+| Atributo `phoneNumber` | El primer número de teléfono | No | Como máximo 2.048 | Keycloak no lo comprueba | No |
+| Atributo `locale` | `profile.locale` | No | Como máximo 2.048 | Keycloak no lo comprueba | No |
+| Atributo `picture` | `profile.picture` | No | Como máximo 2.048 | Keycloak no lo comprueba | No |
+| Otros atributos | Cada clave de `user_metadata` y `app_metadata` | No | Nombre: como máximo 255. Cada valor: como máximo 2.048. | Cualquier nombre salvo `username`, `email`, `firstName` y `lastName` | No |
+| Credencial de contraseña | El hash de la contraseña | No | | En [formato de cadena PHC](https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md), con salt y hash en Base64:<br />PBKDF2 ([RFC 8018](https://www.rfc-editor.org/rfc/rfc8018#section-5.2)) con SHA-1, SHA-256 o SHA-512: `$pbkdf2-sha256$i=<iterations>$<salt>$<hash>`, que coincida con `^\$pbkdf2-(sha1\|sha256\|sha512)\$i=[0-9]+\$[A-Za-z0-9+/.]+=*\$[A-Za-z0-9+/.]+=*$`<br />Argon2i o Argon2id ([RFC 9106](https://www.rfc-editor.org/rfc/rfc9106)), versión 16 o 19: `$argon2id$v=19$m=<memory>,t=<iterations>,p=<parallelism>$<salt>$<hash>`, que coincida con `^\$argon2(id\|i)\$v=(19\|16)\$m=[0-9]+,t=[0-9]+,p=[0-9]+\$[A-Za-z0-9+/]+=*\$[A-Za-z0-9+/]+=*$` | No |
+| Credencial OTP | El secreto TOTP | No | | Base32 de la [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648#section-6). Se ignoran las mayúsculas, los espacios y el relleno `=`: `^[A-Z2-7]+=*$` después de pasar a mayúsculas y quitar los espacios. | No |
+
+Qué ocurre cuando se incumple una regla:
+
+- **Nombre de usuario, correo, nombres y valores de atributos:** Keycloak rechaza al usuario e iamigrate lo notifica como `REQUEST_ERROR` o `USER_EXISTS`. Un nombre de atributo de más de 255 caracteres hace que Keycloak falle con un error `500`. `validate` informa de esos nombres.
+- **Una clave de metadatos llamada `username` o `email`** se descarta sin avisar. Una clave llamada `firstName` o `lastName` sustituye al nombre del usuario si no tiene ninguno y, en caso contrario, se descarta. `validate` informa de estos cuatro nombres y la importación los envía igualmente, así que renómbralos en tu exportación.
+- **Hash de contraseña:** un hash en cualquier otro formato hace fallar al usuario con `TRANSLATION_ERROR`. Para importarlo de todos modos, elimina el hash o márcalo como no portable, y haz que restablezca su contraseña.
+- **Secreto TOTP:** iamigrate rechaza con `TRANSLATION_ERROR` un secreto que no sea base32. El propio Keycloak lo aceptaría, pero el usuario nunca podría iniciar sesión con él.
+
+Algunas cosas más que conviene saber:
+
+- **Los usuarios sin nombre de usuario** reciben su correo como nombre de usuario, así que su correo también debe cumplir las reglas del nombre de usuario. Un correo como `o'neil@example.com` es válido, pero incumple esas reglas por el apóstrofo. Los usuarios que solo tienen teléfono reciben su número como nombre de usuario: `+33612345678` funciona, `+33 6 12 34 56 78` no.
+- **Valores de metadatos:** una cadena se convierte en un valor de atributo, una lista de cadenas en un valor por elemento, y cualquier otra cosa (números, booleanos, objetos, listas mixtas) en un único valor codificado como JSON. El límite de 2.048 se aplica a cada uno de esos valores.
+- **Los nombres** pueden estar vacíos y pueden contener letras de cualquier escritura, dígitos, espacios y `'` `-` `.` `,` `:` `@` `_` `` ` `` `+`.
+- **La expresión regular del correo es más estricta que la RFC 5322 y que Keycloak:** cubre la forma habitual de una dirección, no todas las que permite la RFC 5322. Rechaza las direcciones sin punto en el dominio (`a@b`), las partes locales entre comillas y los caracteres no ASCII antes de la `@`. Keycloak las acepta, pero son tan poco frecuentes que de todos modos querrás revisarlas. La comprobación SQL del nombre de usuario rechaza además algunos símbolos que Keycloak acepta, como `×` y `÷`.
+
+## Comprueba tu base de datos con SQL
+
+Las consultas siguientes están escritas para PostgreSQL, sobre una tabla `users` con estas columnas. Sustituye los nombres de la tabla y las columnas por los tuyos y elimina las condiciones de las columnas que no tengas. PostgreSQL no puede analizar los estándares anteriores, así que las consultas comprueban cada formato con su expresión regular.
+
+| Columna | Contenido |
+| --- | --- |
+| `id` | El ID del usuario en tu sistema |
+| `email`, `username`, `phone` | Los identificadores de inicio de sesión del usuario. Usa `NULL` o `''` cuando el usuario no tenga alguno. |
+| `given_name`, `family_name` | Nombre y apellidos |
+| `picture` | URL de la imagen de perfil |
+| `password_hash` | El hash de la contraseña, en formato PHC |
+| `totp_secret` | El secreto TOTP, si el usuario ha registrado uno |
+| `user_metadata`, `app_metadata` | Datos que importarás como metadatos, como `jsonb` |
+
+### Buscar usuarios que incumplen una regla
+
+```sql
+select id, problems from (
+  select id, concat_ws('; ',
+    case when coalesce(nullif(username, ''), nullif(email, ''), nullif(phone, '')) is null
+         then 'username: no username, email, or phone' end,
+    case when char_length(coalesce(nullif(username, ''), nullif(email, ''), nullif(phone, ''))) not between 3 and 255
+         then 'username: must be 3-255 characters' end,
+    case when coalesce(nullif(username, ''), nullif(email, ''), nullif(phone, '')) !~ '^[A-Za-z0-9À-ÖØ-öø-ɏ+._@-]+$'
+         then 'username: only Latin letters, digits, and + - . _ @' end,
+    case when email !~ '^[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$'
+         then 'email: invalid format' end,
+    case when char_length(email) > 255 or char_length(split_part(email, '@', 1)) > 64
+         then 'email: over 255 characters, or over 64 before the @' end,
+    case when char_length(given_name) > 255 or given_name ~ '[]<>&"$%!#?§;*~/\\|^=[{}()[:cntrl:]]'
+         then 'given_name: over 255 characters, or a forbidden character' end,
+    case when char_length(family_name) > 255 or family_name ~ '[]<>&"$%!#?§;*~/\\|^=[{}()[:cntrl:]]'
+         then 'family_name: over 255 characters, or a forbidden character' end,
+    case when char_length(phone) > 2048 or char_length(picture) > 2048
+         then 'phone or picture: over 2048 characters' end,
+    case when exists (
+           select 1 from jsonb_each(coalesce(user_metadata, '{}') || coalesce(app_metadata, '{}')) m
+            where char_length(m.key) > 255
+               or m.key in ('username', 'email', 'firstName', 'lastName')
+               or (jsonb_typeof(m.value) = 'string' and char_length(m.value #>> '{}') > 2048)
+               or (jsonb_typeof(m.value) = 'array'
+                   and exists (select 1 from jsonb_array_elements(m.value) e where jsonb_typeof(e) <> 'string')
+                   and char_length(m.value::text) > 2048)
+               or (jsonb_typeof(m.value) = 'array'
+                   and exists (select 1 from jsonb_array_elements_text(m.value) e where char_length(e) > 2048))
+               or (jsonb_typeof(m.value) not in ('string', 'array') and char_length(m.value::text) > 2048))
+         then 'metadata: key over 255 characters, reserved key, or value over 2048 characters' end,
+    case when password_hash !~ '^\$pbkdf2-(sha1|sha256|sha512)\$i=[0-9]+\$[A-Za-z0-9+/.]+=*\$[A-Za-z0-9+/.]+=*$'
+          and password_hash !~ '^\$argon2(id|i)\$v=(19|16)\$m=[0-9]+,t=[0-9]+,p=[0-9]+\$[A-Za-z0-9+/]+=*\$[A-Za-z0-9+/]+=*$'
+         then 'password_hash: not pbkdf2 or argon2, user must reset their password' end,
+    case when upper(replace(totp_secret, ' ', '')) !~ '^[A-Z2-7]+=*$'
+         then 'totp_secret: not RFC 4648 Base32' end
+  ) as problems
+  from users
+) checked
+where problems <> ''
+order by id;
+```
+
+Devuelve una fila por cada usuario que incumple al menos una regla, con todas las reglas que incumple:
+
+```
+ id  |                                       problems
+-----+-------------------------------------------------------------------------------------
+ kv1 | metadata: key over 255 characters, reserved key, or value over 2048 characters
+ ok2 | username: only Latin letters, digits, and + - . _ @
+ u1  | username: must be 3-255 characters
+```
+
+Aquí, `kv1` tiene un valor de metadatos de 2.049 caracteres, y `ok2` no tiene nombre de usuario, así que su correo `o'brien@example.com` pasa a ser su nombre de usuario.
+
+### Buscar duplicados
+
+Keycloak trata los nombres de usuario y los correos como un único conjunto de nombres de inicio de sesión, sin distinguir mayúsculas. Esto lista todos los nombres de inicio de sesión que usa más de un usuario:
+
+```sql
+with logins as (
+  select id, lower(coalesce(nullif(username, ''), nullif(email, ''), nullif(phone, ''))) as login from users
+  union
+  select id, lower(email) from users where email <> ''
+)
+select login, array_agg(id order by id) as users
+  from logins
+ group by login
+having count(distinct id) > 1
+ order by login;
+```
+
+```
+        login         |  users
+----------------------+----------
+ dup@example.com      | {d1,d2}
+ jane.doe@example.com | {d3,ok1}
+```
+
+Aquí, `d1` y `d2` tienen el mismo correo con distintas mayúsculas, y el nombre de usuario de `d3` es el correo de `ok1`. Keycloak rechazaría el segundo usuario de cada pareja.
+
+## Otras bases de datos
+
+Estas variantes no se han probado.
+
+- **MySQL 8:** sustituye `x ~ 'pattern'` por `regexp_like(x, 'pattern', 'c')` y `x !~ 'pattern'` por `not regexp_like(x, 'pattern', 'c')`. El indicador `'c'` hace que la coincidencia distinga mayúsculas, algo que las reglas necesitan, ya que las intercalaciones predeterminadas de MySQL las ignoran. Duplica cada barra invertida de los patrones (`\$` pasa a ser `\\$`). Sustituye `split_part(email, '@', 1)` por `substring_index(email, '@', 1)` y `array_agg(id order by id)` por `group_concat(id order by id)`. La comprobación de los metadatos no tiene un equivalente sencillo en MySQL: comprueba los metadatos con un script.
+- **SQL Server** no tiene expresiones regulares antes de SQL Server 2025. Exporta las columnas y compruébalas con un script.
+
+## Ver también
+
+- [Importar usuarios en Keycloak](/es/docs/iamigrate/guides/import/keycloak/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)

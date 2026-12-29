@@ -1,0 +1,29 @@
+---
+title: diff cognito
+description: Contrasta un archivo CMF con un user pool real de AWS Cognito.
+---
+
+Busca cada usuario CMF en el pool con `AdminGetUser`, por el identificador con el que lo crea la importación (el primer correo; si no, el nombre de usuario; si no, el primer número de teléfono), e informa de quien falte y de cualquier desviación entre `blocked` de CMF y que el usuario esté desactivado, o entre el estado `verified` del correo y `email_verified`. Un usuario sin identificador no se puede buscar y figura como `no identifier`.
+
+Pasa el mismo `--mapping` que en la importación cuando defina `identity.primary`, para que la búsqueda use el identificador con el que se crearon los usuarios. O búscalos por `sub`, con un informe de importación y una estrategia `verify.lookup: {strategy: target_id}`.
+
+## Uso
+
+```sh
+iamigrate diff cognito --in users.cmf.jsonl.gz --user-pool-id eu-west-1_AbCdEfGhI
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--user-pool-id` | ID del user pool de Cognito (o `$COGNITO_USER_POOL_ID`) (obligatoria) |
+| `--region` | Región de AWS (o `$AWS_REGION`; predeterminada: la del ID del user pool) |
+| `--access-key-id` | ID de la clave de acceso de AWS (o `$AWS_ACCESS_KEY_ID`) |
+| `--secret-access-key` | Clave de acceso secreta de AWS (o `$AWS_SECRET_ACCESS_KEY`) |
+| `--session-token` | Token de sesión de AWS, para credenciales temporales (o `$AWS_SESSION_TOKEN`) |
+| `--endpoint-url` | URL de la API de Cognito, para apuntar a un emulador (o `$AWS_ENDPOINT_URL_COGNITO_IDP`, `$AWS_ENDPOINT_URL`) |
+| `--mapping` | Ruta de `mapping.yaml`: `identity.primary` y las [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) `verify.lookup` y `verify.compare` (opcional) |
+| `--report` | `import-report.json` de la importación verificada: sus ID de destino (los `sub`), para `verify.lookup: {strategy: target_id}`, y los usuarios que omitió a propósito, que no se buscan (opcional) |
+| `--hooks` | Ruta de `hooks.yaml`: los [hooks](/es/docs/iamigrate/reference/hooks/) que dispara este comando (opcional) |

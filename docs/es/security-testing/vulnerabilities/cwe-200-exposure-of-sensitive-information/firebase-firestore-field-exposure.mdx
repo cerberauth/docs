@@ -1,0 +1,60 @@
+---
+title: "Firebase Firestore: exposición a nivel de campo"
+description: "Un documento legible devuelve campos cuyos nombres parecen sensibles (email, phone, token, isAdmin, stripe*), lo que sugiere que falta control de acceso por campo donde solo debería verse un subconjunto."
+vulnerability:
+  finding: "firestore-field-exposure"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-213: Exposure of Sensitive Information Due to Incompatible Policies","href":"https://cwe.mitre.org/data/definitions/213.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.field_exposure"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","information-disclosure"]
+---
+Un documento legible devuelve campos cuyos nombres parecen sensibles (email, phone, token, isAdmin, stripe*), lo que sugiere que falta control de acceso por campo donde solo debería verse un subconjunto.
+
+## Ejemplo
+
+Un documento que puede leer cualquier usuario con sesión iniciada contiene además campos que solo debería ver su propietario o un administrador:
+
+```json
+{
+  "displayName": "Alice",
+  "email": "alice@example.com",
+  "phone": "+33612345678",
+  "isAdmin": false,
+  "stripeCustomerId": "cus_Nf3..."
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Las reglas de Firestore se aplican a documentos completos, no a campos. Cualquiera autorizado a leer el documento lee todos los campos, incluidos los datos personales y los identificadores internos que facilitan nuevos ataques.
+
+## ¿Cómo remediarla?
+
+Separa los campos privados en otro documento o subcolección con reglas más estrictas. Los datos de perfil públicos y los datos privados no deben compartir documento.
+
+```txt
+match /users/{userId} {                 // public profile
+  allow read: if request.auth != null;
+}
+match /users/{userId}/private/{doc} {    // email, phone, billing
+  allow read, write: if request.auth.uid == userId;
+}
+```

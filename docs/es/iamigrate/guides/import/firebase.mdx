@@ -1,0 +1,251 @@
+---
+title: Importar usuarios en Firebase Authentication
+description: Guía paso a paso para importar usuarios y hashes de contraseñas en un proyecto de Firebase Authentication con iamigrate, incluido lo que no se traslada.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía recorre una importación completa en Firebase Authentication: preparar el proyecto, ensayar con usuarios sintéticos, validar, importar, verificar los inicios de sesión y ocuparse de los usuarios que Firebase no puede recibir tal cual.
+
+El ensayo usa `iamigrate testdata generate`, así que puedes ejecutar todo el flujo contra un proyecto de Firebase desechable antes de tocar datos reales. Cuando funcione de extremo a extremo, sustituye los datos de prueba por tu propia exportación CMF (consulta el [paso 9](#9-ejecuta-la-migración-real)).
+
+## Cómo funciona la importación en Firebase
+
+`iamigrate import firebase` usa el endpoint masivo de Identity Toolkit, `accounts:batchCreate`, que admite hasta 1000 cuentas por solicitud. Para cada usuario CMF:
+
+1. Construye el correo, número de teléfono, nombre visible, foto, estado de desactivación y custom claims de la cuenta a partir del registro CMF, y conserva el `source_id` de CMF como uid de Firebase.
+2. Traduce el hash de la contraseña a un `passwordHash` y `salt` de Firebase, para que los usuarios conserven su contraseña actual.
+3. Descarta los factores de MFA que Firebase no puede importar y marca al usuario para seguimiento.
+4. Anota el resultado en `import-report.json`. Un usuario que falla queda registrado y la ejecución continúa.
+
+Una solicitud solo puede declarar un algoritmo de hash y un conjunto de parámetros, así que iamigrate agrupa a los usuarios por los suyos y envía cada grupo en sus propios lotes. Firebase limita las importaciones de cuentas; una solicitud limitada (`429`) o no disponible (`503`) se reintenta hasta cinco veces, duplicando la espera, antes de notificar sus usuarios como fallidos.
+
+Firebase no tiene organizaciones ni roles, así que `organizations.cmf.jsonl` y `roles.cmf.jsonl` se ignoran.
+
+## Requisitos previos
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Un proyecto de Firebase con **Authentication** activado. **Usa un proyecto desechable para el ensayo.** Los usuarios importados permanecen hasta que los elimines.
+- Una clave de cuenta de servicio de Google del proyecto, con un rol que pueda crear usuarios, como **Firebase Authentication Admin** (**Project settings → Service accounts → Generate new private key**). Como alternativa, un token de acceso OAuth2, por ejemplo el de `gcloud auth print-access-token`.
+- Para la comprobación del inicio de sesión del [paso 8](#8-verifica-la-importación), la **Web API key** del proyecto (**Project settings → General**) y el método de inicio de sesión **Email/Password** activado.
+
+## 1. Apunta iamigrate al proyecto
+
+```sh
+export FIREBASE_PROJECT_ID=acme-rehearsal
+export GOOGLE_APPLICATION_CREDENTIALS=./service-account.json
+```
+
+`import firebase`, `diff firebase` y `export --source firebase` leen estas variables (puedes pasar en su lugar `--project`, `--service-account` o `--access-token`). Si no indicas un ID de proyecto, se usa el propio proyecto de la cuenta de servicio.
+
+Si está definida `FIREBASE_AUTH_EMULATOR_HOST`, como hacen las herramientas del propio Firebase, iamigrate habla con el emulador local de Auth y no necesita credenciales, solo un ID de proyecto.
+
+## 2. Genera una exportación de prueba representativa
+
+Firebase importa hashes bcrypt y scrypt, y segundos factores por SMS:
+
+```sh
+iamigrate testdata generate \
+  --count 100 \
+  --hash bcrypt:cost=10 \
+  --hash scrypt:cost=16384 \
+  --identifier email \
+  --identifier phone \
+  --mfa sms:rate=0.1 \
+  --mfa totp:rate=0.2 \
+  --seed 42 \
+  --out ./fixtures/
+```
+
+| Caso | Por qué importa en Firebase |
+| --- | --- |
+| `bcrypt`, `scrypt` | Los hashes que iamigrate puede importar. Los usuarios conservan su contraseña. |
+| `--identifier email` / `phone` | Firebase identifica a los usuarios con un correo o un número de teléfono. Un usuario sin ninguno de los dos no se puede importar. |
+| `sms` | El único segundo factor que puede importar Firebase. |
+| `totp` | MFA que Firebase no puede importar. Los usuarios afectados necesitan seguimiento. |
+
+Para ver cómo se comportan otros algoritmos, añade por ejemplo `--hash argon2` o `--hash md5`. Esos usuarios no superan la validación. Para ver todas las opciones, consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/). El comando escribe `users.cmf.jsonl.gz`, `manifest.json` y `answer-key.json`, que contiene la contraseña en texto plano de cada usuario para que puedas demostrar que pueden iniciar sesión. Mantenlo fuera del control de versiones.
+
+## 3. Revisa el manifiesto
+
+```sh
+cat fixtures/manifest.json
+```
+
+Con una exportación real, aquí es donde descubres con qué algoritmos estás tratando. Cualquier algoritmo de `hash_algorithm_counts` distinto de `bcrypt` o `scrypt` implica usuarios que no se importarán salvo que te ocupes antes de ellos (consulta el [paso 7](#7-ocúpate-de-los-usuarios-que-necesitan-seguimiento)).
+
+## 4. Valida contra Firebase (sin llamadas de red)
+
+```sh
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target firebase
+```
+
+`validate` comprueba cada usuario contra lo que Firebase puede importar:
+
+- **Algoritmos de contraseña:** solo se admiten `bcrypt` y `scrypt`, y el hash debe poder traducirse. Un hash scrypt necesita su salt y sus parámetros de coste; un hash scrypt de la variante de Firebase necesita la clave de firma, el separador de salt, las rondas y el coste de memoria del proyecto. Los demás algoritmos se notifican, por ejemplo `unsupported password algorithm "md5"`.
+- **MFA:** se notifica un factor portable distinto de `sms`. Esos usuarios se importan igualmente, sin el factor.
+- **Identificador de inicio de sesión:** un usuario necesita un correo o un número de teléfono. Los correos deben ser direcciones válidas, y los números de teléfono, incluidos los de los factores `sms`, deben estar en E.164 (`+14155550123`).
+- **Uid:** `source_id` pasa a ser el uid de Firebase, limitado a 128 caracteres.
+- **Custom claims:** `app_metadata` pasa a ser los custom claims del usuario. Su forma serializada debe ocupar menos de 1000 caracteres y ninguna clave puede ser uno de los nombres reservados (`sub`, `iss`, `aud`, `exp`, `iat`, `firebase` y los demás nombres de claims de OIDC).
+- **Duplicados:** el mismo correo o número de teléfono en dos usuarios del archivo.
+
+Con los datos de prueba anteriores, espera problemas en los usuarios `totp`, de los que te ocuparás en el paso 7.
+
+## 5. Entiende cómo se traducen los hashes y los factores
+
+En este paso no se configura nada. Explica lo que acaba en Firebase, lo que ayuda a leer el informe de importación.
+
+### Hashes de contraseñas
+
+| Algoritmo de CMF | Resultado en Firebase |
+| --- | --- |
+| `bcrypt` | Hashes `BCRYPT` |
+| `scrypt` con `params.variant` `firebase` (de una exportación de Firebase) | Hashes `SCRYPT`, con la clave de firma, el separador de salt, las rondas y el coste de memoria declarados una vez por solicitud |
+| cualquier otro `scrypt` | Hashes `STANDARD_SCRYPT`, con el coste (`N`), el tamaño de bloque y la paralelización de `params`, y la longitud de clave tomada del hash |
+| `pbkdf2`, `argon2`, `md4`, `md5`, `sha1`, `sha256`, `sha512`, `hmac`, `ldap` | No se traducen. El usuario **no se crea** y se notifica como `TRANSLATION_ERROR` en `failed`. Firebase puede importar algunos de ellos, pero iamigrate aún no los traslada. |
+| Cualquier hash marcado con `portable: false` | El usuario se crea sin contraseña y figura en `requires_password_reset` |
+
+### Factores de MFA
+
+| Factor de CMF | Resultado en Firebase |
+| --- | --- |
+| `sms` | Se importa como segundo factor por teléfono, con su fecha de inscripción cuando se conoce |
+| `totp`, `email`, `push`, `webauthn`, `recovery_codes` | No se importan. El usuario se crea y figura en `requires_reenrollment`. |
+
+### Perfil
+
+| Campo de CMF | Campo de Firebase |
+| --- | --- |
+| `source_id` | `uid` |
+| Primer correo | `email` / `emailVerified` |
+| Primer número de teléfono | `phoneNumber` |
+| `profile.name`; si no, `given_name` y `family_name` | `displayName` |
+| `profile.picture` | `photoURL` |
+| `blocked: true` | `disabled: true` |
+| `app_metadata` | Custom claims |
+
+Estos **no** se importan: `username` (Firebase no permite iniciar sesión con nombre de usuario), `user_metadata` (Firebase no guarda datos libres de perfil), los correos y números de teléfono adicionales y `profile.locale`/`nickname`. Un usuario sin correo ni número de teléfono no se crea y se notifica como `TRANSLATION_ERROR`.
+
+## 6. Ejecuta la importación
+
+```sh
+iamigrate import firebase --in ./fixtures/users.cmf.jsonl.gz
+```
+
+```
+imported: 100 succeeded, 0 failed -> report fixtures/import-report.json
+```
+
+El informe se guarda junto a `--in` salvo que pases `--report`.
+
+<Aside type="caution">
+  El comando termina con el estado `0` incluso cuando fallan usuarios. Revisa siempre el informe, por ejemplo con `jq '.failed | length' fixtures/import-report.json`, sobre todo en scripts.
+</Aside>
+
+Firebase rechaza un usuario cuyo uid o correo ya exista, y el informe recoge el mensaje del propio Firebase. Para volver a ejecutar una importación sobre usuarios que ya existen, pasa `--upsert`, que sobrescribe las cuentas con el mismo uid.
+
+## 7. Ocúpate de los usuarios que necesitan seguimiento
+
+Abre el informe:
+
+```sh
+cat fixtures/import-report.json
+```
+
+El informe identifica a los usuarios por su `source_id` de CMF, que es también su uid de Firebase.
+
+| Campo | Qué hacer |
+| --- | --- |
+| `failed` | Cada entrada tiene un `source_id`, un `code` (`TRANSLATION_ERROR`, `REQUEST_ERROR` o `IMPORT_ERROR` para un usuario rechazado por Firebase, o el código del propio Firebase cuando su mensaje empieza por uno) y un `message`. Consulta [Resolución de problemas](#resolución-de-problemas). |
+| `requires_password_reset` | El usuario se creó sin contraseña. Envíale un correo de restablecimiento, por ejemplo con `generatePasswordResetLink` del Admin SDK. |
+| `requires_reenrollment` | Se descartó un segundo factor. Pide al usuario que configure uno de nuevo después de iniciar sesión. |
+
+Para obtener una lista que puedas pasar a una campaña de correo o a un script:
+
+```sh
+jq -r '.requires_password_reset[]?' fixtures/import-report.json > reset.txt
+```
+
+Los usuarios cuyo algoritmo de hash no puede importar Firebase acaban en `failed`, no en `requires_password_reset`. Para importarlos de todos modos, haz que restablezcan su contraseña y después elimina `password` de sus registros CMF antes de importar, o márcalo con `"portable": false`.
+
+## 8. Verifica la importación
+
+### Contrasta con el proyecto
+
+```sh
+iamigrate diff firebase --in ./fixtures/users.cmf.jsonl.gz
+```
+
+```
+users in CMF: 1000, found in target: 1000
+missing in target: 0, attribute drift: 0, no identifier: 0
+```
+
+Busca cada usuario por correo, o por número de teléfono si no tiene correo, e informa de los que faltan y de cualquier diferencia entre `blocked` de CMF y el indicador `disabled` de la cuenta, o en el estado de verificación del correo. Los usuarios de `failed` aparecen aquí como ausentes.
+
+### Demuestra que las contraseñas funcionan
+
+Que un usuario exista en Firebase no demuestra que su hash se haya importado correctamente. Elige al menos un usuario por algoritmo de `answer-key.json` e inicia sesión con cada uno usando la Web API key del proyecto:
+
+```sh
+ENTRY=$(jq -c 'first(.entries[] | select(.email))' fixtures/answer-key.json)
+EMAIL=$(jq -r .email <<<"$ENTRY")
+PASSWORD=$(jq -r .password <<<"$ENTRY")
+
+curl -s "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=$FIREBASE_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -n --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p,returnSecureToken:true}')" \
+  | jq '{signed_in: (.idToken != null), error: .error.message}'
+```
+
+`"signed_in": true` demuestra que el hash se tradujo correctamente. La consulta elige un usuario con correo, ya que los usuarios que solo tienen teléfono no pueden iniciar sesión con contraseña.
+
+### Limpia el ensayo
+
+Elimina el proyecto del ensayo en la consola de Firebase, o borra sus usuarios en **Authentication → Users** o con `deleteUsers` del Admin SDK.
+
+## 9. Ejecuta la migración real
+
+Cuando el ensayo salga bien, repite los pasos 3 a 8 con tus datos reales:
+
+1. Exporta tu origen a CMF con [`iamigrate export`](/es/docs/iamigrate/reference/cli/export/).
+2. Revisa `hash_algorithm_counts` en `manifest.json`. Prevé el restablecimiento de contraseña de todos los usuarios cuyo algoritmo no sea `bcrypt` ni `scrypt`.
+3. Mueve a `app_metadata` lo que necesites que sea un custom claim; `user_metadata` no se importa.
+4. Ejecuta `validate` y revisa todos los problemas que notifique.
+5. Importa primero un pequeño lote canario y verifica sus inicios de sesión.
+6. Importa el resto, ejecuta `diff firebase` y ocúpate de las listas de seguimiento.
+
+## Resolución de problemas
+
+| Código de error / síntoma | Causa | Solución |
+| --- | --- | --- |
+| `TRANSLATION_ERROR` … `not one of the Firebase import hashes` | El algoritmo de hash no es `bcrypt` ni `scrypt` | Restablece las contraseñas de esos usuarios (consulta el [paso 7](#7-ocúpate-de-los-usuarios-que-necesitan-seguimiento)) |
+| `TRANSLATION_ERROR` … `scrypt requires a salt` / `params.blockSize` | Al hash scrypt le falta el salt o los parámetros de coste en el registro CMF | Corrige la exportación para que los hashes scrypt lleven salt y sus parámetros |
+| `TRANSLATION_ERROR` … `neither an email nor a phone number` | El usuario no tiene con qué iniciar sesión en Firebase | Añade un correo o un número de teléfono al registro CMF |
+| `IMPORT_ERROR` que menciona una cuenta existente o un correo duplicado | Ya existe un usuario con ese uid o correo, a menudo de una ejecución anterior | Vuelve a ejecutar con `--upsert` o elimina los usuarios existentes |
+| `IMPORT_ERROR` que menciona un correo o un número de teléfono | No tiene un formato que Firebase acepte | Ejecuta `validate` y corrige lo que notifique |
+| `REQUEST_ERROR` … `status 403` | Las credenciales no tienen permisos sobre el proyecto | Usa una cuenta de servicio con **Firebase Authentication Admin** y revisa `--project` |
+| `REQUEST_ERROR` … `status 429` | Firebase siguió limitando la importación tras cinco intentos | Vuelve a ejecutar los usuarios fallidos en archivos más pequeños |
+| `--service-account (or GOOGLE_APPLICATION_CREDENTIALS), or --access-token ... is required` | Faltan credenciales | Define la variable de entorno o pasa la opción |
+| El inicio de sesión falla con la contraseña correcta | Los parámetros del hash difieren de los que lleva el registro CMF, o el método Email/Password está desactivado | Revisa los métodos de inicio de sesión del proyecto y vuelve a exportar con los valores `--hash-*` correctos |
+
+## Otras herramientas para importar en Firebase
+
+Las herramientas propias de Firebase llaman a la misma API de importación de Identity Toolkit que iamigrate. Esto es lo que además puede hacer la importación, quién lo mantiene y hasta dónde llega.
+
+| Herramienta | La mantiene | Qué hace | Limitaciones |
+| --- | --- | --- | --- |
+| [`firebase auth:import`](https://firebase.google.com/docs/cli/auth) | Google (oficial) | Importa un archivo JSON o CSV. Algoritmos de hash: BCRYPT, SCRYPT, STANDARD_SCRYPT y variantes de HMAC, SHA, MD5 y PBKDF. El JSON puede incluir custom claims, segundos factores y proveedores de inicio de sesión vinculados de una lista fija de diez. | Un solo algoritmo de hash y conjunto de parámetros por ejecución, así que un origen con varios algoritmos se divide a mano. Sin `--hash-algo` solo avisa de que no se pueden importar usuarios con contraseña. Preparas tú el archivo. |
+| [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/import-users) `importUsers` | Google (oficial) | La misma API desde tu propio código: hasta 1000 usuarios por llamada, custom claims, segundos factores por teléfono y datos de proveedores. | Según la documentación de Google, omite las comprobaciones de duplicados: un uid coincidente sustituye al usuario existente, y un correo o número de teléfono duplicado crea otro. El SDK rechaza más de 1000 usuarios por llamada. Los lotes, reintentos e informes los escribes tú. |
+| [Guía de migración de Identity Platform](https://docs.cloud.google.com/identity-platform/docs/migrating-users) | Google (oficial) | Documenta la misma importación para la edición del servicio en Google Cloud. | Solo documentación. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Traduce CMF de cualquier origen, agrupa a los usuarios por algoritmo de hash y parámetros, reintenta las solicitudes limitadas y conserva el `source_id` de CMF como uid. `validate` comprueba el archivo sin conexión, duplicados incluidos, y `diff` comprueba el proyecto después. | Solo hashes `bcrypt` y `scrypt`, solo segundos factores por SMS y sin proveedores de inicio de sesión vinculados. |
+
+Si tu origen calcula los hashes con `md5`, `sha256` o `pbkdf2`, las herramientas de Firebase pueden importar esos hashes donde iamigrate no puede. Usa iamigrate cuando los usuarios vengan de otro proveedor, mezclen varios algoritmos o necesiten una comprobación antes y después.
+
+## Ver también
+
+- [Exportar usuarios de Firebase](/es/docs/iamigrate/guides/export/firebase/)
+- [Referencia de `import firebase`](/es/docs/iamigrate/reference/cli/import-firebase/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)
+- [Referencia de `diff firebase`](/es/docs/iamigrate/reference/cli/diff-firebase/)
+- [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/)

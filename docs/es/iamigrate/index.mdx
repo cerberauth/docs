@@ -1,0 +1,79 @@
+---
+title: Primeros pasos
+description: Conjunto de herramientas para migrar identidades de CIAM. Exporta identidades a un formato canónico, mapéalas, valídalas e impórtalas en tu proveedor de destino.
+hero:
+  tagline: Migra identidades de CIAM entre proveedores mediante un único formato canónico. Exporta, mapea, valida e importa desde la CLI.
+  actions:
+    - text: Empezar
+      link: ./installation/
+      icon: right-arrow
+      variant: primary
+    - text: Referencia de la CLI
+      link: ./reference/cli/
+      icon: open-book
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs';
+
+<CardGrid stagger>
+  <Card title="Exportar" icon="magnifier">
+    Exporta al Canonical Migration Format (CMF) identidades desde un conjunto de datos sintéticos, un archivo plano CSV/JSON, una instancia de Ory Kratos en funcionamiento, una exportación de realm de Keycloak, un proyecto de Firebase, un tenant de Auth0 o un tenant de Azure AD B2C (estos dos sin contraseñas).
+  </Card>
+  <Card title="Mapear" icon="pencil">
+    Genera un mapping.yaml desde los campos de origen a CMF, con los metadatos personalizados señalados para su revisión en lugar de adivinarlos.
+  </Card>
+  <Card title="Validar" icon="approve-check">
+    Ensaya un archivo CMF contra las capacidades de un destino, sin llamadas de red, para detectar pronto algoritmos de hash o tipos de MFA no admitidos.
+  </Card>
+  <Card title="Importar" icon="setting">
+    Divide, envía y consulta el trabajo de importación masiva de tu destino, traduciendo por el camino todos los hashes de contraseñas y factores de MFA portables.
+  </Card>
+  <Card title="Comparar" icon="warning">
+    Contrasta un archivo CMF con el destino real después de importar.
+  </Card>
+</CardGrid>
+
+## Inicio rápido
+
+```sh
+# Install (see the installation guide for Docker, Homebrew, and package options)
+brew install cerberauth/tap/iamigrate
+
+# Generate synthetic test data + a cleartext answer key for login verification
+iamigrate testdata generate --count 1000 --hash bcrypt:cost=10 --mfa totp:rate=0.3 --out ./fixtures/
+
+# Dry-run against your target's capabilities, no network calls
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target auth0
+
+# Import into a disposable Auth0 tenant
+iamigrate import auth0 --in ./fixtures/users.cmf.jsonl.gz --connection-id con_xxx
+
+# ...or into a running Ory Kratos instance
+KRATOS_ADMIN_URL=http://127.0.0.1:4434 iamigrate import kratos --in ./fixtures/users.cmf.jsonl.gz --schema-id default
+
+# ...or into a Keycloak realm
+iamigrate import keycloak --in ./fixtures/users.cmf.jsonl.gz \
+  --url http://127.0.0.1:8080 --realm acme --username admin --password admin
+```
+
+## Explora la documentación
+
+<CardGrid>
+  <LinkCard title="Instalación" description="Instálalo con go install o desde el código fuente." href="/es/docs/iamigrate/installation/" />
+  <LinkCard title="Migrar entre proveedores" description="Una guía para cada pareja de proveedores: qué se traslada, cómo se tratan los hashes y los segundos factores, y los comandos que hay que ejecutar." href="/es/docs/iamigrate/guides/migrate/" />
+  <LinkCard title="Importar usuarios en Auth0" description="Guía paso a paso: hashes, MFA, validación, importación y verificación." href="/es/docs/iamigrate/guides/import/auth0/" />
+  <LinkCard title="Importar usuarios en Ory Kratos" description="Guía paso a paso: esquema de identidad, hashes, validación, importación y verificación." href="/es/docs/iamigrate/guides/import/kratos/" />
+  <LinkCard title="Exportar usuarios de Ory Kratos" description="Exporta identidades y hashes de contraseñas, y conoce qué se queda fuera." href="/es/docs/iamigrate/guides/export/kratos/" />
+  <LinkCard title="Importar usuarios en Keycloak" description="Guía paso a paso: preparación del realm, hashes, validación, importación y verificación." href="/es/docs/iamigrate/guides/import/keycloak/" />
+  <LinkCard title="Exportar usuarios de Keycloak" description="Exporta identidades y hashes de contraseñas desde una exportación de realm, y conoce qué se queda fuera." href="/es/docs/iamigrate/guides/export/keycloak/" />
+  <LinkCard title="Importar usuarios en Firebase" description="Guía paso a paso: hashes, MFA, validación, importación y verificación." href="/es/docs/iamigrate/guides/import/firebase/" />
+  <LinkCard title="Importar usuarios en AWS Cognito" description="Guía paso a paso: preparación del pool, identificadores, validación, importación, verificación y recuperación de las contraseñas." href="/es/docs/iamigrate/guides/import/cognito/" />
+
+  <LinkCard title="Exportar usuarios de Firebase" description="Exporta identidades y hashes de contraseñas con los parámetros de hash del proyecto, y conoce qué se queda fuera." href="/es/docs/iamigrate/guides/export/firebase/" />
+  <LinkCard title="Exportar usuarios de Auth0" description="Exporta usuarios sin contraseñas, elige los atributos y obtén los hashes del soporte de Auth0." href="/es/docs/iamigrate/guides/export/auth0/" />
+  <LinkCard title="Exportar usuarios de Azure AD B2C" description="Exporta usuarios sin contraseñas a través de Microsoft Graph y elige los usuarios y atributos personalizados." href="/es/docs/iamigrate/guides/export/azure-ad-b2c/" />
+  <LinkCard title="Generar datos de prueba" description="Usuarios sintéticos con todos los algoritmos de hash y tipos de factor de MFA, además de una hoja de respuestas." href="/es/docs/iamigrate/guides/generate-test-fixtures/" />
+  <LinkCard title="Referencia de la CLI" description="Todos los comandos y opciones." href="/es/docs/iamigrate/reference/cli/" />
+</CardGrid>

@@ -1,0 +1,110 @@
+---
+title: Docker
+description: Ejecuta StubIdP como contenedor de Docker para desarrollo local o despliegues autoalojados.
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@/components/docs'
+
+Ejecuta StubIdP como contenedor con el `Dockerfile` incluido o una imagen ya construida. El servidor escucha en el puerto `8484`.
+
+<Aside type="caution">
+  StubIdP está pensado solo para desarrollo y pruebas. No lo expongas públicamente ni lo uses como proveedor de
+  identidad en producción.
+</Aside>
+
+## Inicio rápido
+
+```bash
+docker run --rm \
+  -p 8484:8484 \
+  -e STUBIDP_CLIENT_ID=web-app \
+  -e STUBIDP_CLIENT_SECRET=web-app-secret \
+  -e STUBIDP_REDIRECT_URI=http://localhost:8080/callback \
+  cerberauth/stubidp
+```
+
+URL de descubrimiento: `http://localhost:8484/.well-known/openid-configuration`
+
+## Compilar desde el código fuente
+
+<Steps>
+
+1. Clona el repositorio y construye la imagen:
+
+   ```bash
+   git clone https://github.com/cerberauth/stubidp.git
+   cd stubidp
+   docker build -t stubidp .
+   ```
+
+2. Ejecuta el contenedor:
+
+   ```bash
+   docker run --rm \
+     -p 8484:8484 \
+     -e STUBIDP_REDIRECT_URI=http://localhost:8080/callback \
+     stubidp
+   ```
+
+   `STUBIDP_CLIENT_ID` y `STUBIDP_CLIENT_SECRET` son opcionales. Si se omiten, se generan un ID legible y un secreto aleatorio seguro, que se imprimen en el registro de arranque.
+
+</Steps>
+
+## Docker Compose
+
+Añade StubIdP como servicio junto a tu aplicación:
+
+```yaml
+services:
+  idp:
+    image: cerberauth/stubidp
+    ports:
+      - '8484:8484'
+    environment:
+      STUBIDP_CLIENT_ID: web-app
+      STUBIDP_CLIENT_SECRET: web-app-secret
+      STUBIDP_REDIRECT_URI: http://localhost:8080/callback
+
+  app:
+    build: .
+    ports:
+      - '8080:8080'
+    environment:
+      STUBIDP_ISSUER: http://idp:8484
+      STUBIDP_CLIENT_ID: web-app
+      STUBIDP_CLIENT_SECRET: web-app-secret
+    depends_on:
+      - idp
+```
+
+## Variables de entorno
+
+Todas las opciones de [configuración](/es/docs/stubidp/configuration/) están disponibles como variables de entorno:
+
+| Variable                   | Descripción |
+| -------------------------- | ----------- |
+| `STUBIDP_CLIENT_ID`        | ID de cliente OAuth 2.0 (se genera automáticamente si se omite) |
+| `STUBIDP_CLIENT_SECRET`    | Secreto de cliente OAuth 2.0 (se genera automáticamente si se omite) |
+| `STUBIDP_REDIRECT_URI`     | URI de redirección permitida |
+| `STUBIDP_ISSUER`           | Sustituye la URL del emisor (por defecto es `http://localhost:8484`) |
+| `STUBIDP_PORT`             | Puerto HTTP en el que escucha (predeterminado: `8484`) |
+| `STUBIDP_DATABASE_DIALECT` | `sqlite` o `postgres` (predeterminado: en memoria) |
+| `STUBIDP_DATABASE_URL`     | Cadena de conexión de SQLite o PostgreSQL |
+
+## Almacenamiento persistente
+
+De forma predeterminada, StubIdP usa un almacén en memoria que se borra al reiniciar. Para conservar las sesiones y los tokens entre reinicios, monta un volumen y usa SQLite:
+
+```bash
+docker run --rm \
+  -p 8484:8484 \
+  -v $(pwd)/data:/data \
+  -e STUBIDP_REDIRECT_URI=http://localhost:8080/callback \
+  -e STUBIDP_DATABASE_DIALECT=sqlite \
+  -e STUBIDP_DATABASE_URL=/data/stubidp.db \
+  cerberauth/stubidp
+```
+
+Las sesiones, interacciones, códigos y tokens caducados se eliminan de la base de datos al arrancar y después cada hora.

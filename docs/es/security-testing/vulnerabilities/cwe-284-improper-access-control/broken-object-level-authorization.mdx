@@ -1,0 +1,39 @@
+---
+title: "Autorización rota a nivel de objeto (BOLA)"
+description: "Una API expone identificadores de objetos y no comprueba que quien llama esté autorizado a acceder al objeto que hay detrás de cada uno."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"},{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {}
+  tags: ["access-control"]
+---
+La autorización rota a nivel de objeto (Broken Object Level Authorization), también conocida como IDOR, se produce cuando un endpoint toma de la petición un identificador de objeto (un segmento de ruta, un parámetro de consulta, una cabecera o un campo del cuerpo) y devuelve o modifica el objeto sin verificar que el usuario autenticado sea su propietario o esté autorizado a actuar sobre él.
+
+## Ejemplo
+
+Alice lee el pedido de Bob cambiando el identificador:
+
+```bash
+curl https://api.example.com/orders/1001 -H "Authorization: Bearer <alice-token>"   # her order
+curl https://api.example.com/orders/1002 -H "Authorization: Bearer <alice-token>"   # Bob's order, 200
+```
+
+## ¿Cuál es el impacto?
+
+Un atacante autenticado, o a veces ni siquiera eso, enumera o adivina identificadores y lee, modifica o borra datos de otros usuarios. Es el fallo grave de API más común y a menudo conduce a una brecha de datos completa.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI incluye Broken Object Level Authorization en sus [vulnerabilidades de API](/es/docs/vulnapi/vulnerabilities/), pero todavía no tiene un escaneo automático para ella. Pruébala manualmente.
+
+### Manualmente
+
+Autentícate como dos usuarios distintos, toma un identificador que pertenezca al primero y solicítalo con las credenciales del segundo. Repítelo en todas las operaciones que reciban un identificador, incluidas las de escritura. Cualquier éxito es un hallazgo.
+
+## ¿Cómo remediarla?
+
+Aplica una comprobación de autorización en cada petición que acceda a un objeto, en el código que carga el objeto y no en el cliente. Compara el propietario del objeto con el principal autenticado, usa preferiblemente identificadores impredecibles (UUID) como defensa en profundidad y nunca confíes en que el identificador sea secreto.

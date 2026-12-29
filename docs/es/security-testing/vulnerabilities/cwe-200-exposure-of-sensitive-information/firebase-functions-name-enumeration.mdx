@@ -1,0 +1,47 @@
+---
+title: "Firebase Cloud Functions: enumeración de nombres de funciones"
+description: "La existencia de una función se distingue por la respuesta (200/401/403 = existe, 404 = no existe), lo que permite a un atacante mapear la superficie de funciones. Notifica el recuento y una muestra censurada."
+vulnerability:
+  finding: "functions-name-enumeration"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-118: Collect and Analyze Information","href":"https://capec.mitre.org/data/definitions/118.html"}]
+  checks: {"baasguard":["firebase.functions.function_enumeration"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","enumeration","information-disclosure"]
+---
+La existencia de una función se distingue por la respuesta (200/401/403 = existe, 404 = no existe), lo que permite a un atacante mapear la superficie de funciones. Notifica el recuento y una muestra censurada.
+
+## Ejemplo
+
+Las funciones existentes responden 401, 403 o 200, y las que no existen, 404:
+
+```bash
+for n in admin export backup debug test; do
+  printf "%s " $n
+  curl -s -o /dev/null -w "%{http_code}\n" "https://us-central1-<project-id>.cloudfunctions.net/$n"
+done
+# admin 403   export 401   backup 404   debug 200   test 404
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Un atacante mapea las funciones del proyecto y va directo a las sensibles u olvidadas. Es reconocimiento y no una vulnerabilidad en sí misma.
+
+## ¿Cómo remediarla?
+
+No confíes en que los nombres estén ocultos. Protege cada función con autenticación y App Check, elimina las funciones de depuración y de prueba, y evita nombres predecibles en las administrativas.

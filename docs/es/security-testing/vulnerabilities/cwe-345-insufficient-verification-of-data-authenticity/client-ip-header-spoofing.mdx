@@ -1,0 +1,45 @@
+---
+title: "Cabecera de IP de cliente de confianza"
+description: "El proxy o el backend confía en una cabecera X-Forwarded-For, X-Real-IP o True-Client-IP aportada por el cliente en lugar de en el par real de la conexión."
+vulnerability:
+  finding: "client-ip-header-spoofing"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-348: Use of Less Trusted Source","href":"https://cwe.mitre.org/data/definitions/348.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.true_client_ip","proxy.headertrust.x_forwarded_for","proxy.headertrust.x_real_ip"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+El proxy o el backend confía en una cabecera X-Forwarded-For, X-Real-IP o True-Client-IP aportada por el cliente en lugar de en el par real de la conexión.
+
+## Ejemplo
+
+La aplicación registra y decide según la dirección que da el cliente:
+
+```bash
+curl https://app.example.com/ -H "X-Forwarded-For: 10.0.0.5" -H "X-Real-IP: 10.0.0.5" -H "True-Client-IP: 10.0.0.5"
+# the application records 10.0.0.5, an address inside the allowed range
+```
+
+## ¿Cuál es el impacto?
+
+Un cliente puede elegir la dirección IP que ve la aplicación, lo que anula el registro, la geolocalización, el control de acceso y la limitación de tasa basados en IP.
+
+## ¿Cómo detectarla?
+
+La comprobación envía en la cabecera un valor marcador distintivo y no enrutable, y lo busca en el cuerpo o en las cabeceras de la respuesta. Una respuesta sin reflexión no demuestra que la cabecera se trate de forma segura, así que considera el resultado un indicio que investigar.
+
+Comprobaciones: `proxy.headertrust.x_forwarded_for`, `proxy.headertrust.x_real_ip`, `proxy.headertrust.true_client_ip`.
+
+Envía un valor falsificado en la cabecera de IP de cliente correspondiente y comprueba si se refleja; cada una se prueba por separado, ya que un proxy puede respetar una y no las demás.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+En el borde, sobrescribe estas cabeceras (no las concatenes ni confíes en ellas) con la dirección real del par, o elimínalas de las peticiones entrantes antes de reenviarlas.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/client-ip-header-spoofing/) para ver el impacto y cómo la detecta cada herramienta.

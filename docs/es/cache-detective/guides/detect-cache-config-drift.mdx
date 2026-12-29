@@ -1,0 +1,46 @@
+---
+title: Detectar desviaciones en la configuración de caché
+description: Usa la salida JSON de scan y el comando diff para detectar regresiones en el comportamiento de la caché entre despliegues.
+---
+
+Un cambio en la configuración de una CDN o de un proxy inverso, una nueva regla en el edge o una regresión en las cabeceras del origen pueden cambiar sin avisar el comportamiento de caché de un sitio. `cache-detective scan --output-format json` junto con `cache-detective diff` detecta esa desviación en CI.
+
+## Guardar una referencia
+
+```sh
+cache-detective scan --url https://example.com/ --output-format json --output baseline.json --quiet
+```
+
+## Volver a escanear después de un cambio
+
+```sh
+cache-detective scan --url https://example.com/ --output-format json --output after.json --quiet
+```
+
+## Comparar
+
+```sh
+cache-detective diff baseline.json after.json
+```
+
+```text
+Target: https://example.com/ -> https://example.com/
+
+Added (1):
+  + [medium] Undeclared cache-key input: accept-language ()
+
+Removed (1):
+  - [low] Cacheable response missing validators ()
+
+Changed severity (0):
+```
+
+`diff` termina con `1` cuando hay hallazgos **añadidos** o **con distinta severidad**, y con `0` cuando solo se han eliminado hallazgos (o nada ha cambiado), de modo que puede bloquear una compilación sin fallar ante mejoras.
+
+## Integrarlo en CI
+
+Conserva el JSON de cada escaneo como artefacto de compilación y compáralo con el artefacto de la ejecución anterior; consulta el ejemplo completo en la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#detectar-desviaciones-en-la-configuración-de-caché-entre-despliegues).
+
+## Qué se considera "el mismo hallazgo"
+
+Los hallazgos de los dos escaneos se emparejan por `id` (o por `title` cuando una comprobación no lo ha definido), `url` y `parameter`. Las comprobaciones de cache-detective aún no rellenan `url`/`parameter` (de ahí el `()` vacío al final en el ejemplo anterior), así que hoy `diff` no puede distinguir dos hallazgos con el mismo título de una misma comprobación sobre el *mismo recurso*, por ejemplo, un engaño de caché que se activa con más de un sufijo de ruta probado. Un hallazgo cuya *severidad* ha cambiado entre escaneos (por ejemplo, porque una comprobación ha incorporado metadatos CVSS reales o porque la situación subyacente ha empeorado) aparece en "Changed severity" y no como un par de hallazgos, uno añadido y otro eliminado.

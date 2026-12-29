@@ -1,0 +1,51 @@
+---
+title: "Configuración de proyecto de Firebase: clave de API sin restricciones"
+description: "La clave de API web de Firebase se acepta desde un Referer HTTP arbitrario sin API_KEY_HTTP_REFERRER_BLOCKED / API_KEY_SERVICE_BLOCKED, así que no tiene restricción de referrer, app ni servicio. Que la clave web sea pública es normal; el hallazgo es la falta de restricciones."
+vulnerability:
+  finding: "apikeys-unrestricted"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.apikeys.unrestricted_api_key"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","api-keys"]
+---
+La clave de API web de Firebase se acepta desde un Referer HTTP arbitrario sin API_KEY_HTTP_REFERRER_BLOCKED / API_KEY_SERVICE_BLOCKED, así que no tiene restricción de referrer, app ni servicio. Que la clave web sea pública es normal; el hallazgo es la falta de restricciones.
+
+## Ejemplo
+
+Se acepta una petición con un `Referer` inventado, así que la clave no está ligada a ningún sitio web, app ni API:
+
+```bash
+curl "https://identitytoolkit.googleapis.com/v1/projects?key=<api-key>" -H "Referer: https://evil.example"
+# restricted key → API_KEY_HTTP_REFERRER_BLOCKED
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de API Keys & Project Configuration:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+La clave de API web es pública por diseño, pero sin restricciones puede llamar a cualquier API de Google activada en tu proyecto, como Maps o Translation, y un tercero puede hacer que te la facturen.
+
+## ¿Cómo remediarla?
+
+En Google Cloud, restringe cada clave por aplicación (referrers HTTP, paquete y certificado de Android, bundle ID de iOS) y a las API que llama la app. Usa claves distintas para cada plataforma.
+
+```bash
+gcloud services api-keys update <key-id> \
+  --allowed-referrers="https://app.example.com/*" \
+  --api-target=service=identitytoolkit.googleapis.com \
+  --api-target=service=firestore.googleapis.com
+```

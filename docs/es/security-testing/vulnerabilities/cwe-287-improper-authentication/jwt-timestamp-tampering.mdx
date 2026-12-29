@@ -1,0 +1,147 @@
+---
+title: "Manipulación de marcas de tiempo de JWT"
+description: "La vulnerabilidad de manipulación de marcas de tiempo de JWT se produce cuando un servidor acepta un token firmado correctamente cuyo momento de expiración (claim `exp`) está en el pasado, porque no valida los claims temporales una vez comprobada la firma."
+vulnerability:
+  finding: "jwt-timestamp-tampering"
+  severity: "High"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"vulnapi":["jwt.timestamp_tampering"],"jwtop":["jwt.timestamp_tampering"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","token-claims"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+La vulnerabilidad "JWT Timestamp Tampering" afecta a los servidores que verifican la firma de un token pero no sus claims temporales (`exp`, y normalmente también `nbf` e `iat`). Una firma válida solo demuestra quién emitió el token, no que todavía deba usarse. Varias bibliotecas de JWT se pueden configurar, o lo hacen por defecto, para omitir la validación de claims; un servidor configurado así acepta los tokens para siempre una vez emitidos.
+
+VulnAPI lo prueba volviendo a firmar el token con su claim `exp` situado una hora en el pasado. Un servidor que exige la expiración debe rechazarlo; si lo acepta, no valida en absoluto los claims temporales. Consulta también [JWT caducado](/es/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-expired/).
+
+## Ejemplo
+
+### VulnAPI
+
+Una aplicación emite tokens firmados con HMAC que expiran al cabo de una hora:
+
+```json
+{
+  "sub": "2cb307ba-bb46-4194-854f-4774046d9c9b",
+  "name": "John Doe",
+  "iat": 1516239022,
+  "exp": 1516242622
+}
+```
+
+Si el servidor no valida `exp`, un token robado hoy (de logs, del almacenamiento del navegador o de una petición filtrada) sigue siendo utilizable mucho después de cuando debería haber caducado, y cerrar sesión o acortar la duración de los tokens no protege la cuenta.
+
+### JWTop
+
+Este es un JWT válido recién emitido, firmado con HS256 y que expira en una hora:
+
+```json
+{
+  "sub": "user123",
+  "iat": 1516239022,
+  "exp": 1516242622
+}
+```
+
+Vuelto a firmar con el mismo secreto, con `exp` movido al pasado (ya caducado):
+
+```json
+{
+  "sub": "user123",
+  "iat": 1516239022,
+  "exp": 1516235422
+}
+```
+
+Ambos tokens tienen una firma válida para el secreto en uso — un servidor que exige `exp` rechaza el segundo; uno con la validación de claims desactivada acepta los dos por igual.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Si quieres probar solo la vulnerabilidad "JWT Timestamp Tampering", puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.timestamp_tampering
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.timestamp_tampering --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.timestamp_tampering [url]
+```
+  </TabItem>
+</Tabs>
+
+Esta comprobación solo se ejecuta con tokens firmados con HMAC (`HS256`, `HS384`, `HS512`) y necesita el secreto de firma para falsificar el token caducado. VulnAPI usa el secreto recuperado por la comprobación de [secreto débil](/es/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-weak-secret/); si ya lo conoces, pásalo con `--jwt-secret`:
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.timestamp_tampering --jwt-secret [secret]
+```
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con JWTop
+
+La forma más rápida es `crack`, que recupera el secreto HMAC (si es débil o adivinable) y lo usa para probar esto automáticamente:
+
+```bash
+jwtop crack [token] --url [url] --secret [candidate-secret]
+```
+
+Para hacerlo manualmente — o para ir más allá y probar una política de duración o activación que el servidor debería imponer *con independencia* de los claims (una antigüedad máxima de sesión ligada a la emisión, una comprobación de revocación, ...) — usa los subcomandos de `exploit` para generar un token vuelto a firmar y reutilízalo contra tu servidor:
+
+```bash
+# Push exp into the past (already expired) - the baseline check above
+jwtop exploit extendexp [token] --secret [secret] --extension=-1h
+
+# Push exp ten years into the future (default)
+jwtop exploit extendexp [token] --secret [secret]
+
+# Move iat into the past, e.g. to predate a password reset
+jwtop exploit backdateiat [token] --secret [secret] --offset 720h
+
+# Remove nbf entirely
+jwtop exploit clearnbf [token] --secret [secret]
+```
+
+Cada comando admite `--key` en lugar de `--secret` para los tokens firmados con RSA/ECDSA/EdDSA. Envía el token resultante al endpoint objetivo; si se acepta un token ya caducado, la validación de claims está completamente desactivada. Si solo tienen éxito las variantes con `exp` muy en el futuro, `iat` retrasado o sin `nbf`, la validación de claims en sí está bien, pero no se impone nada más allá de ella.
+
+## ¿Cuál es el impacto?
+
+### VulnAPI
+
+- **Duración ilimitada del token**: un token robado nunca caduca, lo que da al atacante un punto de apoyo permanente.
+- **Revocación ineficaz**: cerrar sesión, rotar sesiones o acortar la duración de los tokens no afecta a los ya emitidos.
+- **Secuestro de sesión**: los tokens filtrados a través de logs, cachés o el almacenamiento del navegador siguen siendo utilizables indefinidamente.
+
+### JWTop
+
+- **Reutilización indefinida de un token que debería haber caducado**: con la validación de claims desactivada no hay ningún corte — un token capturado una vez (en logs, un proxy, el historial del navegador, ...) sigue siendo utilizable para siempre, con o sin la clave de firma.
+- **Reutilización indefinida por quien tenga la clave**: cualquiera que tenga (o recupere) la clave de firma puede mantener un token válido para siempre ampliando `exp` una y otra vez, lo que convierte una sola clave filtrada en una puerta trasera permanente.
+- **Elusión de retrasos de activación**: quitar `nbf` permite usar de inmediato un token emitido para un uso futuro (p. ej., un acceso programado).
+- **Socavar decisiones de confianza basadas en claims**: retrasar `iat` puede anular la lógica que confía en el momento de emisión de un token respecto a otro evento, como «rechazar los tokens emitidos antes del último cambio de contraseña».
+
+## ¿Cómo remediarla?
+
+1. **Nunca desactives la validación de claims en producción.** Opciones como `WithoutClaimsValidation()`, `verify_exp: False` o `ignoreExpiration: true` existen para tests y desarrollo local. Búscalas antes de publicar, y prefiere una biblioteca o configuración que valide `exp` (y `nbf`, cuando esté presente) por defecto.
+
+2. **Exige `exp`**: rechaza los tokens que no lleven momento de expiración, y tolera solo un desfase de reloj pequeño, de unos segundos o minutos como máximo.
+
+3. **Impón en el servidor una duración máxima de sesión o de token** independiente del claim `exp`. No dejes que los claims del propio token sean el único límite de cuánto tiempo puede usarse.
+
+4. **Registra y comprueba la emisión en el servidor** para las decisiones de confianza sensibles (por ejemplo, «¿se emitió este token después del último cambio de credenciales?») en lugar de confiar solo en el claim `iat`. Una firma demuestra que los claims no se alteraron después de que los firmara quien tiene la clave, no que quien tiene la clave sea de fiar.
+
+5. **Protege la clave de firma**: usa un secreto HMAC largo y aleatorio, mantén confidenciales las claves y secretos de firma y rótalos periódicamente. Volver a firmar con un `exp`, `iat` o `nbf` manipulado requiere la clave, y la mayor parte del impacto real va acompañada de un problema aparte de exposición de claves (secreto débil, clave filtrada, JWKS obtenido mediante SSRF, ...).
+
+6. **Prefiere tokens de acceso de corta duración con un mecanismo de actualización o de sesión separado y revocable** frente a los JWT de larga duración, para que una clave de firma comprometida no se traduzca en un acceso indefinido.

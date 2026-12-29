@@ -1,0 +1,48 @@
+---
+title: "Firebase Remote Config: parámetros sensibles"
+description: "Un parámetro de Remote Config obtenido parece una credencial o un interruptor de apagado (clave de API, secreto, token, patrones bearer/AIza, URL con credenciales) que no debería llegar a los clientes. Los valores se enmascaran en la evidencia."
+vulnerability:
+  finding: "remoteconfig-sensitive-parameters"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-312: Cleartext Storage of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/312.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.sensitive_parameters"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","remote-config","information-disclosure"]
+---
+Un parámetro de Remote Config obtenido parece una credencial o un interruptor de apagado (clave de API, secreto, token, patrones bearer/AIza, URL con credenciales) que no debería llegar a los clientes. Los valores se enmascaran en la evidencia.
+
+## Ejemplo
+
+Un parámetro que contiene una credencial se entrega a todos los clientes:
+
+```json
+{
+  "parameters": {
+    "stripe_secret_key": { "defaultValue": { "value": "sk_live_..." } },
+    "admin_api_url": { "defaultValue": { "value": "https://user:pass@internal.example.com" } }
+  }
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Remote Config:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los valores de Remote Config llegan a todos los clientes, y por tanto a todos los atacantes. Un secreto o una credencial en un parámetro es público en cuanto se publica.
+
+## ¿Cómo remediarla?
+
+Elimina el valor, rota la credencial y guarda los secretos en el servidor, en Secret Manager. Usa Remote Config solo para ajustes no sensibles.

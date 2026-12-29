@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Storage: sin validación del tipo de archivo"
+description: "Se acepta subir un canario inerte con una extensión peligrosa (.html, .svg) en la propia ruta de quien llama, lo que indica que las reglas de Storage no validan el tipo de archivo. Solo en modo agresivo, inerte y de menos de 1 KB."
+vulnerability:
+  finding: "storage-no-filetype-validation"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-434: Unrestricted Upload of File with Dangerous Type","href":"https://cwe.mitre.org/data/definitions/434.html"}]
+  capec: [{"text":"CAPEC-17: Using Malicious Files","href":"https://capec.mitre.org/data/definitions/17.html"}]
+  checks: {"baasguard":["firebase.storage.no_filetype_validation"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","input-validation"]
+---
+Se acepta subir un canario inerte con una extensión peligrosa (.html, .svg) en la propia ruta de quien llama, lo que indica que las reglas de Storage no validan el tipo de archivo. Solo en modo agresivo, inerte y de menos de 1 KB.
+
+## Ejemplo
+
+Un archivo HTML o SVG se acepta en la carpeta propia de quien llama y se sirve desde el dominio de Storage:
+
+```bash
+curl -X POST "https://firebasestorage.googleapis.com/v0/b/<bucket>/o?name=users%2F<uid>%2Fx.html" \
+  -H "Authorization: Firebase <id-token>" -H "Content-Type: text/html" \
+  --data-binary '<script>alert(document.domain)</script>'
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Storage for Firebase:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+El contenido activo alojado en tu dominio permite XSS almacenado, páginas de phishing y distribución de malware aprovechando tu reputación.
+
+## ¿Cómo remediarla?
+
+Valida el tipo de contenido en las reglas con una lista de permitidos, y sirve los archivos subidos por usuarios desde un dominio o con cabeceras que impidan su ejecución.
+
+```txt
+allow write: if request.auth.uid == userId
+             && request.resource.contentType in ['image/png', 'image/jpeg', 'application/pdf'];
+```

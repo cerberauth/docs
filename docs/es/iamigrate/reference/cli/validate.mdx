@@ -1,0 +1,43 @@
+---
+title: validate
+description: Ensaya un archivo CMF contra las capacidades y las reglas de campos de un destino, sin llamadas de red.
+---
+
+Comprueba cada usuario de un archivo CMF contra el destino antes de hacer ninguna llamada a una API:
+
+- las `Capabilities()` del destino, es decir, qué algoritmos de contraseña y tipos de MFA acepta (en Auth0, `webauthn` y `recovery_codes` nunca son portables; en Kratos solo se admiten hashes de contraseña `bcrypt`/`argon2` y MFA `totp`/`recovery_codes`; en Keycloak solo hashes `pbkdf2`/`argon2` y MFA `totp`; en Firebase solo hashes `bcrypt`/`scrypt` y MFA `sms`)
+- las reglas de campos de `ValidateUser()` del destino: en Auth0, un correo obligatorio, la longitud y los caracteres del nombre de usuario y `requires_username`, un correo RFC 5322, un número de teléfono ITU-T E.164, secretos TOTP en Base32 de la RFC 4648 y límites de tamaño de `user_id` y de los metadatos; en Keycloak, nombres de clave de `user_metadata`/`app_metadata` de más de 255 caracteres, o llamados `username`, `email`, `firstName` o `lastName` (Keycloak falla con los primeros y descarta los otros sin avisar); en Firebase, un `source_id` de más de 128 caracteres (el límite del uid), la falta de correo y número de teléfono, un correo que no sea una dirección RFC 5322 o un número que no sea ITU-T E.164, claves de `app_metadata` que sean nombres de claim reservados o superen los 1000 caracteres serializados y un hash de contraseña que no se pueda traducir; en Kratos, un nombre de usuario de más de 255 caracteres o formado solo por espacios (Kratos falla con un HTTP 500), una clave de `user_metadata` llamada `email`, `username` o `phone` (el conector copia `user_metadata` en los traits, donde prevalece el identificador propio del usuario y el valor de la clave solo se conserva en `metadata_public`; muévela o elimínala con una ruta [`metadata`](/es/docs/iamigrate/reference/mapping/#metadata)), y los traits contrastados con un esquema de identidad (campos obligatorios, formatos, `additionalProperties`; igual que Kratos, los formatos siempre se exigen y `"format": "tel"` se comprueba contra los planes de numeración de libphonenumber) y que todos los usuarios tengan un valor en un trait que el esquema marque como identificador, cuando se indica `--schema-file`/`--connection-config`
+- correos, nombres de usuario o teléfonos duplicados dentro del archivo, que incumplen la unicidad en cualquier destino
+- la entrada de `target_ids` de cada usuario para el destino: una que el destino no puede aceptar (Kratos y Keycloak generan sus propios ID), una que falta aunque `--mapping` tenga `ids.target`, o una que comparten dos usuarios
+- con `--mapping`, los destinos de sus `target_fields` y `metadata` contra las rutas que acepta el destino, sus transformaciones, estrategias y `conflict` (un `upsert` o `merge` que el destino no puede hacer, o un `import.conflict` en un destino que no puede mostrar el usuario que tiene)
+
+Cada problema que se imprime muestra el `source_id` del usuario, el campo, la regla que ha fallado y el valor que la incumple. Detectarlos pronto evita fallos a mitad de la importación, a menudo dentro de un trabajo asíncrono de Auth0.
+
+Con `--hooks`, los handlers `validate.user` y `validate.dedup_key` de `--mapping` añaden sus problemas, y un hook `validate.after` puede rebajar problemas a advertencias, que se imprimen aparte, o decidir el resultado. Consulta [Hooks](/es/docs/iamigrate/reference/hooks/).
+
+## Uso
+
+```sh
+iamigrate validate --in users.cmf.jsonl.gz --mapping mapping.yaml --target auth0 --connection-config connection.json
+# or
+iamigrate validate --in users.cmf.jsonl.gz --target kratos --schema-file identity.schema.json
+# or
+iamigrate validate --in users.cmf.jsonl.gz --target keycloak
+# or
+iamigrate validate --in users.cmf.jsonl.gz --target firebase
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--mapping` | Ruta de `mapping.yaml` (opcional) |
+| `--target` | Nombre del conector de destino: `auth0` \| `kratos` \| `keycloak` \| `firebase` \| `cognito` (obligatoria) |
+| `--schema-file` | Ruta del JSON del esquema de identidad de Kratos con el que contrastar los traits (solo con `--target kratos`) |
+| `--connection-config` | Ruta del JSON de la conexión de Auth0 (una respuesta de `GET /connections/{id}`, o solo su objeto `options`), para hacer más estrictas las reglas de nombres de usuario e identificadores (solo con `--target auth0`) |
+| `--hooks` | Ruta de `hooks.yaml`: el [evento](/es/docs/iamigrate/reference/hooks/events/) `validate.after` y los handlers de `validate.user` y `validate.dedup_key` (opcional) |
+
+Sin `--schema-file`/`--connection-config`, las comprobaciones `ValidateUser` de Auth0 y Kratos usan los valores predeterminados documentados (o, en Kratos, omiten las comprobaciones de traits, ya que no hay esquema con el que contrastarlos; las reglas de nombres de usuario se siguen aplicando). En cualquier caso, `validate` no hace llamadas de red.
+
+Si la validación falla, termina con un código distinto de cero y enumera todos los problemas encontrados.

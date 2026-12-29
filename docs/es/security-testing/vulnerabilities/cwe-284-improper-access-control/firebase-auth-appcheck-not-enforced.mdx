@@ -1,0 +1,45 @@
+---
+title: "Firebase Authentication: App Check no exigido en los endpoints de autenticación"
+description: "Las llamadas REST a Identity Toolkit tienen éxito desde un cliente que no es la app y sin token X-Firebase-AppCheck, así que App Check no se exige en la autenticación. Se relaciona con el resumen de App Check."
+vulnerability:
+  finding: "auth-appcheck-not-enforced"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.auth.appcheck_not_enforced"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+Las llamadas REST a Identity Toolkit tienen éxito desde un cliente que no es la app y sin token X-Firebase-AppCheck, así que App Check no se exige en la autenticación. Se relaciona con el resumen de App Check.
+
+## Ejemplo
+
+Se acepta una llamada a Identity Toolkit desde un script, sin token de App Check:
+
+```bash
+curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=<api-key>" \
+  -H "Content-Type: application/json" -d '{"returnSecureToken":true}'
+# no X-Firebase-AppCheck header, still a 200
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquier bot que tenga la clave de API pública puede crear cuentas, enumerar correos o provocar envíos de correos y SMS, así que App Check no puede reducir el abuso automatizado.
+
+## ¿Cómo remediarla?
+
+Activa App Check para Authentication en la consola, registra tus apps con un proveedor (Play Integrity, App Attest, reCAPTCHA Enterprise) y pasa el servicio de no exigido a exigido una vez verificado el tráfico.

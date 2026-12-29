@@ -1,0 +1,123 @@
+---
+title: Dependencias entre comprobaciones
+description: Construye flujos complejos con planificación mediante DAG
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Visión general
+
+Las comprobaciones pueden depender de otras. El motor las detecta y las ejecuta automáticamente en el orden correcto, ejecutando en paralelo las comprobaciones independientes siempre que es posible.
+
+## Dependencia básica
+
+Define una dependencia con `DependsOn`:
+
+```go
+checkA := harnessx.Check{
+  ID:    "a",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+
+checkB := harnessx.Check{
+  ID:        "b",
+  Scope:     harnessx.ScopeGlobal,
+  DependsOn: []harnessx.CheckID{"a"},  // B waits for A
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // B only runs after A completes
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+
+engine := harnessx.New()
+engine.Register(checkA, checkB)
+```
+
+## Ejecución en paralelo
+
+Las comprobaciones independientes se ejecutan en paralelo. El motor organiza las comprobaciones en **niveles**:
+
+```go
+//  Level 0: A, B (parallel)
+//  ↓
+//  Level 1: C, D (parallel, both depend on A or B)
+//  ↓
+//  Level 2: E (depends on C or D)
+
+checkA := harnessx.Check{ID: "a", ...}
+checkB := harnessx.Check{ID: "b", ...}
+checkC := harnessx.Check{ID: "c", DependsOn: []harnessx.CheckID{"a"}, ...}
+checkD := harnessx.Check{ID: "d", DependsOn: []harnessx.CheckID{"b"}, ...}
+checkE := harnessx.Check{ID: "e", DependsOn: []harnessx.CheckID{"c", "d"}, ...}
+
+engine.Register(checkA, checkB, checkC, checkD, checkE)
+```
+
+## Gestión de errores
+
+El motor detecta grafos de dependencias no válidos en el momento del escaneo:
+
+### Dependencia circular
+
+```go
+// ❌ Not allowed
+checkA := harnessx.Check{ID: "a", DependsOn: []harnessx.CheckID{"b"}, ...}
+checkB := harnessx.Check{ID: "b", DependsOn: []harnessx.CheckID{"a"}, ...}
+
+// Returns harnessx.ErrCycleDetected
+```
+
+### Dependencia desconocida
+
+```go
+// ❌ Not allowed
+checkA := harnessx.Check{ID: "a", DependsOn: []harnessx.CheckID{"nonexistent"}, ...}
+
+// Returns harnessx.ErrUnknownDependency
+```
+
+### ID duplicado
+
+```go
+// ❌ Not allowed
+checkA1 := harnessx.Check{ID: "a", ...}
+checkA2 := harnessx.Check{ID: "a", ...}
+
+engine.Register(checkA1, checkA2)
+// Returns harnessx.ErrDuplicateCheckID
+```
+
+## Acceder a resultados anteriores
+
+Una comprobación recibe un `ResultStore` que contiene los resultados de los niveles anteriores. Lee de él el resultado de una dependencia:
+
+```go
+checkB := harnessx.Check{
+  ID:        "b",
+  Scope:     harnessx.ScopeGlobal,
+  DependsOn: []harnessx.CheckID{"a"},
+  Run: func(ctx context.Context, target harnessx.Target, store harnessx.ResultStore) (harnessx.Result, error) {
+    // Typed access to the Data check "a" returned
+    token, ok := harnessx.GetData[string](store, "a")
+    if !ok {
+      return harnessx.Skip("b", "check a produced no token"), nil
+    }
+    // ... use token
+    return harnessx.Result{}, nil
+  },
+}
+```
+
+`store.Get("a")` devuelve el `Result` completo. Una comprobación por recurso se registra por recurso y se lee con `store.GetForResource(id, resourceID)`; `Get` devuelve para ella un resultado agregado (todas las observaciones, el primer error, omitida solo si lo fueron todos los recursos), que es lo que usan condiciones como `IfCheckObserved`. Su `Data` no se agrega, así que lee los datos por recurso con `GetForResource`.
+
+## Buenas prácticas
+
+- Mantén cortas las cadenas de dependencias (3-4 niveles como máximo)
+- Agrupa en el mismo nivel las comprobaciones relacionadas
+- Usa [condiciones](/es/docs/harnessx/guides/conditions/) para omitir comprobaciones condicionalmente en lugar de crear cadenas profundas
+- Documenta por qué una comprobación depende de otra (p. ej., «necesita el certificado TLS para validar sus fechas»)

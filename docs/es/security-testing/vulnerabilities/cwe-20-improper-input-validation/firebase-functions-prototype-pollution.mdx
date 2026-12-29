@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Functions: contaminación de prototipos / inyección en Node"
+description: "Enviar claves __proto__/constructor.prototype en cuerpos JSON contamina propiedades por defecto que después aparecen en las respuestas, lo que indica una fusión de objetos insegura en una función de Node. Solo en modo agresivo, con marcadores benignos y limitada."
+vulnerability:
+  finding: "functions-prototype-pollution"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1321: Improperly Controlled Modification of Object Prototype Attributes ('Prototype Pollution')","href":"https://cwe.mitre.org/data/definitions/1321.html"}]
+  capec: [{"text":"CAPEC-77: Manipulating User-Controlled Variables","href":"https://capec.mitre.org/data/definitions/77.html"}]
+  checks: {"baasguard":["firebase.functions.prototype_pollution"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","injection"]
+---
+Enviar claves __proto__/constructor.prototype en cuerpos JSON contamina propiedades por defecto que después aparecen en las respuestas, lo que indica una fusión de objetos insegura en una función de Node. Solo en modo agresivo, con marcadores benignos y limitada.
+
+## Ejemplo
+
+Un cuerpo con `__proto__` fusionado en un objeto cambia los valores por defecto de todos los objetos del proceso:
+
+```bash
+curl -X POST ".../updateSettings" -H "Content-Type: application/json" \
+  -d '{"__proto__":{"isAdmin":true}}'
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los valores por defecto contaminados cambian las decisiones de autorización, rompen la función para quienes la llamen después y pueden derivar en ejecución remota de código mediante gadgets en las dependencias.
+
+## ¿Cómo remediarla?
+
+No fusiones de forma recursiva objetos no fiables. Valida la entrada con un esquema, descarta las claves `__proto__`, `constructor` y `prototype`, usa `Object.create(null)` o `Map` para los diccionarios y mantén las dependencias actualizadas.
+
+```js
+const settings = z.object({ theme: z.string(), locale: z.string() }).strict().parse(req.body)
+```

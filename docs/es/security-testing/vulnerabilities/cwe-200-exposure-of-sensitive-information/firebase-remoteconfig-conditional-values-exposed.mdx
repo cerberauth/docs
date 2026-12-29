@@ -1,0 +1,44 @@
+---
+title: "Firebase Remote Config: valores condicionales expuestos a clientes anónimos"
+description: "Una consulta de Remote Config con un contexto de cliente mínimo o vacío devuelve parámetros, así que valores destinados a audiencias o condiciones concretas se filtran a quien llama sin condiciones."
+vulnerability:
+  finding: "remoteconfig-conditional-values-exposed"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-213: Exposure of Sensitive Information Due to Incompatible Policies","href":"https://cwe.mitre.org/data/definitions/213.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.remoteconfig.conditional_values_exposed"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","remote-config","information-disclosure"]
+---
+Una consulta de Remote Config con un contexto de cliente mínimo o vacío devuelve parámetros, así que valores destinados a audiencias o condiciones concretas se filtran a quien llama sin condiciones.
+
+## Ejemplo
+
+Un valor dirigido a un grupo responde a una petición que no envía ningún contexto:
+
+```txt
+condition "internal_testers"  → feature_beta_url = "https://beta.internal.example.com"
+fetch with an empty context     → the parameter is returned anyway
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Remote Config:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Las condiciones de segmentación no son un control de acceso. Los valores pensados para los testers, un país o un segmento de usuarios los puede leer cualquiera que los pida.
+
+## ¿Cómo remediarla?
+
+No guardes en Remote Config nada que deba permanecer oculto para algunos usuarios. Sirve los valores restringidos desde una API autenticada.

@@ -1,0 +1,52 @@
+---
+title: "Configuración de proyecto de Firebase: configuración web incrustada en el JS del cliente"
+description: "Que la configuración web de Firebase esté incrustada en el JS del cliente es lo esperado y sirve para el reconocimiento. Solo se marca cuando la configuración servida filtra además algo inesperado, como campos de cuenta de servicio."
+vulnerability:
+  finding: "apikeys-web-config-in-js"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.apikeys.web_config_in_js"]}
+  tags: ["firebase","api-keys","information-disclosure"]
+---
+Que la configuración web de Firebase esté incrustada en el JS del cliente es lo esperado y sirve para el reconocimiento. Solo se marca cuando la configuración servida filtra además algo inesperado, como campos de cuenta de servicio.
+
+## Ejemplo
+
+La configuración web en el JavaScript del cliente es normal. Se convierte en un hallazgo cuando contiene más que los campos públicos:
+
+```js
+const firebaseConfig = {
+  apiKey: "AIza...",            // public
+  authDomain: "app.firebaseapp.com",
+  projectId: "app",
+  storageBucket: "app.appspot.com",
+  // should never appear here:
+  private_key: "-----BEGIN PRIVATE KEY-----...",
+  client_email: "firebase-adminsdk-...@app.iam.gserviceaccount.com",
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de API Keys & Project Configuration:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los campos estándar dan al atacante los puntos de entrada del proyecto, así que la seguridad debe apoyarse en las reglas y en App Check. Unos campos de cuenta de servicio en un bundle dan acceso privilegiado completo.
+
+## ¿Cómo remediarla?
+
+Mantén en el cliente solo la configuración web pública, restringe la clave de API, exige App Check y escribe reglas estrictas. Elimina cualquier secreto del bundle y rótalo.

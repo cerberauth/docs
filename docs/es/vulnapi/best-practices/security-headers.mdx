@@ -1,0 +1,102 @@
+---
+title: Cabeceras HTTP de seguridad para API
+description: Descubre la importancia de las cabeceras HTTP de seguridad para la seguridad de las API y cómo probarlas con VulnAPI.
+---
+
+import { Tabs, TabItem } from '@/components/docs'
+
+Es fundamental entender la importancia de las cabeceras HTTP de seguridad, especialmente en lo que respecta a la seguridad de las API. Estas cabeceras aportan funciones de seguridad y protecciones importantes tanto para el servidor como para el cliente.
+
+## ¿Cómo probarlas?
+
+Si solo quieres comprobar que la API envía las cabeceras de seguridad correctas, puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans misconfiguration.http_headers
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql --scans misconfiguration.http_headers [url]
+```
+  </TabItem>
+</Tabs>
+
+## Políticas de seguridad de contenido (CSP) para API
+
+Las cabeceras Content Security Policy (CSP) son esenciales para mitigar diversos riesgos de seguridad en el contexto de las API. CSP ayuda a prevenir una serie de ataques, entre ellos:
+
+- **Ataques de inyección de datos:** CSP puede restringir los tipos de contenido que se pueden cargar, lo que reduce el riesgo de que un atacante inyecte datos maliciosos en las respuestas de la API.
+- **Clickjacking:** aunque preocupa sobre todo en las páginas web, CSP también puede ayudar a mitigar el clickjacking controlando el enmarcado del contenido.
+
+### Ejemplo de cabecera CSP segura para API
+
+```http
+Content-Security-Policy: default-src 'none'; frame-ancestors 'none';
+```
+
+`frame-ancestors 'none';` garantiza que la respuesta de la API no se pueda incrustar en iframes, lo que evita ataques de clickjacking, ya que probablemente tu API no deba incrustarse en iframes.
+
+### Riesgos que mitiga CSP
+
+1. **Cross-Site Scripting (XSS):** al restringir los orígenes desde los que se pueden cargar scripts, CSP ayuda a impedir que un atacante inyecte y ejecute scripts maliciosos.
+2. **Inyección de datos:** al controlar los orígenes del contenido, CSP reduce el riesgo de que un atacante inyecte datos maliciosos en las respuestas de la API.
+3. **Clickjacking:** al especificar frame-ancestors, CSP puede impedir que las respuestas de la API se incrusten en iframes, lo que mitiga los ataques de clickjacking.
+
+Implementar cabeceras CSP en las respuestas de tu API es una medida proactiva para mejorar su nivel de seguridad y proteger tanto al servidor como a los clientes frente a diversos tipos de ataques.
+
+## Intercambio de recursos de origen cruzado (CORS) en API
+
+Las cabeceras CORS controlan el acceso a los recursos desde distintos orígenes. En las API, una configuración correcta de CORS garantiza que solo los dominios de confianza puedan acceder a sus recursos e impide el acceso no autorizado desde sitios web potencialmente maliciosos.
+
+### Ejemplo de cabecera CORS segura para API
+
+```http
+Access-Control-Allow-Origin: https://trusted-domain.com
+```
+
+## HTTP Strict Transport Security (HSTS)
+
+Las cabeceras HSTS indican al navegador que use siempre HTTPS al comunicarse con el servidor, incluso si el usuario escribe "http" en la barra de direcciones. Esto evita ataques man-in-the-middle y garantiza que todos los datos intercambiados entre el cliente y el servidor estén cifrados.
+
+### Ejemplo de cabecera HSTS segura para API
+
+```http
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+```
+
+## X-Content-Type-Options
+
+Esta cabecera impide que los navegadores apliquen **MIME-sniffing** y traten una respuesta como un tipo de contenido distinto del declarado, lo que puede ayudar a prevenir ciertos tipos de ataques, como los de confusión de tipo de contenido.
+
+### Ejemplo de cabecera X-Content-Type-Options segura para API
+
+```http
+X-Content-Type-Options: nosniff
+```
+
+## X-Frame-Options
+
+La cabecera X-Frame-Options protege contra ataques de clickjacking al impedir que la respuesta de la API se incruste en un frame o iframe de otro dominio.
+
+### Ejemplo de cabecera X-Frame-Options segura para API
+
+```http
+X-Frame-Options: DENY
+```
+
+## X-Permitted-Cross-Domain-Policies (obsoleta)
+
+Esta cabecera especifica el archivo de política que regula cómo las aplicaciones Flash y Adobe AIR pueden interactuar con los recursos de la API entre distintos dominios. Sin embargo, está obsoleta y no debe usarse en aplicaciones modernas.
+
+## Referencias
+
+- [OWASP REST Security Headers](https://cheatsheetseries.owasp.org/cheatsheets/REST_Security_Cheat_Sheet.html#security-headers)
+- [MDN CSP](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP)

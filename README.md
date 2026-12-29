@@ -8,8 +8,9 @@ Content of the CerberAuth documentation, published at `https://www.cerberauth.co
 | ---------- | -------------- |
 | `docs/en/` | `/docs/...`    |
 | `docs/fr/` | `/fr/docs/...` |
+| `docs/es/` | `/es/docs/...` |
 
-A page without a French file falls back to English.
+A page without a French or Spanish file falls back to English.
 
 Every tool lives at the root of `docs/en/`, so its URL is `/docs/<tool>/` and never changes when the menu grouping does. The grouping in the left menu is configured in the site, not by the folder layout.
 
@@ -45,24 +46,24 @@ A vulnerability that no tool detects yet has no finding, `checks: {}`, and keeps
 
 ```bash
 npm run catalog                                     # verify, with the tools checked out next to this repository
-npm run catalog:sync                                # rewrite the derived frontmatter in en/ and fr/
-npm run catalog -- --scaffold <finding-id>          # create the en and fr pages of a new finding
+npm run catalog:sync                                # rewrite the derived frontmatter in every locale
+npm run catalog -- --scaffold <finding-id>          # create the en, fr and es pages of a new finding
 ```
 
-`--scaffold` (or `--scaffold all` for every finding without a page) writes the page at the category of the finding's `link`, with its title, description, classification and a `How to detect it?` section per tool. Translate the French page and add the impact and remediation before publishing.
+`--scaffold` (or `--scaffold all` for every finding without a page) writes the page at the category of the finding's `link`, with its title, description, classification and a `How to detect it?` section per tool. Translate the French and Spanish pages and add the impact and remediation before publishing.
 
 The `Catalog` workflow runs on every pull request and every day against the default branch of each tool, so a finding added to a tool without a page, or a score changed in a tool, fails it. It reports **errors** for a finding without a page, a check reporting an unknown finding, a finding defined by two tools, a `link` that is not the URL of its page (`npm run catalog -- --fix-links` rewrites it in the tool checkouts) and frontmatter that is out of date (`npm run catalog:sync`), and **warnings** for classification only the page has. `--strict` turns warnings into errors.
 
 #### Keeping the CLI reference in step with the tools
 
-The flags of each tool's CLI are checked too. `scripts/cli-sync.mjs` builds the binary of each tool from its checkout (Go is required), reads its command tree through `--help`, and compares the flags of every command with the tables of its reference page, in en and fr: `<tool>/reference/cli/<command>.mdx` (the words of a subcommand joined by `-`), `index.mdx` for the root command and for the flags shared by every `scan` and `discover` command, or a `## <subcommand>` section of the page of its group (`jwtop exploit`). It reports a flag the page does not document, a flag the page documents that the command no longer has, a different short alias or default, and a code block of any page that uses a flag its command does not have. The curl flags VulnAPI inherits from cobracurl are not documented one by one (`cli.external`, `cli.include` in `vulnerability-sources.json`).
+The flags of each tool's CLI are checked too. `scripts/cli-sync.mjs` builds the binary of each tool from its checkout (Go is required), reads its command tree through `--help`, and compares the flags of every command with the tables of its reference page, in en, fr and es: `<tool>/reference/cli/<command>.mdx` (the words of a subcommand joined by `-`), `index.mdx` for the root command and for the flags shared by every `scan` and `discover` command, or a `## <subcommand>` section of the page of its group (`jwtop exploit`). It reports a flag the page does not document, a flag the page documents that the command no longer has, a different short alias or default, and a code block of any page that uses a flag its command does not have. The curl flags VulnAPI inherits from cobracurl are not documented one by one (`cli.external`, `cli.include` in `vulnerability-sources.json`).
 
 ```bash
 npm run cli                                         # verify, with the tools checked out next to this repository
 npm run cli:sync                                    # add the missing rows, remove the stale ones, fix aliases and defaults
 ```
 
-`cli:sync` adds new rows with the English help text of the flag, in both locales: translate the French rows, and check the other pages that mention the flag. The `Catalog` workflow runs it, in its own `cli` job against the default branch of each tool (the reference documents the development version), on every pull request and every day.
+`cli:sync` adds new rows with the English help text of the flag, in every locale: translate the French and Spanish rows, and check the other pages that mention the flag. The `Catalog` workflow runs it, in its own `cli` job against the default branch of each tool (the reference documents the development version), on every pull request and every day.
 
 `tags` are lowercase kebab-case labels for filtering across folders: a technology (`jwt`, `firestore`, `graphql`), a protocol feature (`cors`, `tls`, `cookies`) or a kind of weakness or attack (`cache-poisoning`, `ssrf`, `access-control`). Reuse an existing tag before creating one. The catalog index has a tag filter (`<VulnerabilityFilter />`, also usable with `?tag=jwt`), and `<VulnerabilityTable tag="jwt" />` lists the pages with a tag.
 
@@ -91,7 +92,7 @@ npm run releases:check                              # validate the ledgers, offl
 npm run releases -- --no-pending                    # fail while a release is pending
 ```
 
-The `Releases` workflow runs every Monday. It records each new release of each tool: `documented` when a commit changed the `docs/en/<tool>/` or `docs/fr/<tool>/` folders after the release (`source: auto`: review it, a typo fix counts too), `pending` otherwise. While a release is pending, it opens the pull request `docs: document the pending releases` from `docs/release-tracking`, or updates it, with a checklist. Document each release on that branch and update its entry (`status`, `docs`, `pr`, or `not-needed` with a `reason`). The pull request check fails until no release is pending.
+The `Releases` workflow runs every Monday. It records each new release of each tool: `documented` when a commit changed the `docs/en/<tool>/`, `docs/fr/<tool>/` or `docs/es/<tool>/` folders after the release, a newly added translation aside (`source: auto`: review it, a typo fix counts too), `pending` otherwise. While a release is pending, it opens the pull request `docs: document the pending releases` from `docs/release-tracking`, or updates it, with a checklist. Document each release on that branch and update its entry (`status`, `docs`, `pr`, or `not-needed` with a `reason`). The pull request check fails until no release is pending.
 
 Pull requests opened with the default token do not start the other workflows. Add a `RELEASES_TOKEN` secret (a fine-grained token with contents and pull requests write access) so that CI runs on them. It must also read the private repositories of the tools, otherwise their releases are not seen. To track a new tool, add `releases/<tool>.yml`.
 
@@ -101,7 +102,7 @@ A private tool is not disclosed in this public repository: its ledger has `priva
 
 - Import components from `@/components/docs`: `Aside`, `Card`, `CardGrid`, `LinkCard`, `Steps`, `Tabs`, `TabItem`, `VulnerabilityTable` and the other Starlight components re-exported there.
 - In MDX, keep `<TabItem>` and `</TabItem>` at the start of the line. An indented closing tag after a list is swallowed by the list and silently breaks the page.
-- Write links as absolute paths, `/docs/vulnapi/` in English pages and `/fr/docs/...` in French pages.
+- Write links as absolute paths, `/docs/vulnapi/` in English pages, `/fr/docs/...` in French pages and `/es/docs/...` in Spanish pages.
 - Escape literal `{` and `}` in prose, or put them in code.
 
 ## Checks
@@ -111,6 +112,6 @@ npm ci
 npm run lint
 ```
 
-`npm run check` runs `scripts/check-content.mjs`: required frontmatter, `_meta.yml` keys, the `vulnerability` schema, a French page without an English one, broken internal links and images, and the `TabItem` pitfall. `npm run format:check` covers the repository configuration only: Prettier skips `docs/` because it breaks MDX components.
+`npm run check` runs `scripts/check-content.mjs`: required frontmatter, `_meta.yml` keys, the `vulnerability` schema, a French or Spanish page without an English one, broken internal links and images, and the `TabItem` pitfall. `npm run format:check` covers the repository configuration only: Prettier skips `docs/` because it breaks MDX components.
 
 CI (`.github/workflows/ci.yml`) runs both. Pull request titles follow Conventional Commits. See [CONTRIBUTING.md](CONTRIBUTING.md).

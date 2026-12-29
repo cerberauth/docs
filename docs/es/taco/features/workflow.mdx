@@ -1,0 +1,258 @@
+---
+title: Flujo de registro de clientes
+description: Flujo de aprobación controlado por políticas para registros de clientes OIDC y SAML, con revisión humana, conjuntos de cambios y plantillas. Solo en el plan Business.
+sidebar:
+  order: 5
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+<Aside type="caution">Disponible solo en el **plan Business**.</Aside>
+
+El flujo de registro de clientes controla el aprovisionamiento de clientes OIDC y SAML mediante un motor de políticas de tres niveles con revisión humana opcional. Los clientes pasan por un ciclo de vida definido antes de escribirse en el proveedor externo (Ory Hydra, Auth0, Entra ID, RFC 7592).
+
+## Estados del ciclo de vida
+
+```
+Draft → Pending Review → Active
+                ↓               ↑
+        Changes Requested → (resubmit)
+                ↓
+            Rejected  (terminal — new submission required)
+
+Active → Suspended  (reversible, config preserved)
+Active → Deprecated (end-of-life signal, still functional)
+```
+
+| Estado                | Quién puede actuar                 | Notas |
+| --------------------- | ---------------------------------- | ----- |
+| **Draft**             | Miembro del equipo                 | Privado; los revisores no lo ven |
+| **Pending Review**    | Sistema / revisor                  | El motor de políticas se ejecuta al enviarlo |
+| **Changes Requested** | Revisor                            | El equipo lo reenvía directamente a Pending Review |
+| **Active**            | Sistema / revisor                  | Aprovisionado en el proveedor externo |
+| **Rejected**          | Revisor / motor de políticas       | Incumplimiento de un límite estricto; hay que enviar uno nuevo |
+| **Suspended**         | Revisor o administrador de la organización | Reversible; se conserva la configuración activa. Se desactiva en el proveedor de identidad cuando este lo admite (Keycloak, Okta, Entra ID) |
+| **Deprecated**        | Revisor o administrador de la organización | El cliente sigue funcionando; se avisa a los equipos de que migren |
+
+## Modelo de políticas
+
+Tres niveles, cada uno un subconjunto estricto del nivel superior.
+
+### Nivel 1: política de la plataforma (límites estrictos globales)
+
+La definen los administradores de la instancia en **Settings → Instance → Platform Policy**.
+
+Los incumplimientos provocan un **rechazo inmediato**, sin revisión humana.
+
+| Campo                        | Tipo       | Efecto |
+| ---------------------------- | ---------- | ------ |
+| `blockedGrantTypes`          | `string[]` | Se rechaza cualquier envío que solicite estos tipos de concesión |
+| `reservedScopePrefixes`      | `string[]` | Se rechazan los scopes que empiecen por estos prefijos (por ejemplo, `"platform:"`) |
+| `maxAccessTokenLifetimeSecs` | `number?`  | Tope de la vida útil de los tokens para todos los equipos |
+
+```json
+{
+  "blockedGrantTypes": ["implicit", "password"],
+  "reservedScopePrefixes": ["platform:", "internal:"],
+  "maxAccessTokenLifetimeSecs": 86400
+}
+```
+
+### Nivel 2: perfil de política de equipo (límites por equipo)
+
+Lo crean los administradores de la organización en **Settings → Organization → Policy Profiles** y después se asigna a los equipos.
+
+Los envíos que quedan fuera de estos límites pasan a **revisión humana** (ni se aprueban automáticamente ni se rechazan).
+
+#### Restricciones de un perfil OIDC
+
+```json
+{
+  "type": "oidc",
+  "allowedGrantTypes": ["authorization_code", "refresh_token"],
+  "approvedScopes": ["openid", "profile", "email", "offline_access"],
+  "redirectUriPatterns": [
+    "https://*.example.com/*",
+    "https://app.myco.io/callback"
+  ],
+  "requirePkce": true,
+  "maxAccessTokenLifetimeSecs": 3600,
+  "maxRefreshTokenLifetimeSecs": 2592000
+}
+```
+
+| Campo                         | Descripción |
+| ----------------------------- | ----------- |
+| `type`                        | Debe ser `"oidc"` |
+| `allowedGrantTypes`           | Subconjunto permitido de tipos de concesión |
+| `approvedScopes`              | Scopes permitidos (coincidencia exacta) |
+| `redirectUriPatterns`         | Patrones glob; `*` coincide dentro de un segmento de la ruta y `**` a través de varios segmentos |
+| `requirePkce`                 | Si es `true`, los envíos sin PKCE pasan a revisión |
+| `maxAccessTokenLifetimeSecs`  | Tope por equipo (debe ser ≤ el tope de la plataforma) |
+| `maxRefreshTokenLifetimeSecs` | Tope de los refresh tokens por equipo |
+
+#### Restricciones de un perfil SAML
+
+```json
+{
+  "type": "saml",
+  "allowedAcsUrlPatterns": ["https://*.example.com/saml/acs"],
+  "allowedEntityIdPatterns": ["urn:example:*"],
+  "releasableAttributes": ["email", "name", "groups"],
+  "requiredSignatureAlgorithm": "rsa-sha256"
+}
+```
+
+| Campo                        | Descripción |
+| ---------------------------- | ----------- |
+| `type`                       | Debe ser `"saml"` |
+| `allowedAcsUrlPatterns`      | Patrones glob de las URL de ACS permitidas |
+| `allowedEntityIdPatterns`    | Patrones glob de los entity ID permitidos (omítelo para permitir todos) |
+| `releasableAttributes`       | Nombres de atributos que puede solicitar el SP |
+| `requiredSignatureAlgorithm` | `"rsa-sha256"` o `"rsa-sha512"` |
+
+### Nivel 3: configuración del cliente
+
+Lo que envía el equipo. Se aprueba automáticamente cuando queda por completo dentro de los límites del nivel 2. Pasa a revisión humana cuando queda fuera de ellos. Se rechaza de inmediato ante cualquier incumplimiento del nivel 1.
+
+## Aprobación automática frente a revisión humana
+
+```
+Submit config
+      │
+      ▼
+Platform policy check
+      │
+      ├─ violation → Rejected immediately (no review queue entry)
+      │
+      ▼
+Team profile check
+      │
+      ├─ no profile assigned → Needs review
+      ├─ config outside profile → Needs review (violations listed in review request)
+      │
+      └─ config within profile → Auto-approved → Active
+                                  (external provider provisioned immediately)
+```
+
+## Plantillas
+
+Hay dos tipos de plantillas, con comportamientos distintos.
+
+### Plantillas de framework (configuración de partida)
+
+Al crear un registro, el formulario ofrece un **selector de plantillas** alimentado por el registro [cerberauth/nacho](https://github.com/cerberauth/nacho/tree/main/data/templates): más de 67 plantillas que cubren frameworks y plataformas habituales (React, Next.js, Django, Spring Boot, Go, etc.).
+
+Al elegir una plantilla de framework se **rellena previamente** la configuración del cliente:
+
+- Tipos de concesión (por ejemplo, `authorization_code + pkce` para las SPA)
+- Método de autenticación en el endpoint de token (por ejemplo, `none` para clientes públicos)
+- Scopes solicitados (por ejemplo, `openid profile email`)
+
+Las plantillas de framework son **solo configuraciones de partida**: el registro se crea igualmente como **Draft** y sigue el ciclo de revisión normal. Las URI de redirección y los demás campos propios de la aplicación deben rellenarse antes de enviarlo.
+
+La lista de plantillas se obtiene del repositorio nacho y se guarda en caché 24 horas.
+
+### Plantillas de organización o de instancia (vía rápida)
+
+Las plantillas de organización y de instancia se saltan por completo la evaluación de políticas. Un envío basado en una de ellas se **aprueba automáticamente de inmediato** sin entrar en la cola de revisión.
+
+Las crean:
+
+- **Los administradores de la instancia**: plantillas globales visibles para todas las organizaciones (por ejemplo, "SPA with PKCE", "M2M Client Credentials")
+- **Los administradores de la organización**: plantillas de su organización para sus propios equipos
+
+Se gestionan en **Settings → Organization → Templates** (de la organización) o en **Settings → Instance → Templates** (globales).
+
+## Recoger el secreto del cliente
+
+Un revisor aprueba el registro, pero quien usa el cliente es el solicitante, así que el secreto que devuelve el proveedor al crear el cliente se guarda para el solicitante: cifrado, durante 7 días. El solicitante lo muestra una sola vez desde la página del registro (**Show the client secret**) o, si usa la API, con `POST /registrations/{id}/actions/reveal-secret`. La recogida queda auditada y elimina el valor guardado. Después, o una vez caducado (o si el proveedor no devolvió ninguno), rota el secreto del cliente.
+
+## Conjuntos de cambios
+
+Las actualizaciones de configuración de un cliente **Active** pasan por un conjunto de cambios en paralelo. La configuración activa sigue funcionando durante la revisión.
+
+1. Un miembro del equipo abre el registro del cliente y hace clic en **Propose Change**.
+2. El motor de políticas se ejecuta sobre la nueva configuración.
+3. Si se aprueba automáticamente: el proveedor se actualiza de forma atómica.
+4. Si requiere revisión: se crea una solicitud de revisión; la configuración activa no cambia hasta que un revisor la apruebe.
+5. Aprobado → sustitución atómica en el proveedor externo. Rechazado → la configuración activa no cambia.
+
+Solo puede haber un conjunto de cambios abierto por cliente. Enviar uno nuevo sustituye al que estuviera pendiente.
+
+Editar desde su página **Applications** un cliente gestionado por el flujo hace lo mismo: la edición se convierte en un conjunto de cambios (que se aplica de inmediato solo si la política lo aprueba automáticamente) en lugar de ir directamente al proveedor. Los clientes suspendidos y obsoletos no se pueden editar.
+
+La misma regla rige para cualquier otra escritura en un cliente gestionado por el flujo, la haga quien la haga (administradores de la instancia incluidos):
+
+- **Clone** se rechaza: la copia se saltaría la política y la revisión. Propón en su lugar un registro nuevo.
+- **Rotate secret** solo se permite mientras el registro está en Active.
+- **Delete** elimina el cliente y pasa su registro a Deprecated en el mismo paso, para que no quede como Active un cliente que ya no existe.
+- **New client** (crear un cliente directamente, sin registro) está desactivado mientras el flujo está activado, salvo para los administradores de la instancia. Define `CLIENT_DIRECT_CREATION=true` para que los propietarios y administradores de la organización puedan volver a crear clientes directamente.
+
+## Guía de configuración
+
+<Steps>
+
+1. **Define la política de la plataforma (administrador de la instancia)**
+
+   Ve a **Settings → Instance → Platform Policy**. Añade los tipos de concesión bloqueados (por ejemplo, `implicit`, `password`) y los prefijos de scope reservados (por ejemplo, `platform:`, `admin:`). Guarda: se aplica de inmediato a todos los envíos futuros.
+
+2. **Crea un perfil de política (administrador de la organización)**
+
+   Ve a **Settings → Organization → Policy Profiles → New Profile**. Elige el tipo de cliente (`oidc` o `saml`) e introduce las restricciones en JSON (consulta el formato arriba). Guarda: se crea la versión 1.
+
+   Para cambiar las restricciones más adelante, abre el perfil y haz clic en **New Version**. Los clientes activos que hacen referencia a la versión anterior no se ven afectados; solo los envíos nuevos usan la versión nueva.
+
+3. **Asigna el perfil a un equipo (administrador de la organización)**
+
+   Ve a **Settings → Organization → Teams → [nombre del equipo] → Policy**. Selecciona el perfil para los clientes OAuth2/OIDC y/o para los clientes SAML. Guarda.
+
+   Los equipos sin perfil asignado siempre pasan a revisión humana.
+
+4. **Añade revisores (administrador de la organización)**
+
+   Ve a **Settings → Organization → Members**. Busca al miembro y cambia su rol a **Reviewer**. Los revisores ven la **Review Queue** en la barra lateral.
+
+   Los administradores de la instancia (`users.role = 'admin'`) siempre pueden revisar, pertenezcan o no a la organización.
+
+5. **Envía un cliente (miembro del equipo)**
+
+   Ve a **Registrations → New Registration**. Opcionalmente, elige una plantilla de framework (por ejemplo, "React SPA", "Next.js App") para rellenar los tipos de concesión, el método de autenticación y los scopes, o sáltala para empezar con una configuración en blanco. Elige el tipo de cliente, escribe un nombre y haz clic en **Create Draft**.
+
+   Rellena los campos propios de la aplicación (URI de redirección, audiencia, etc.) y haz clic en **Submit for Review**. Si se aprueba automáticamente, el cliente queda activo de inmediato. Si pasa a revisión, el estado muestra **Pending Review**.
+
+</Steps>
+
+## Cola de revisión
+
+Los revisores acceden a los envíos pendientes en `/review` (**Open**; **All** para los ya resueltos). Un registro muestra toda su configuración propuesta y un conjunto de cambios, los campos que modifica respecto al cliente activo; ambos muestran el resultado de la evaluación de la política (qué campos han provocado la revisión y por qué) y un hilo de comentarios al que pueden contribuir los revisores. Rechazar o pedir cambios exige un motivo.
+
+| Acción              | Resultado |
+| ------------------- | --------- |
+| **Approve**         | El cliente se aprovisiona en el proveedor externo; estado → Active |
+| **Request Changes** | Estado → Changes Requested; se envía el motivo al equipo |
+| **Reject**          | Estado → Rejected (definitivo); se registra el motivo |
+
+Si el proveedor de identidad rechaza un registro o conjunto de cambios aprobado, permanece en la cola como **failed** con el error del proveedor, y un revisor puede pulsar **Run again**. El registro sigue en Pending Review (o su configuración activa no cambia) hasta que se consiga.
+
+Los revisores no pueden aprobar, rechazar ni pedir cambios en un registro o conjunto de cambios que hayan enviado ellos mismos: tiene que hacerlo otro revisor. Las aprobaciones automáticas de la política no se ven afectadas.
+
+<Aside type="caution">
+  Suspender un cliente **lo desactiva en el proveedor de identidad** con
+  Keycloak (`enabled` del cliente), Okta (aplicación desactivada) y Microsoft
+  Entra ID (service principal desactivado), y reactivarlo lo vuelve a activar.
+  Si el proveedor lo rechaza, el estado no cambia. Los servidores de Auth0, Ory
+  Hydra, AWS Cognito y RFC 7592 no tienen forma de desactivar un cliente: en
+  ellos, Suspended solo se registra en Taco y el cliente sigue emitiendo tokens,
+  así que desactívalo o elimínalo en el proveedor para cortarle el acceso.
+  **Deprecated** nunca desactiva el cliente.
+</Aside>
+
+## Referencia de roles
+
+| Rol               | Puede enviar | Puede revisar | Puede gestionar perfiles | Puede definir la política de la plataforma |
+| ----------------- | ---------- | ---------- | ------------------- | ----------------------- |
+| Member            | ✓          | —          | —                   | —                       |
+| Reviewer          | ✓          | ✓          | —                   | —                       |
+| Org Admin / Owner | ✓          | ✓          | ✓ (de su organización) | —                    |
+| Instance Admin    | ✓          | ✓          | ✓ (globales y de organización) | ✓            |

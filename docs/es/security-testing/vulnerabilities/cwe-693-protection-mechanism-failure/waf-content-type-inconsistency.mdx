@@ -1,0 +1,42 @@
+---
+title: "Filtrado del WAF incoherente entre tipos de contenido"
+description: "El WAF bloquea una carga en la cadena de consulta pero la deja pasar con otros tipos de contenido o codificaciones como JSON, multipart o gzip."
+vulnerability:
+  finding: "waf-content-type-inconsistency"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-693: Protection Mechanism Failure","href":"https://cwe.mitre.org/data/definitions/693.html"}]
+  checks: {"proxyaudit":["proxy.waf.content_type_consistency"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["waf","input-validation"]
+---
+El WAF bloquea una carga en la cadena de consulta pero la deja pasar con otros tipos de contenido o codificaciones como JSON, multipart o gzip.
+
+## Ejemplo
+
+El WAF inspecciona la cadena de consulta, y la misma carga enviada como JSON o multipart pasa:
+
+```bash
+curl "https://app.example.com/search?q=<script>alert(1)</script>"              # 403
+curl -X POST https://app.example.com/search -H "Content-Type: application/json" \
+  -d '{"q":"<script>alert(1)</script>"}'                                          # 200
+```
+
+## ¿Cuál es el impacto?
+
+A un atacante le basta con entregar la carga con el tipo de contenido que el filtro no inspecciona.
+
+## ¿Cómo detectarla?
+
+Entrega cada carga básica en la cadena de consulta y en cuerpos de petición `application/x-www-form-urlencoded`, `application/json`, `multipart/form-data`, `text/plain` y codificados con gzip (`Content-Encoding: gzip`), cada uno evaluado contra su propio control benigno (se descarta una forma de entrega en la que se rechace la petición de control). Una carga bloqueada en una forma de entrega pero admitida en otra significa que el filtro solo inspecciona los tipos de contenido y codificaciones que analiza.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Activa la inspección del cuerpo de la petición para todos los tipos de contenido que acepte el backend (incluidos los analizadores de JSON y multipart y la descompresión de cuerpos codificados), y rechaza los tipos de contenido y codificaciones que la aplicación no necesite.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-693-protection-mechanism-failure/waf-content-type-inconsistency/) para ver el impacto y cómo la detecta cada herramienta.

@@ -1,0 +1,20 @@
+---
+title: map
+description: Genera o actualiza el mapeo de campos CMF -> destino.
+---
+
+Carga un `mapping.yaml` existente (o empieza uno nuevo) y define su destino y su ID de conexión. Los campos personalizados que un mapeo automático no puede ubicar con seguridad (la mayoría de las veces, claves de `app_metadata`) se señalan en `manual_steps` para que una persona los confirme, en lugar de adivinarlos. Para ver todas las secciones que puede contener `mapping.yaml`, incluidos los campos de destino, las estrategias de ID y los hooks, consulta [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/).
+
+## Uso
+
+```sh
+iamigrate map --mapping mapping.yaml --target auth0 --connection-id con_xxx
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--mapping` | Ruta de `mapping.yaml` (predeterminada `mapping.yaml`) |
+| `--target` | Nombre del conector de destino: `auth0` \| `kratos` (obligatoria) |
+| `--connection-id` | ID de la conexión de destino (conexión de base de datos de Auth0) |

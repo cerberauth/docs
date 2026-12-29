@@ -1,0 +1,176 @@
+---
+title: Desplegar en Kubernetes
+description: Ejecuta SCIMply en Kubernetes con la configuración en un Secret, un Deployment, un Service y un Ingress. Incluye sondas y notas sobre el escalado.
+sidebar:
+  order: 2
+---
+
+import { Aside } from '@/components/docs'
+
+SCIMply no tiene un chart de Helm oficial. Es un único contenedor sin estado, así que bastan unos pocos manifiestos sencillos. Los siguientes son un punto de partida que debes adaptar, no una distribución probada.
+
+<Aside type="note">
+  Ejecuta SCIMply con un almacén en base de datos (PostgreSQL, MySQL o MongoDB)
+  cuando uses más de una réplica o quieras que los datos sobrevivan a un
+  reinicio. El almacén en memoria guarda los datos en cada pod.
+</Aside>
+
+## Configuración y secretos
+
+El archivo de configuración contiene la cadena de conexión de la base de datos, y SCIMply no expande variables de entorno dentro de él. Guarda el archivo completo en un Secret. El bearer token va en un Secret aparte que se expone como variable de entorno, que lee `auth.token_env`.
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: scimply-config
+type: Opaque
+stringData:
+  config.yaml: |
+    server:
+      addr: ":8080"
+      base_path: "/scim/v2"
+      base_url: "https://scim.example.com/scim/v2"
+    log:
+      format: json
+    audit:
+      type: json
+      output: stdout
+    auth:
+      type: bearer_token
+      token_env:
+        - SCIM_TOKEN
+    store:
+      type: postgres
+      postgres:
+        dsn: "postgres://scim:change-me@postgres.db.svc:5432/scimdb?sslmode=require"
+        auto_migrate: true
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: scimply-token
+type: Opaque
+stringData:
+  token: replace-with-a-long-random-token
+```
+
+No subas al repositorio estos archivos con valores reales. Créalos desde tu gestor de secretos, o con Sealed Secrets o External Secrets.
+
+## Deployment y Service
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scimply
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: scimply
+  template:
+    metadata:
+      labels:
+        app: scimply
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: scimply
+          image: ghcr.io/cerberauth/scimply:v1
+          args: ["serve", "-c", "/etc/scimply/config.yaml"]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SCIM_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: scimply-token
+                  key: token
+          volumeMounts:
+            - name: config
+              mountPath: /etc/scimply
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: config
+          secret:
+            secretName: scimply-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scimply
+spec:
+  selector:
+    app: scimply
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+```
+
+Notas sobre este manifiesto:
+
+- **Las sondas usan TCP.** No hay endpoint de estado y los endpoints de descubrimiento necesitan el bearer token, así que una sonda HTTP obtendría `401`.
+- **El sistema de archivos raíz es de solo lectura.** El registro de auditoría va a stdout, así que SCIMply no escribe archivos. No definas `audit.output` con una ruta salvo que montes un volumen con permisos de escritura.
+- **`terminationGracePeriodSeconds`** es por defecto de 30 segundos, igual que `server.shutdown_timeout`. Auméntalo si aumentas el tiempo de espera.
+- **Las cifras de recursos son orientativas.** Mídelas con tu propio volumen de datos.
+
+## Ingress
+
+Exponlo a través de tu controlador de ingress con TLS. El proveedor de identidad llama a la URL pública, así que debe coincidir con `server.base_url`.
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: scimply
+spec:
+  tls:
+    - hosts: [scim.example.com]
+      secretName: scim-example-com-tls
+  rules:
+    - host: scim.example.com
+      http:
+        paths:
+          - path: /scim/v2
+            pathType: Prefix
+            backend:
+              service:
+                name: scimply
+                port:
+                  name: http
+```
+
+Añade limitación de tasa y una lista de direcciones permitidas de tu proveedor de identidad con las anotaciones o políticas de tu controlador, porque SCIMply no ofrece ninguna de las dos cosas.
+
+## Escalado y actualizaciones
+
+- **Réplicas.** Con un almacén en base de datos el servicio no tiene estado, así que escala horizontalmente. Todas las réplicas deben usar la misma base de datos y los mismos tokens.
+- **Actualizaciones progresivas.** SCIMply termina las solicitudes en curso al recibir `SIGTERM`, así que la actualización progresiva predeterminada es segura.
+- **Rotar el token.** Añade el token nuevo como una entrada adicional de `token_env`, renueva los pods, actualiza el proveedor de identidad y después quita el antiguo. Consulta [Autenticación y seguridad](/es/docs/scimply/guides/authentication-and-security/#rotar-un-token).
+- **Los cambios de configuración** requieren reiniciar los pods, porque SCIMply lee su configuración una sola vez al arrancar.

@@ -1,0 +1,50 @@
+---
+title: "Introspección de GraphQL activada"
+description: "La introspección de GraphQL es una funcionalidad que permite a los clientes consultar el esquema del servidor. Puede usarse para descubrir el esquema y los tipos, pero los atacantes también pueden usarla para conocer detalles de la implementación del servidor y encontrar posibles vulnerabilidades."
+vulnerability:
+  finding: "graphql-introspection"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["graphql.introspection_enabled"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["graphql"]
+---
+La introspección de GraphQL es una funcionalidad que permite a los clientes consultar el esquema del servidor. Puede usarse para descubrir el esquema y los tipos, pero los atacantes también pueden usarla para conocer detalles de la implementación del servidor y encontrar posibles vulnerabilidades.
+
+## Ejemplo
+
+Una sola consulta devuelve el esquema completo, incluidos tipos y campos no documentados:
+
+```bash
+curl -s https://api.example.com/graphql -H "Content-Type: application/json" \
+  -d '{"query":"{ __schema { types { name fields { name } } } }"}'
+```
+
+## ¿Cuál es el impacto?
+
+Los posibles impactos de seguridad de la introspección de GraphQL son importantes y pueden incluir:
+* **Divulgación de información**: los atacantes pueden usar la introspección para conocer detalles de la implementación del servidor, como los tipos, campos y argumentos, lo que puede derivar en divulgación de información y posibles vulnerabilidades de seguridad.
+* **Enumeración del esquema**: la introspección puede usarse para enumerar el esquema y descubrir campos ocultos u obsoletos, que pueden aprovecharse para preparar ataques dirigidos o explotar vulnerabilidades.
+* **Configuración de seguridad incorrecta**: una introspección mal configurada puede exponer información sensible o detalles internos de la implementación, lo que da lugar a configuraciones de seguridad incorrectas y posibles riesgos.
+* **Exposición de datos**: la introspección puede revelar estructuras de datos sensibles, como tablas, campos o relaciones de la base de datos, que pueden explotarse para acceder a los datos o manipularlos sin autorización.
+
+## ¿Cómo detectarla?
+
+Si quieres probar solo la vulnerabilidad "Introspección de GraphQL activada", puedes usar el siguiente comando:
+
+```bash
+vulnapi scan graphql [url] --scans graphql.introspection_enabled
+```
+
+## ¿Cómo remediarla?
+
+Para remediar las vulnerabilidades de introspección de GraphQL, puedes seguir estos pasos:
+* **Desactiva la introspección**: desactívala en los entornos de producción para impedir que los atacantes consulten el esquema y descubran información sensible o posibles vulnerabilidades de seguridad.
+* **Limita el acceso**: restringe las consultas de introspección a usuarios o aplicaciones autorizados, y asegúrate de que solo las entidades de confianza puedan consultar el esquema y acceder a los detalles internos de la implementación.
+
+## Referencias
+
+- [Introspección en GraphQL](https://graphql.org/learn/introspection/)
+- [PortSwigger - GraphQL Introspection enabled](https://portswigger.net/kb/issues/00200512_graphql-introspection-enabled)

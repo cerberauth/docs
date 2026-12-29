@@ -1,0 +1,49 @@
+---
+title: "Listado de directorios activado"
+description: "Un servidor web devuelve un índice de los archivos de un directorio en lugar de una página o un error."
+vulnerability:
+  finding: "directory-listing"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-548: Exposure of Information Through Directory Listing","href":"https://cwe.mitre.org/data/definitions/548.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.directory_listing"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+El listado de directorios, o autoindex, hace que el servidor responda a una petición sobre un directorio con la lista de sus archivos. Los directorios de recursos estáticos, de subidas y de archivos son donde suele encontrarse.
+
+## Ejemplo
+
+La URL de un directorio devuelve su contenido en lugar de una página:
+
+```http
+GET /uploads/ HTTP/1.1
+
+HTTP/1.1 200 OK
+<title>Index of /uploads</title>
+<a href="backup-2024.sql.gz">backup-2024.sql.gz</a>
+<a href="passwords.xlsx">passwords.xlsx</a>
+```
+
+## ¿Cuál es el impacto?
+
+Archivos que la aplicación nunca enlazó, como copias de seguridad, exportaciones y versiones antiguas, se pueden descubrir y descargar.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI incluye Directory Listing en sus [vulnerabilidades de API](/es/docs/vulnapi/vulnerabilities/), pero todavía no tiene un escaneo automático para ella. Pruébala manualmente.
+
+### Con ProxyAudit
+
+Sondea rutas habituales de recursos estáticos (`/`, `/static/`, `/assets/`, `/files/`, `/public/`, `/uploads/`) en busca de listados de directorios tipo autoindex.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Desactiva el autoindex de directorios (`autoindex off;` en nginx, `Options -Indexes` en Apache) en todos los location de archivos estáticos, y no guardes bajo un directorio servido archivos que deban seguir siendo privados.

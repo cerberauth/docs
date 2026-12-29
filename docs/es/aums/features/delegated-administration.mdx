@@ -1,0 +1,124 @@
+---
+title: Administración delegada
+description: Da a cada uno de tus clientes una consola de administración limitada a sus propios usuarios, con la restricción impuesta por el proveedor de identidad.
+sidebar:
+  order: 8
+---
+
+import { Aside } from '@/components/docs'
+
+Cuando usas AUMS sobre tu proveedor de identidad para varios clientes, cada cliente puede tener su propia organización de AUMS que gestiona **solo sus propios usuarios**. Tú (el operador, como administrador de la instancia) **vinculas** cada organización a un tenant del directorio; a partir de ahí, es el propio proveedor quien filtra:
+
+| Proveedor   | Se vincula a                                                                                                          | Cómo se limitan los usuarios                     |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Auth0       | una **organización** de Auth0                                                                                         | sus miembros; los usuarios nuevos se unen a ella |
+| Keycloak    | una **organización** de Keycloak (Keycloak 26+) o un **grupo**                                                        | sus miembros; los usuarios nuevos se unen        |
+| SuperTokens | un **tenant**                                                                                                         | los usuarios del tenant; los nuevos se registran en él |
+| Firebase    | un **tenant** de Identity Platform                                                                                    | los usuarios del tenant; los nuevos se crean en él |
+| Entra ID    | una **unidad administrativa** o un **grupo**                                                                          | sus miembros; los usuarios nuevos se unen        |
+| Ory         | una **organización** de Ory Network, o un valor **tenant** de los metadatos de administración de las identidades (Kratos autoalojado) | sus identidades; las nuevas se unen |
+| Cognito     | un **grupo** del user pool                                                                                            | sus usuarios; los usuarios nuevos se unen a él   |
+
+Los proveedores SCIM y Better Auth no admiten la vinculación: sus organizaciones ven el directorio completo, o nada en modo estricto. El plugin admin de Better Auth no puede filtrar sus usuarios por organización.
+
+## Vincular una organización
+
+Como administrador de la instancia, abre **Settings → Organization → Provider** en la organización y rellena la vinculación:
+
+- **ID de organización de Auth0**: `org_…`, del panel de Auth0 (Organizations). La aplicación de la Management API necesita además `read:organizations`, `read:organization_members`, `create:organization_members` y `read:users`.
+- **ID de organización de Keycloak** o **ID de grupo de Keycloak**, uno de los dos: el id que aparece en la consola de administración de Keycloak. Las organizaciones necesitan `manage-organizations` (para añadir usuarios nuevos) y `view-users`; los grupos necesitan `manage-users`.
+- **ID de tenant de SuperTokens**: el tenant debe permitir el registro con correo y contraseña (`firstFactors` que incluya `emailpassword`).
+- **ID de tenant de Identity Platform**: el id de tenant que aparece en la consola de Google Cloud (Identity Platform → Tenants). Los tenants solo existen con **Google Cloud Identity Platform** (con la multitenencia activada): un proyecto de Firebase normal no tiene ninguno y sus usuarios no se pueden vincular. La cuenta de servicio necesita el rol `Firebase Authentication Admin` (`firebaseauth.users.*`, y `firebaseauth.configs.get` para leer los tenants). Los usuarios de un tenant son invisibles para una organización sin vinculación.
+- **ID de unidad administrativa de Entra** o **ID de grupo de Entra**, uno de los dos: el id de objeto que aparece en el centro de administración de Entra. El registro de aplicación necesita `User.Read.All`, además de `AdministrativeUnit.ReadWrite.All` (unidades) o `GroupMember.ReadWrite.All` (grupos) para añadir usuarios nuevos. Los grupos anidados de un grupo cuentan como miembros. Los endpoints de miembros no tienen búsqueda ni filtros: AUMS lee hasta 2.000 miembros y los busca y filtra él mismo, y la fecha del último inicio de sesión solo se muestra cuando Graph la devuelve para los miembros.
+- **ID de organización de Ory** (Ory Network, organizaciones B2B) o **tenant de Ory** (Kratos autoalojado, que no tiene organizaciones), uno de los dos. La organización la filtra la API de administración de Ory. El tenant es la clave `tenant` de `metadata_admin` de cada identidad (`{"tenant": "customer1"}`): AUMS la define en las identidades que crea y encuentra las existentes leyendo hasta 10.000 identidades, así que en directorios grandes es preferible usar organizaciones. Define `metadata_admin.tenant` en las identidades que ya tengas con la API de administración de Kratos.
+- **Nombre del grupo de Cognito**: un grupo del user pool. El usuario de IAM necesita además `cognito-idp:ListUsersInGroup`, `cognito-idp:AdminListGroupsForUser` y `cognito-idp:AdminAddUserToGroup` (consulta la [configuración de Cognito](/es/docs/aums/providers/cognito/)). `ListUsersInGroup` no tiene búsqueda ni filtros: AUMS lee hasta 2.000 miembros y los busca y filtra él mismo.
+- **Límite de usuarios** (opcional): se rechaza crear más usuarios que este número en el tenant, tanto desde el formulario como desde la importación CSV y la API.
+
+Solo los administradores de la instancia pueden cambiar estos campos: un propietario de organización los ve en modo de solo lectura, así que un cliente nunca puede trasladar su organización a otro tenant.
+
+Una vez vinculada, todo lo que hacen los administradores de la organización queda limitado al tenant: la lista de usuarios con su búsqueda, filtros y exportación, la página de un usuario y todas las acciones sobre él, la importación CSV, las cifras del panel, las aprobaciones y las claves de la [API REST](/es/docs/aums/api/) de esa organización. Un usuario de otro tenant aparece como **no encontrado**. En la página Organizations solo ven su propia organización del IdP (sus miembros e invitaciones) y no pueden crear ni eliminar organizaciones.
+
+<Aside type="note">
+  Los miembros de organizaciones de Auth0, de grupos de Keycloak y de grupos de
+  Cognito no tienen búsqueda ni filtros en las API de los proveedores: AUMS lee
+  hasta 2.000 miembros y los busca, filtra y ordena él mismo. Más allá de esa
+  cifra, la página Users indica que la lista está incompleta. Los **registros de
+  auditoría** de los proveedores no se pueden filtrar por tenant: una
+  organización vinculada ve los eventos de un usuario desde la pestaña Activity
+  de ese usuario, no desde la página Audit Logs.
+</Aside>
+
+## Roles de administrador del cliente
+
+Invita a los administradores de un cliente a su organización (**Settings → Members**) con uno de los roles de tenant. Verán una consola sobre sus propios usuarios: **Users**, **Team** (los miembros e invitaciones de su organización del IdP), **Approvals** cuando las eliminaciones requieran aprobación y el **registro de auditoría** de su organización. Los ajustes de la instancia, los ajustes del proveedor, los webhooks, el acceso a la API, la lista de organizaciones del IdP y los registros de auditoría del proveedor están ocultos, y sus funciones de servidor rechazan estos roles. No se les muestran los detalles internos del proveedor (nombres de conexiones, identidades en bruto, app metadata).
+
+| Permiso                                                                      | Owner | Admin | Member | Tenant admin | Tenant support | Tenant viewer |
+| ---------------------------------------------------------------------------- | :---: | :---: | :----: | :----------: | :------------: | :-----------: |
+| Leer usuarios (`user:read`)                                                  |   ✓   |   ✓   |   ✓    |      ✓       |       ✓        |       ✓       |
+| Crear (`user:create`), editar perfiles (`user:update`)                       |   ✓   |   ✓   |        |      ✓       |                |               |
+| Bloquear y desbloquear (`user:block`)                                        |   ✓   |   ✓   |        |      ✓       |       ✓        |               |
+| Eliminar (`user:delete`)                                                     |   ✓   |       |        |      ✓       |                |               |
+| Contraseñas, MFA, identidades (`user:credentials`)                           |   ✓   |   ✓   |        |              |                |               |
+| Correos de restablecimiento y verificación, cerrar todas las sesiones (`user:support`) |   ✓   |   ✓   |        |      ✓       |       ✓        |               |
+| Roles (`user:roles`), metadatos (`user:metadata`)                            |   ✓   |   ✓   |        |      ✓       |                |               |
+| Importar (`user:import`), exportar (`user:export`)                           |   ✓   |   ✓   |        |      ✓       |                |               |
+| Detalles internos del proveedor (`user:raw`), registros de auditoría del proveedor |   ✓   |   ✓   |   ✓    |              |                |               |
+| Equipo: leer (`idp-organization:read`)                                       |   ✓   |   ✓   |   ✓    |      ✓       |       ✓        |       ✓       |
+| Equipo: invitar y eliminar miembros (`tenant:members`)                       |   ✓   |   ✓   |        |      ✓       |                |               |
+| Registro de auditoría (`admin-audit:read`)                                   |   ✓   |   ✓   |   ✓    |      ✓       |       ✓        |               |
+| Ajustes (`settings:write`)                                                   |   ✓   |       |        |              |                |               |
+
+`user:write` sigue existiendo como la unión de los permisos de usuario anteriores (salvo la eliminación), para los roles y los [tokens de API](/es/docs/aums/api/) que lo tienen.
+
+Un rol de tenant nunca actúa sobre alguien con más acceso en AUMS dentro de la misma organización (se compara por correo): el soporte del tenant no puede bloquear a un administrador del tenant, y ningún rol de tenant puede actuar sobre el personal del operador ni sobre un administrador de la instancia.
+
+### Miembros de su propia organización
+
+Un administrador del tenant puede invitar y eliminar a los **miembros de AUMS** de su organización (**Settings → Members**), solo con roles de tenant. El servidor rechaza, diga lo que diga la solicitud:
+
+- invitar con el rol `owner`, `admin`, `member` o con un rol de tenant superior al propio (admin > support > viewer), o cambiar a alguien a uno de esos roles;
+- cambiar, eliminar o cancelar la invitación de cualquiera que tenga un rol distinto de los roles de tenant o que sea administrador de la instancia: el personal del operador;
+- renombrar o eliminar la organización y sus equipos.
+
+<Aside type="note">
+  La página Members sigue mostrando en sus menús los roles owner, admin y member:
+  se rechazan al elegirlos. Los botones de eliminar y cambiar de rol de la página
+  solo se muestran a propietarios y administradores, así que, hasta que siga los
+  derechos de organización de los roles de tenant, un administrador del tenant
+  puede invitar desde la página y lo demás pasa por las mismas reglas del
+  servidor.
+</Aside>
+
+## Políticas
+
+En **Settings → Policies**, el operador (los administradores de la instancia o el propietario de la organización) define lo que pueden hacer los administradores de la organización, además de su rol. A los administradores de la instancia nunca les afectan estos límites.
+
+- **Eliminar usuarios**: permitido, siempre requiere la [aprobación](/es/docs/aums/features/approvals/) de un segundo administrador, o no permitido. Los tokens de API solo eliminan donde está permitido.
+- **Exportar usuarios** como CSV: activado o desactivado.
+- **Metadatos editables**: qué buckets de metadatos pueden editar.
+- El **límite de usuarios** y los **roles asignables** están en los ajustes del proveedor.
+
+## Inicio de sesión de los administradores de clientes
+
+- **Invitación**: el operador los invita a la organización con un rol de tenant (Settings → Members). Con inicio de sesión por correo y contraseña, definen su contraseña desde la invitación.
+- **A través de tu proveedor de identidad** (OIDC): los administradores de clientes que son usuarios del mismo directorio inician sesión con él. Todavía no se puede obtener su organización y rol a partir de los claims del token; hasta entonces, invítalos una vez con su correo.
+
+En modo estricto, quien inicia sesión sin pertenecer a ninguna organización ve una página **No access yet** en lugar de que se le ofrezca crear una organización, incluso si abre `/onboarding` directamente.
+
+## Modo estricto
+
+```bash
+TENANT_ISOLATION=strict
+```
+
+Con el modo estricto, una organización **sin vincular** no da a sus roles de organización **ningún acceso a los usuarios**, ni siquiera de lectura: listas vacías, usuarios no encontrados y creación rechazada. Los administradores de la instancia nunca tienen límites. Las instalaciones nuevas lo tienen activado (`.env.example`); vincula todas las organizaciones de clientes antes de confiar en él.
+
+Sin el modo estricto, una organización sin vincular ve el directorio completo, como siempre ha hecho AUMS.
+
+### Actualización
+
+Las instancias actualizadas mantienen el modo estricto **desactivado** hasta que lo actives, así que nada cambia al actualizar. Cuando existen varias organizaciones y el modo estricto está desactivado, AUMS registra una advertencia al arrancar. Para pasar al modo estricto:
+
+1. Vincula cada organización de cliente a su tenant (ver arriba).
+2. Define `TENANT_ISOLATION=strict` y reinicia.
+3. Comprueba que las organizaciones que no has vinculado sean las que no deban ver usuarios.

@@ -1,0 +1,49 @@
+---
+title: "Entrada no declarada de la clave de caché"
+description: "Una cabecera de petición cambia la respuesta pero no está declarada en Vary, así que una caché puede servir una variante a una petición que debería haber recibido otra."
+vulnerability:
+  finding: "undeclared-cache-key-input"
+  severity: "Medium"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  checks: {"proxyaudit":["proxy.caching.vary_consistency"],"cache-detective":["cache.vary_key"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching"]
+---
+La cabecera `Vary` declara qué cabeceras de petición debe incluir la caché en su clave. Una entrada que cambia la respuesta pero no está declarada en `Vary` permite que una caché que solo usa en la clave las dimensiones declaradas sirva una variante a una petición que debería haber recibido otra.
+
+## Ejemplo
+
+La respuesta cambia según una cabecera que `Vary` no enumera, así que la caché sirve una misma variante a todo el mundo:
+
+```bash
+curl https://app.example.com/ -H "Accept-Language: fr"     # French page, cached, no Vary: Accept-Language
+curl https://app.example.com/ -H "Accept-Language: en"     # still French
+```
+
+## ¿Cuál es el impacto?
+
+Es una superficie de envenenamiento de caché siempre que el atacante controle la entrada. El caso contrario, una dimensión declarada en `Vary` sin ningún efecto observable, se notifica como Informativa: fragmenta la caché sin ningún beneficio.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+Para `Accept-Encoding`, `Accept-Language`, `User-Agent` y una cabecera personalizada, la comprobación envía una petición que varía solo esa entrada y compara la respuesta con una referencia. Emite peticiones adicionales pero es de solo lectura desde el punto de vista del objetivo, así que no necesita `--aggressive`.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+### Con ProxyAudit
+
+Sondea si `Accept-Encoding`, `Accept-Language` y una cabecera personalizada cambian la respuesta, y lo compara con la cabecera `Vary` declarada.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Declara en `Vary` todas las cabeceras de petición de las que dependa realmente la respuesta, o deja de variar según ellas.

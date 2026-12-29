@@ -1,0 +1,43 @@
+---
+title: "Respuesta sensible sin no-store / no-cache"
+description: "Una respuesta JSON con datos personales o tokens no lleva Cache-Control no-store ni no-cache, así que los navegadores y las cachés compartidas pueden conservarla."
+vulnerability:
+  finding: "sensitive-response-missing-no-store"
+  severity: "High"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.info_disclosure"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching","information-disclosure"]
+---
+Una respuesta con aspecto JSON que contiene datos personales o material de tokens (una dirección de correo, un JWT, un campo `api_key`, `password` o `csrf_token`, un número con forma de tarjeta de crédito, un SSN) sin `Cache-Control: no-store` y `no-cache` a la vez. [OWASP WSTG-ATHN-06](https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/04-Authentication_Testing/06-Testing_for_Browser_Cache_Weaknesses) pide ambas directivas, reforzadas con `must-revalidate`, `max-age=0` y `s-maxage=0` como defensa en profundidad en las páginas sensibles.
+
+## Ejemplo
+
+Una respuesta JSON con datos personales no lleva ninguna directiva para mantenerla fuera de las cachés:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+{"email":"alice@example.com","iban":"FR76..."}
+# missing: Cache-Control: no-store
+```
+
+## ¿Cuál es el impacto?
+
+Los datos sensibles pueden quedar almacenados en el historial del navegador y en cachés intermedias, y otra persona puede leerlos después.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+Se comprueba en todos los recursos rastreados, esté o no autenticada la petición.
+
+```bash
+cache-detective scan --url https://example.com/ --crawl
+```
+
+## ¿Cómo remediarla?
+
+Envía `Cache-Control: no-store, no-cache` en todas las respuestas que contengan datos sensibles, y añade `must-revalidate`, `max-age=0` y `s-maxage=0` en las páginas más sensibles.

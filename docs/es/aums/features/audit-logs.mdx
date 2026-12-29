@@ -1,0 +1,74 @@
+---
+title: Registros de auditoría
+description: Consulta la actividad de los usuarios y los eventos de autenticación. La disponibilidad y el nivel de detalle dependen de tu proveedor de CIAM.
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@/components/docs'
+
+La página Audit Logs tiene dos pestañas:
+
+- **Provider events**: eventos de autenticación y de cuentas procedentes de la propia API de registros del proveedor de CIAM. La disponibilidad y el nivel de detalle dependen del proveedor (ver más abajo); AUMS no los almacena.
+- **Admin actions**: todos los cambios hechos a través de AUMS (creación, actualización, bloqueo y eliminación de usuarios, revocación de sesiones, cambios en organizaciones e invitaciones, ajustes del proveedor), que AUMS registra en su propia base de datos con el administrador que actuó, el destinatario, el resultado, la IP y el user agent. Disponible con todos los proveedores. Nunca se registran contraseñas ni otros secretos, ni tampoco los nombres y correos nuevos: una actualización anota qué campos han cambiado realmente (se omiten los que el formulario envió sin modificar) y, en el caso de blocked y email verified, en qué sentido cambiaron. Bloquear o desbloquear un usuario sin más cambios se registra como **User blocked** o **User unblocked**.
+
+Los administradores de la instancia ven todas las acciones de administración; los miembros de una organización ven las realizadas dentro de su organización activa.
+
+Los eventos del proveedor excluyen los que provoca el propio AUMS, de modo que solo muestran la actividad de los usuarios gestionados: se excluyen las llamadas que AUMS hace con el cliente de administración del proveedor y los inicios de sesión de los administradores de AUMS cuando AUMS inicia sesión a través del tenant gestionado (su `AUTH_CLIENT_ID`). Añade en `AUDIT_LOG_EXCLUDED_CLIENT_IDS`, separados por comas, otros clientes que quieras excluir. Los cambios que hacen los administradores a través de AUMS están en **Admin actions**.
+
+Con Keycloak y Entra ID, cuyas API de registros no permiten excluir un cliente, AUMS descarta estos eventos después de leerlos y lee como máximo 5.000 eventos para construir una página.
+
+## Compatibilidad según el proveedor
+
+| Proveedor   | Eventos del proveedor | Por usuario | Por tipo de evento | Por rango de fechas | Notas                                          |
+| ----------- | :-------------------: | :---------: | :----------------: | :-----------------: | ---------------------------------------------- |
+| Auth0       |          ✅           |     ✅      |         ✅         |         ✅          | Metadatos completos de los eventos.            |
+| Keycloak    |          ✅           |     ✅      |         ✅         |         ✅          | Hay que activar los eventos de Keycloak en el realm. |
+| Entra ID    | ⚠️ Solo inicios de sesión |  ✅      |         —          |         ✅          | Solo eventos de inicio de sesión (correctos o fallidos). |
+| Firebase    |           —           |      —      |         —          |          —          | No disponible: ver más abajo.                  |
+| Cognito     |           —           |      —      |         —          |          —          | No disponible: usa AWS CloudTrail externamente. |
+| SuperTokens |           —           |      —      |         —          |          —          | No disponible.                                 |
+| Ory         |           —           |      —      |         —          |          —          | No disponible.                                 |
+| Better Auth |           —           |      —      |         —          |          —          | No disponible: solo registra sesiones.         |
+| SCIM        |           —           |      —      |         —          |          —          | No disponible: el estándar no tiene registro de eventos. |
+
+Cuando un proveedor no tiene registro de eventos, la pestaña **Provider events** está vacía y la pestaña **History** del usuario muestra en su lugar lo que AUMS ha registrado para ese usuario, y así lo indica. Cuando un proveedor sí tiene registro, History es ese registro y nada más: el registro de auditoría de administración de AUMS solo añade, a un cambio hecho por AUMS, quién lo hizo. **Admin actions** está disponible con todos los proveedores. Los filtros que un proveedor no puede aplicar no se muestran.
+
+## Registros de auditoría de Auth0
+
+Con Auth0, los registros de auditoría están disponibles en `/users/[userId]` (actividad por usuario) y a nivel de organización.
+
+Filtros disponibles:
+
+- **Tipo de evento**: inicio de sesión, cierre de sesión, restablecimiento de contraseña, MFA, limitación de tasa, etc.
+- **Usuario**: filtrar por un usuario concreto
+- **Rango de fechas**: filtrar por fecha de inicio y de fin
+
+Cada evento muestra:
+
+| Campo       | Descripción                                                              |
+| ----------- | ------------------------------------------------------------------------ |
+| Tipo        | Código del evento (por ejemplo, `s` = inicio de sesión correcto, `f` = fallido) |
+| Fecha y hora | Marca de tiempo UTC                                                     |
+| Dirección IP | IP del cliente                                                          |
+| User agent  | Navegador o aplicación                                                   |
+| Cliente     | Aplicación de Auth0 que originó el evento                                |
+
+## Firebase
+
+<Aside type="note">
+  Firebase Authentication no expone una API de registros de auditoría y AUMS aún
+  no lee Google Cloud Audit Logs: los eventos del proveedor siempre están vacíos.
+  Activa [Google Cloud Audit Logs](https://cloud.google.com/logging/docs/audit)
+  en tu proyecto de Firebase y consúltalos en Google Cloud.
+</Aside>
+
+## Cognito
+
+AWS Cognito no expone eventos de auditoría a nivel de usuario a través de la Management API. Para supervisar la actividad:
+
+1. Activa [AWS CloudTrail](https://aws.amazon.com/cloudtrail/) en tu cuenta.
+2. Filtra por `cognito-idp.amazonaws.com` como origen de los eventos.
+3. Usa CloudWatch Logs Insights o una herramienta SIEM para consultar los eventos.
+
+AUMS no muestra los eventos de Cognito en el panel.

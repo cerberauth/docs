@@ -1,0 +1,147 @@
+---
+title: Benchmark de detección
+description: Cuántos problemas conocidos de API vulnerables públicas detecta VulnAPI.
+sidebar:
+  order: 32
+---
+
+Esta página la genera el benchmark de detección: VulnAPI escanea API vulnerables públicas y el resultado se compara con la lista de sus problemas conocidos (`benchmark/<target>/expected.yaml`). Reprodúcelo con `go test -tags benchmark ./benchmark/...` (requiere Docker).
+
+VulnAPI main + #390, #391, #393, 2026-11-15.
+
+**36 de 55 problemas conocidos detectados (65%)**, 0 omitidos, 4 fallos conocidos, 15 aún sin comprobación que los cubra, 62 hallazgos inesperados.
+
+| Objetivo | Versión | Problemas | Detectados | Omitidos | Fallos conocidos | No cubiertos | Hallazgos inesperados |
+|---|---|---|---|---|---|---|---|
+| [API Vulnerabilities Challenges](https://github.com/cerberauth/api-vulns-challenges) | `42c408183088ebea9087af2237c7573750f48844` | 35 | 31 | 0 | 4 | 0 | 51 |
+| [DVGA](https://github.com/dolevf/Damn-Vulnerable-GraphQL-Application) | `dolevf/dvga@sha256:040aa33c199d` | 9 | 2 | 0 | 0 | 7 | 0 |
+| [VAmPI](https://github.com/erev0s/VAmPI) | `erev0s/vampi@sha256:0a5a224b6e14` | 11 | 3 | 0 | 0 | 8 | 11 |
+
+### API Vulnerabilities Challenges
+
+| Escaneo | Problema | Comprobación | Resultado |
+|---|---|---|---|
+| jwt-alg-none-bypass | JWT acepta alg none | `jwt.alg_none` | detectado |
+| jwt-blank-secret | JWT firmado con un secreto vacío | `jwt.blank_secret` | detectado |
+| jwt-null-signature | Se acepta un JWT con firma nula | `jwt.null_signature` | detectado |
+| jwt-weak-hmac-secret | JWT firmado con un secreto HMAC débil | `jwt.weak_secret` | detectado |
+| jwt-not-verified | No se verifica la firma del JWT | `jwt.not_verified` | detectado |
+| jwt-psychic-signature | Firma psíquica de JWT (CVE-2022-21449) | `jwt.psychic_signature` | detectado |
+| jwt-hmac-confusion | Confusión de algoritmos HMAC/RSA en JWT | `jwt.hmac_confusion` | [fallo conocido](https://github.com/cerberauth/vulnapi/issues/353) |
+| jwt-jwk-header-injection | Inyección en la cabecera jwk del JWT | `jwt.jwk_injection` | detectado |
+| jwt-kid-sql-injection | Inyección SQL en la cabecera kid del JWT | `jwt.kid_injection` | [fallo conocido](https://github.com/cerberauth/vulnapi/issues/405) |
+| jwt-kid-path-traversal | Path traversal en la cabecera kid del JWT | `jwt.kid_injection` | detectado |
+| jwt-timestamp-tampering | No se valida la expiración del JWT | `jwt.timestamp_tampering` | detectado |
+| jwt-x5c-x5u-header-injection | Inyección en la cabecera x5c del JWT | `jwt.x5c_injection` | detectado |
+| auth-not-verified | El endpoint acepta solicitudes sin autenticar | `discover.accept_unauthenticated` | detectado |
+| auth-unauthenticated-endpoint | Una operación que declara autenticación bearer responde a llamantes anónimos | `broken_authentication.authentication_bypass` | detectado |
+| jwt-claim-removal | Se acepta un JWT sin claims registrados | `jwt.claim_removal` | detectado |
+| jwt-claim-removal | No se valida la audiencia del JWT | `jwt.audience_not_validated` | detectado |
+| jwt-scope-not-validated | Se acepta un JWT sin scope en una operación de escritura | `jwt.scope_not_validated` | detectado |
+| jwt-missing-expiry | JWT emitido sin expiración | `jwt.missing_expiry` | detectado |
+| jwt-long-lifetime | JWT válido durante un año | `jwt.long_lifetime` | detectado |
+| jwt-issuer-not-validated | Se acepta el JWT de otro tenant | `jwt.issuer_not_validated` | detectado |
+| jwt-timestamp-tampering expired token | Se acepta un JWT caducado | `jwt.expired_accepted` | detectado |
+| tls-certificate-misconfiguration | Certificado autofirmado | `tls.certificate_untrusted` | detectado |
+| tls-certificate-misconfiguration | Certificado caducado | `tls.certificate_expired` | detectado |
+| tls-certificate-misconfiguration | Certificado emitido para otro host | `tls.certificate_hostname_mismatch` | detectado |
+| tls-http-accepted | Se sirve HTTP sin cifrar sin redirección | `tls.http_accepted` | detectado |
+| tls-weak-dh | Solo intercambio de claves DH de campo finito de 1024 bits | `tls.forward_secrecy_missing` | detectado |
+| proxy-tls-misconfiguration | Se aceptan TLS 1.0 y 1.1 | `tls.protocol_deprecated` | [fallo conocido](https://github.com/cerberauth/proxyaudit/pull/38) |
+| proxy-tls-misconfiguration | Se aceptan 3DES y suites CBC sin secreto perfecto hacia adelante | `tls.cipher_weak` | detectado |
+| http-misconfigurations /http-method-override | Se acepta la sobrescritura del método HTTP | `misconfiguration.http_method_override` | detectado |
+| http-misconfigurations /headers/cors-wildcard | CORS permite cualquier origen | `misconfiguration.http_headers_cors_wildcard` | detectado |
+| http-misconfigurations /headers/csp-frame-ancestors | La directiva frame-ancestors de CSP permite que cualquier origen la enmarque | `misconfiguration.http_headers_csp_frame_ancestors_missing` | [fallo conocido](https://github.com/cerberauth/vulnapi/issues/316) |
+| http-misconfigurations /cookies/unsecure | Cookie sin Secure | `misconfiguration.http_cookies_not_secure` | detectado |
+| http-misconfigurations /cookies/not-httponly | Cookie sin HttpOnly | `misconfiguration.http_cookies_not_http_only` | detectado |
+| http-misconfigurations /cookies/samesite-none | Cookie con SameSite=None | `misconfiguration.http_cookies_same_site_none` | detectado |
+| http-misconfigurations /cookies/no-expiration | Cookie sin expiración | `misconfiguration.http_cookies_without_expires` | detectado |
+
+Hallazgos inesperados, que deben revisarse como posibles falsos positivos:
+
+- auth-unauthenticated-endpoint: `no_verification` (2)
+- http-misconfigurations /cookies/no-expiration: `misconfiguration.http_headers_cors_missing` (1)
+- http-misconfigurations /cookies/no-expiration: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- http-misconfigurations /cookies/no-expiration: `misconfiguration.http_headers_frame_options_missing` (1)
+- http-misconfigurations /cookies/not-httponly: `misconfiguration.http_headers_cors_missing` (1)
+- http-misconfigurations /cookies/not-httponly: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- http-misconfigurations /cookies/not-httponly: `misconfiguration.http_headers_frame_options_missing` (1)
+- http-misconfigurations /cookies/samesite-none: `misconfiguration.http_headers_cors_missing` (1)
+- http-misconfigurations /cookies/samesite-none: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- http-misconfigurations /cookies/samesite-none: `misconfiguration.http_headers_frame_options_missing` (1)
+- http-misconfigurations /cookies/unsecure: `misconfiguration.http_headers_cors_missing` (1)
+- http-misconfigurations /cookies/unsecure: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- http-misconfigurations /cookies/unsecure: `misconfiguration.http_headers_frame_options_missing` (1)
+- http-misconfigurations /headers/cors-wildcard: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- http-misconfigurations /headers/cors-wildcard: `misconfiguration.http_headers_frame_options_missing` (1)
+- http-misconfigurations /headers/csp-frame-ancestors: `misconfiguration.http_headers_cors_missing` (1)
+- http-misconfigurations /headers/csp-frame-ancestors: `misconfiguration.http_headers_frame_options_missing` (1)
+- http-misconfigurations /http-method-override: `misconfiguration.http_headers_cors_missing` (1)
+- http-misconfigurations /http-method-override: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- http-misconfigurations /http-method-override: `misconfiguration.http_headers_frame_options_missing` (1)
+- jwt-blank-secret: `kidinjection (path)` (1)
+- jwt-blank-secret: `secret` (1)
+- jwt-claim-removal: `jwt.issuer_not_validated` (1)
+- jwt-not-verified: `algnone` (1)
+- jwt-null-signature: `algnone` (1)
+- jwt-scope-not-validated: `jwt.claim_removal` (1)
+- jwt-scope-not-validated: `kidinjection (sql)` (1)
+- jwt-timestamp-tampering expired token: `jwt.claim_removal` (1)
+- jwt-timestamp-tampering expired token: `timestamptampering` (1)
+- jwt-timestamp-tampering: `jwt.claim_removal` (1)
+- jwt-weak-hmac-secret: `jwt.claim_removal` (1)
+- jwt-weak-hmac-secret: `kidinjection (sql)` (1)
+- proxy-tls-misconfiguration: `misconfiguration.http_headers_cors_missing` (1)
+- proxy-tls-misconfiguration: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- proxy-tls-misconfiguration: `misconfiguration.http_headers_frame_options_missing` (1)
+- proxy-tls-misconfiguration: `tls.certificate_hostname_mismatch` (1)
+- proxy-tls-misconfiguration: `tls.certificate_untrusted` (1)
+- proxy-tls-misconfiguration: `tls.http_accepted` (1)
+- tls-certificate-misconfiguration: `misconfiguration.http_headers_cors_missing` (1)
+- tls-certificate-misconfiguration: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- tls-certificate-misconfiguration: `misconfiguration.http_headers_frame_options_missing` (1)
+- tls-certificate-misconfiguration: `tls.http_accepted` (1)
+- tls-http-accepted: `misconfiguration.http_headers_cors_missing` (1)
+- tls-http-accepted: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- tls-http-accepted: `misconfiguration.http_headers_frame_options_missing` (1)
+- tls-http-accepted: `tls.certificate_untrusted` (1)
+- tls-weak-dh: `misconfiguration.http_headers_cors_missing` (1)
+- tls-weak-dh: `misconfiguration.http_headers_csp_frame_ancestors_missing` (1)
+- tls-weak-dh: `misconfiguration.http_headers_frame_options_missing` (1)
+- tls-weak-dh: `tls.certificate_untrusted` (1)
+
+### DVGA
+
+| Escaneo | Problema | Comprobación | Resultado |
+|---|---|---|---|
+| graphql | Introspección de GraphQL activada | `graphql.introspection_enabled` | detectado |
+| graphql | Faltan cabeceras de seguridad en la respuesta | `misconfiguration.http_headers` | detectado |
+| graphql | Interfaz GraphiQL expuesta | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/321) |
+| graphql | Las sugerencias de campos revelan el esquema | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/321) |
+| graphql | Ataques de recursión profunda, batching, duplicación de alias y de campos | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/404) |
+| graphql | Inyección de comandos del sistema operativo en importPaste y systemDiagnostics | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/320) |
+| graphql | Inyección SQL en el filtro de pastes | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/320) |
+| graphql | Falsificación de solicitudes del lado del servidor en importPaste | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/383) |
+| graphql | Protección débil por contraseña de systemDiagnostics | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/324) |
+
+### VAmPI
+
+| Escaneo | Problema | Comprobación | Resultado |
+|---|---|---|---|
+| openapi | Omisión de la autenticación JWT mediante una clave de firma débil | `jwt.weak_secret` | detectado |
+| openapi | Faltan cabeceras de seguridad en la respuesta | `misconfiguration.http_headers` | detectado |
+| openapi | Divulgación de la versión del servidor | `discover.server_signature` | detectado |
+| openapi | Inyección SQL en GET /users/v1/\{username\} | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/320) |
+| openapi | Cambio de contraseña no autorizado | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/351) |
+| openapi | Autorización a nivel de objeto rota en GET /books/v1/\{book_title\} | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/351) |
+| openapi | Asignación masiva en POST /users/v1/register | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/352) |
+| openapi | Exposición excesiva de datos a través de GET /users/v1/_debug | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/319) |
+| openapi | Enumeración de usuarios y contraseñas en POST /users/v1/login | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/402) |
+| openapi | Denegación de servicio por expresión regular en PUT /users/v1/\{username\}/email | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/403) |
+| openapi | Falta de recursos y de limitación de tasa en POST /users/v1/login | - | [no cubierto](https://github.com/cerberauth/vulnapi/issues/324) |
+
+Hallazgos inesperados, que deben revisarse como posibles falsos positivos:
+
+- openapi: `fuzz` (1)
+- openapi: `jwt.claim_removal` (6)
+- openapi: `kidinjection (sql)` (4)

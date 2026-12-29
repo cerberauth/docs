@@ -1,0 +1,50 @@
+---
+title: "Directivas Cache-Control contradictorias o confusas"
+description: "Cache-Control, Expires y Pragma se combinan de formas que se contradicen entre sí o dependen de comportamientos heredados."
+vulnerability:
+  finding: "cache-control-misconfiguration"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.cacheability"]}
+  tags: ["caching"]
+---
+Unas cabeceras de caché contradictorias hacen que distintas cachés, navegadores y CDN puedan comportarse de forma diferente ante la misma respuesta.
+
+## Ejemplo
+
+Estas directivas se contradicen. Los navegadores y las cachés las resuelven de forma distinta:
+
+```http
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=3600, no-store
+Expires: 0
+Pragma: no-cache
+```
+
+## ¿Cuál es el impacto?
+
+Cada problema por sí solo es de severidad Baja o Informativa, pero apuntan a una política de caché que nadie ha revisado, y es donde suelen esconderse las configuraciones de caché incorrectas más graves.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+El análisis de cacheabilidad interpreta las cabeceras según [RFC 9111](https://www.rfc-editor.org/rfc/rfc9111) e informa de:
+
+| Hallazgo | Severidad |
+|---|---|
+| Directivas contradictorias, como `no-store` con `max-age` o `s-maxage`, o `public` con `private` | Baja |
+| Directivas confusas, como `private` con `s-maxage` (esta última no tiene efecto) | Baja |
+| Respuesta cacheable sin validadores (ni `ETag` ni `Last-Modified`) | Baja |
+| Directivas redundantes, como `no-cache` junto a `no-store` | Informativa |
+| Dependencia de la cabecera heredada `Pragma: no-cache` sin ningún `Cache-Control` | Informativa |
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## ¿Cómo remediarla?
+
+Define una política `Cache-Control` explícita para cada tipo de respuesta, elimina las cabeceras heredadas redundantes y añade `ETag` o `Last-Modified` a las respuestas cacheables.

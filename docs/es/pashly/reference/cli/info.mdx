@@ -1,0 +1,75 @@
+---
+title: info
+description: Detecta el algoritmo, la codificación y los parámetros de un hash.
+sidebar:
+  order: 5
+---
+
+Imprime lo que Pashly puede averiguar de un hash sin la contraseña: su algoritmo, cómo está codificado y sus parámetros (coste, iteraciones, memoria, paralelismo, longitudes de sal y clave, versión).
+
+## Uso
+
+```sh
+pashly info [hash] [flags]
+```
+
+El hash se lee del argumento posicional, de `--hash-file`, o de la entrada estándar con `--stdin` o `-` como argumento.
+
+## Opciones
+
+| Opción        | Descripción                                                           |
+| ------------- | --------------------------------------------------------------------- |
+| `--hash-file` | Lee el hash de un archivo                                             |
+| `--stdin`     | Lee el hash de la entrada estándar                                    |
+| `--algorithm` | Sustituye la detección: un ID de algoritmo o el nombre de una plataforma |
+| `--format`    | `plain` \| `json` (predeterminado `plain`)                            |
+
+Es preferible `--hash-file` o `--stdin` para el JSON de varias líneas de los formatos `auth0`, `okta` y `keycloak`, y para mantener un hash fuera del historial del shell y de la lista de procesos.
+
+## Ejemplos
+
+```sh
+pashly info '$argon2id$v=19$m=19456,t=2,p=1$VEL4z...$80p0w...'
+```
+
+```text
+algorithm: argon2id
+encoding:  PHC string format
+key_length: 32
+memory: 19456
+parallelism: 1
+salt_length: 16
+time: 2
+version: 19
+```
+
+```sh
+pashly info --format json --hash-file ./user.hash
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "encoding": "bcrypt native ($2a$/$2b$/$2y$)",
+  "params": {
+    "cost": 12
+  }
+}
+```
+
+```sh
+# From standard input
+cat ./keycloak-credential.json | pashly info --stdin
+
+# Force an algorithm
+pashly info --algorithm phpass '$P$...'
+```
+
+El algoritmo del formato propio de una plataforma se notifica como `target:<name>` (por ejemplo, `target:keycloak`), con el algoritmo subyacente en la línea de codificación.
+
+## Códigos de salida
+
+| Código | Significado                                                        |
+| ---- | -------------------------------------------------------------------- |
+| `0`  | Se reconoció el hash                                                 |
+| `2`  | Error: opciones no válidas, o un hash que no se puede detectar o decodificar |

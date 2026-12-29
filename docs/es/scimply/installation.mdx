@@ -1,0 +1,80 @@
+---
+title: Instalación
+description: Instala el servidor SCIMply con Homebrew, Docker, un binario publicado o go install, y verifica la descarga.
+sidebar:
+  order: 2
+---
+
+import { Aside, Tabs, TabItem } from '@/components/docs'
+
+SCIMply se distribuye como un único binario estático, `scimply`, y como una imagen de contenedor cuyo entrypoint es ese binario. Elige lo que mejor encaje con tu forma de ejecutar servicios.
+
+<Tabs syncKey="install">
+  <TabItem label="Docker">
+
+```sh
+docker pull ghcr.io/cerberauth/scimply
+```
+
+La imagen se publica también en Docker Hub como `cerberauth/scimply`. Se basa en una imagen distroless, se ejecuta con un usuario sin privilegios de root y se publica para `linux/amd64`, `linux/arm64` y `linux/arm/v7`. Las etiquetas son `latest`, `vX`, `vX.Y` y `vX.Y.Z`.
+
+Consulta [Desplegar con Docker](/es/docs/scimply/deployment/docker/) para ejecutarla.
+
+  </TabItem>
+  <TabItem label="Homebrew">
+
+```sh
+brew install cerberauth/tap/scimply
+```
+
+  </TabItem>
+  <TabItem label="Binario">
+
+Descarga el archivo correspondiente a tu plataforma desde la [página de versiones de GitHub](https://github.com/cerberauth/scimply/releases). Hay compilaciones para Linux, macOS y Windows en las arquitecturas habituales. Extráelo y pon `scimply` en tu `PATH`.
+
+  </TabItem>
+  <TabItem label="Go">
+
+```sh
+go install github.com/cerberauth/scimply/cmd/scimply@latest
+```
+
+Requiere las herramientas de Go. Esto instala el binario del servidor. Para usar SCIMply dentro de tu propio programa Go, consulta en su lugar la [instalación de la biblioteca](/es/docs/scimply/library/installation/).
+
+  </TabItem>
+</Tabs>
+
+Comprueba que funciona:
+
+```sh
+scimply version
+```
+
+## Verificar una descarga
+
+Cada versión publica un archivo `checksums.txt`, firmado con [Sigstore cosign](https://docs.sigstore.dev/) y acompañado de SBOM. Las imágenes de contenedor también están firmadas. Después de descargar los archivos de la versión, verifica las sumas de comprobación firmadas y luego el archivo:
+
+```sh
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp 'https://github.com/cerberauth/scimply/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+
+sha256sum --ignore-missing -c checksums.txt
+```
+
+<Aside type="note">
+  La identidad del certificado anterior corresponde al workflow de publicación
+  del repositorio `cerberauth/scimply`. Restríngela a la referencia exacta del
+  workflow si tu política lo exige.
+</Aside>
+
+## Datos de uso
+
+El binario `scimply` envía estadísticas de uso anónimas e informes de fallos, nunca tus datos. Puedes desactivarlo en cualquier momento. Consulta [Observabilidad](/es/docs/scimply/guides/observability/#estadísticas-de-uso-anónimas) para saber qué se recopila y cómo desactivarlo.
+
+## Siguientes pasos
+
+- [Primeros pasos](/es/docs/scimply/getting-started/): escribe un archivo de configuración y arranca el servidor
+- [Desplegar con Docker](/es/docs/scimply/deployment/docker/)

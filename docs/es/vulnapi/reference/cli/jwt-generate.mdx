@@ -1,0 +1,48 @@
+---
+title: jwt generate
+description: Genera un nuevo JWT a partir de un token existente, firmado de nuevo con otro algoritmo o clave.
+---
+
+Analiza un JWT existente y vuelve a firmarlo con un algoritmo y una clave nuevos. Los claims originales se conservan. Es útil para elaborar a mano tokens con los que probar las mitigaciones de vulnerabilidades de JWT.
+
+## Uso
+
+```sh
+vulnapi jwt generate <TOKEN> --alg <alg> --secret <secret>
+```
+
+## Opciones
+
+| Opción | Descripción |
+|---|---|
+| `--alg <algorithm>` | Algoritmo de firma **(obligatorio)**: `HS256`, `HS384`, `HS512`, `RS256`, `RS384`, `RS512`, `ES256`, `ES384`, `NONE` |
+| `--secret <secret>` | Clave secreta para firmar el token (obligatoria con algoritmos HMAC) |
+| `--aud <audience>` | Claim de audiencia (`aud`) que se establece en el token |
+
+## Ejemplos
+
+**Volver a firmar con otro secreto HMAC**
+```sh
+vulnapi jwt generate eyJhbGciOiJIUzI1NiI... --alg HS256 --secret newsecret
+```
+
+**Eliminar la firma (alg=none)**
+```sh
+vulnapi jwt generate eyJhbGciOiJIUzI1NiI... --alg NONE
+```
+
+**Volver a firmar con una audiencia personalizada**
+```sh
+vulnapi jwt generate eyJhbGciOiJIUzI1NiI... --alg HS256 --secret mysecret --aud myservice
+```
+
+## Salida
+
+La cadena del token firmado se imprime en stdout.
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | El token se generó correctamente |
+| `1` | Token de entrada no válido, algoritmo desconocido o falta alguna opción obligatoria |

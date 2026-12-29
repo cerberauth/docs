@@ -1,0 +1,71 @@
+---
+title: "Envenenamiento de caché mediante una entrada fuera de la clave"
+description: "El origen usa una cabecera, cookie o parámetro de consulta que la caché deja fuera de su clave, así que una sola petición puede plantar una respuesta que reciben otros usuarios."
+vulnerability:
+  finding: "unkeyed-input-cache-poisoning"
+  severity: "Critical"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"proxyaudit":["proxy.caching.cache_poisoning"],"cache-detective":["cache.unkeyed_header_injection"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+Es el clásico [envenenamiento de caché web](https://portswigger.net/web-security/web-cache-poisoning). Una caché frontal ignora algunas entradas al construir su clave, pero el origen sigue leyéndolas. Un atacante envía una petición con un valor malicioso en una de esas entradas, la respuesta se almacena y todos los usuarios que pidan la misma URL la reciben.
+
+## Ejemplo
+
+El origen escribe en la página una cabecera que no está en la clave, y la caché almacena el resultado para todos los visitantes:
+
+```bash
+curl -s "https://app.example.com/?cb=1" -H "X-Forwarded-Scheme: http" -H "X-Forwarded-Host: evil.example"
+# <script src="//evil.example/app.js"> is stored in the cache
+curl -s "https://app.example.com/?cb=1"       # HIT, same poisoned page
+```
+
+## ¿Cuál es el impacto?
+
+Cualquier cosa que el origen construya a partir de la entrada fuera de la clave se sirve a todos los visitantes: scripts inyectados, redirecciones, hosts erróneos. Consulta [explotación del envenenamiento de caché mediante una cabecera fuera de la clave](/es/docs/security-testing/vulnerabilities/cwe-74-injection/unkeyed-header-exploitation/) para ver las consecuencias concretas.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`: un resultado positivo significa que la sonda ha plantado contenido en una caché compartida que pueden recibir otros usuarios. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Búsqueda guiada por listas de palabras, en tres superficies de entrada, de candidatos que la caché deje fuera de su clave. Se inyecta un marcador a través de cada candidato, detrás de un token cache-buster nuevo, y una petición normal posterior a la misma URL aislada comprueba si recibe la respuesta envenenada. Cada superficie trae una lista de palabras por defecto:
+
+- **Cabeceras**: `X-Forwarded-Host`, `X-Forwarded-Scheme`, `X-Forwarded-Proto`, `X-Forwarded-Server`, `X-Host`, `X-Original-URL`, `X-Rewrite-URL`
+- **Cookies**: `debug`, `beta`, `preview`, `test`, `lang`, `language`, `locale`, `region`, `country`, `currency`, `theme`, `mobile`
+- **Parámetros de consulta**: `debug`, `test`, `preview`, `callback`, `jsonp`, `redirect`, `return_url`, `next`, `utm_source`, `utm_campaign`, `ref`, `lang`, `locale`
+
+[`--unkeyed-wordlist`](/es/docs/cache-detective/reference/cli/scan/#lista-de-palabras-para-entradas-fuera-de-la-clave) añade candidatos específicos de la aplicación. `--max-aggressive-requests` se reparte entre las tres superficies, así que para recorrer a fondo una lista de palabras puede que haya que subirlo bastante por encima de `10`. Todos los hallazgos son de severidad Crítica (CWE-444).
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+### Con ProxyAudit
+
+<Aside type="caution">
+  Requiere `--aggressive`: un resultado positivo ha plantado contenido en una caché compartida que pueden recibir otros usuarios.
+</Aside>
+
+Inyecta un marcador mediante una cabecera que suele quedar fuera de la clave de caché (`X-Forwarded-Host`, `X-Original-URL`, `Accept-Language`) y comprueba si una petición normal posterior, sin esa cabecera, recibe la respuesta envenenada.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## ¿Cómo remediarla?
+
+O eliminas estas entradas antes de que puedan influir en la respuesta, o las incluyes en la clave de caché. Elimina en el borde las cabeceras sin usar, como `X-Forwarded-Host` y `X-Original-URL`, y no reflejes cabeceras de petición en respuestas cacheables.
+
+## Referencias
+
+- [Practical Web Cache Poisoning](https://portswigger.net/research/practical-web-cache-poisoning)

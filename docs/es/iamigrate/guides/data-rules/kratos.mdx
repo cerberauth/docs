@@ -1,0 +1,140 @@
+---
+title: Reglas de datos de Ory Kratos
+description: Las reglas que debe cumplir un registro de usuario para importarse en Ory Kratos, con los límites de longitud, los estándares que siguen sus formatos, expresiones regulares y SQL para comprobar tu propia base de datos de usuarios, sin iamigrate ni Kratos.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta página enumera todas las reglas que debe cumplir un usuario para que Kratos lo acepte tal como lo importa iamigrate: qué campos son obligatorios, sus longitudes mínima y máxima, su formato y cuáles deben ser únicos. Cuando un estándar define el formato, como la RFC 5322 para las direcciones de correo o ITU-T E.164 para los números de teléfono, la regla lo cita, junto con una expresión regular para la forma habitual del formato. Cada regla incluye una condición SQL, para que puedas comprobar tu base de datos de usuarios actual **antes** de migrar, sin iamigrate y sin una instancia de Kratos.
+
+Las reglas se han probado con Kratos v1.3.1 sobre PostgreSQL, con un esquema de identidad como el de [Comprobar el esquema de identidad](/es/docs/iamigrate/guides/import/kratos/#comprueba-el-esquema-de-identidad): un trait `email` con `"format": "email"`, un trait `username` y un trait `phone` con `"format": "tel"`, los tres marcados como identificadores de contraseña.
+
+<Aside type="caution">
+  La mayoría de las reglas de Kratos proceden de tu esquema de identidad. Los formatos de correo y teléfono solo se aplican a los traits declarados con `"format": "email"` y `"format": "tel"`. Un esquema que haga obligatorio un trait, o que defina en él `minLength`, `maxLength` o `pattern`, añade sus propias reglas. Revisa tu esquema antes de fiarte de esta lista.
+</Aside>
+
+## Reglas de los campos
+
+Todos los campos que iamigrate escribe en una identidad de Kratos. Las longitudes cuentan caracteres (puntos de código Unicode), no bytes, salvo en el tamaño de la solicitud.
+
+| Campo de Kratos | Procede de | Obligatorio | Longitud | Formato | Único |
+| --- | --- | --- | --- | --- | --- |
+| `traits.email` | El primer correo | Al menos uno entre correo, nombre de usuario o número de teléfono. Tu esquema puede exigir uno concreto. | Como máximo 254, como máximo 64 antes de la `@` ([RFC 5321](https://www.rfc-editor.org/rfc/rfc5321#section-4.5.3.1)), como máximo 63 por etiqueta del dominio ([RFC 1035](https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4)) | Una dirección (`addr-spec`) según la define la [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322#section-3.4.1), cuyo dominio sea un nombre de host según la [RFC 1123](https://www.rfc-editor.org/rfc/rfc1123#section-2.1): letras ASCII, dígitos y guiones. Expresión regular: ``^[A-Za-z0-9!#$%&'*+/=?^_`{\|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{\|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$`` | Sí, entre los tres identificadores, sin distinguir mayúsculas |
+| `traits.username` | El nombre de usuario | Igual que el correo | 1–255 | Cualquier carácter, sin espacios al principio ni al final | Igual que el correo |
+| `traits.phone` | El primer número de teléfono | Igual que el correo | Como máximo 15 dígitos después del `+` | [ITU-T E.164](https://www.itu.int/rec/T-REC-E.164): `+`, el prefijo del país y después el número, como `+33612345678`: `^\+[1-9][0-9]{1,14}$`. El número debe existir en el plan de numeración de su país, según lo comprueba [libphonenumber](https://github.com/google/libphonenumber) de Google. | Igual que el correo |
+| Otros traits | Cada clave de `user_metadata` | No | Cuenta en el tamaño de la solicitud | Cualquier clave salvo `email`, `username` y `phone` | No |
+| `metadata_public` | `user_metadata` | No | Cuenta en el tamaño de la solicitud | | No |
+| `metadata_admin` | `app_metadata` | No | Cuenta en el tamaño de la solicitud | | No |
+| `hashed_password` | El hash de la contraseña | No | | bcrypt, en su forma modular crypt: `$2a$`, `$2b$` o `$2y$`, un coste de dos dígitos, `$` y 53 caracteres de salt y hash: `^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$`<br />Argon2id ([RFC 9106](https://www.rfc-editor.org/rfc/rfc9106)) versión 19, en [formato de cadena PHC](https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md), con salt y hash en Base64 sin relleno: `$argon2id$v=19$m=<memory>,t=<iterations>,p=<parallelism>$<salt>$<hash>`, que coincida con `^\$argon2id\$v=19\$m=[0-9]+,t=[0-9]+,p=[0-9]+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$` | No |
+| Identidad completa | | | La solicitud que la crea debe ocupar como máximo 5 MiB (5.242.880 bytes). `user_metadata` cuenta dos veces, ya que se envía como traits y como `metadata_public`. | | |
+
+Qué ocurre cuando se incumple una regla:
+
+- **Correo, número de teléfono, longitud del nombre de usuario, tamaño de la solicitud:** Kratos rechaza la identidad e iamigrate notifica el usuario como `REQUEST_ERROR`. Un nombre de usuario de más de 255 caracteres, o formado solo por espacios, hace que Kratos falle con un error `500`. `validate` informa de esos nombres de usuario, con o sin `--schema-file`.
+- **Duplicados:** Kratos rechaza la segunda identidad con `409 Conflict`. Kratos guarda los identificadores sin espacios sobrantes y en minúsculas, así que `" Bob "`, `"bob"` y `"BOB"` son el mismo identificador, igual que un correo usado como nombre de usuario de otro.
+- **Una clave de `user_metadata` llamada `email`, `username` o `phone`** sustituye sin avisar al correo, nombre de usuario o teléfono reales del usuario, porque iamigrate copia `user_metadata` en los traits después de los identificadores.
+- **Hash de contraseña:** iamigrate solo traduce hashes bcrypt y argon2id, así que un usuario con cualquier otro hash falla con `TRANSLATION_ERROR`. Para importarlo de todos modos, elimina el hash o márcalo como no portable, y haz que restablezca su contraseña.
+- **MFA:** Kratos v1.3.1 rechaza los secretos TOTP y los códigos de recuperación importados. Elimínalos y haz que el usuario vuelva a registrarse.
+
+Algunas cosas más que conviene saber:
+
+- **Números de teléfono:** Kratos acepta `+33 6 12 34 56 78` y `+1-202-555-0143`, pero los guarda tal como están escritos, así que un mismo número escrito de dos formas se convierte en dos identificadores y dos usuarios pueden acabar con el mismo número. Guarda los números en formato E.164. Kratos rechaza además los números que estén fuera del plan de numeración de su país, algo que la comprobación SQL no puede ver: `+10005550100` es un E.164 bien formado, pero ningún código de área de EE. UU. empieza por `0`. Para comprobarlo antes de migrar, pasa tus números por una versión de libphonenumber en el lenguaje que prefieras. `validate --schema-file` lo hace con todos los traits declarados con `"format": "tel"`.
+- **Hashes de contraseña:** el propio Kratos verifica además hashes PBKDF2, scrypt, scrypt de Firebase, MD5, SHA con salt, SSHA, crypt(3) y HMAC (consulta la [guía de importación de Ory](https://www.ory.com/docs/kratos/manage-identities/import-user-accounts-identities)). Solo la traducción de iamigrate se limita a bcrypt y argon2id.
+- **La expresión regular del correo es más estricta que la RFC 5322 y que Kratos:** cubre la forma habitual de una dirección, no todas las que permite la RFC 5322. Rechaza las direcciones sin punto en el dominio (`a@b`), las partes locales entre comillas y los caracteres no ASCII antes de la `@`. Kratos acepta los tres casos, pero son tan poco frecuentes que de todos modos querrás revisarlos.
+- **Las claves de los traits** no tienen restricciones: se aceptan puntos, `$`, espacios e incluso una clave vacía.
+
+## Comprueba tu base de datos con SQL
+
+Las consultas siguientes están escritas para PostgreSQL, sobre una tabla `users` con estas columnas. Sustituye los nombres de la tabla y las columnas por los tuyos y elimina las condiciones de las columnas que no tengas. PostgreSQL no puede analizar los estándares anteriores, así que las consultas comprueban cada formato con su expresión regular.
+
+| Columna | Contenido |
+| --- | --- |
+| `id` | El ID del usuario en tu sistema |
+| `email`, `username`, `phone` | Los identificadores de inicio de sesión del usuario. Usa `NULL` o `''` cuando el usuario no tenga alguno. |
+| `password_hash` | El hash de la contraseña, en formato PHC |
+| `user_metadata`, `app_metadata` | Datos que importarás como metadatos, como `jsonb` |
+
+### Buscar usuarios que incumplen una regla
+
+```sql
+select id, problems from (
+  select id, concat_ws('; ',
+    case when coalesce(email, '') = '' and coalesce(username, '') = '' and coalesce(phone, '') = ''
+         then 'no email, username, or phone to sign in with' end,
+    case when email !~ '^[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$'
+         then 'email: invalid format' end,
+    case when char_length(email) > 254 or char_length(split_part(email, '@', 1)) > 64
+         then 'email: over 254 characters, or over 64 before the @' end,
+    case when username ~ '^\s+$'
+         then 'username: only whitespace' end,
+    case when username ~ '\S' and username ~ '^\s|\s$'
+         then 'username: leading or trailing whitespace' end,
+    case when char_length(username) > 255
+         then 'username: over 255 characters' end,
+    case when phone !~ '^\+[1-9][0-9]{1,14}$'
+         then 'phone: not E.164' end,
+    case when password_hash !~ '^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$'
+          and password_hash !~ '^\$argon2id\$v=19\$m=[0-9]+,t=[0-9]+,p=[0-9]+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$'
+         then 'password_hash: not bcrypt or argon2id, user must reset their password' end,
+    case when user_metadata ?| array['email', 'username', 'phone']
+         then 'user_metadata: key would overwrite the email, username, or phone trait' end,
+    case when 2 * octet_length(coalesce(user_metadata::text, '')) + octet_length(coalesce(app_metadata::text, '')) > 5000000
+         then 'metadata: identity too large for Kratos'' 5 MiB request limit' end
+  ) as problems
+  from users
+) checked
+where problems <> ''
+order by id;
+```
+
+La comprobación del tamaño deja unos 240 KB para los identificadores y el hash de la contraseña, y mide los metadatos tal como los imprime PostgreSQL, que ocupan algo más que lo que envía iamigrate.
+
+Devuelve una fila por cada usuario que incumple al menos una regla, con todas las reglas que incumple:
+
+```
+ id  |                                problems
+-----+-------------------------------------------------------------------------
+ h1  | password_hash: not bcrypt or argon2id, user must reset their password
+ p2  | phone: not E.164
+ ws2 | username: leading or trailing whitespace
+```
+
+### Buscar duplicados
+
+Esto lista todos los identificadores que usa más de un usuario, esté en el campo que esté. A los nombres de usuario se les quitan los espacios sobrantes y los números de teléfono se comparan sin espacios, guiones ni paréntesis, así que también encuentra un mismo valor escrito de dos formas:
+
+```sql
+with identifiers as (
+  select id, lower(email) as identifier from users where email <> ''
+  union
+  select id, lower(regexp_replace(username, '^\s+|\s+$', '', 'g')) from users where username ~ '\S'
+  union
+  select id, regexp_replace(phone, '[^0-9+]', '', 'g') from users where phone <> ''
+)
+select identifier, array_agg(id order by id) as users
+  from identifiers
+ group by identifier
+having count(distinct id) > 1
+ order by identifier;
+```
+
+```
+      identifier      |  users
+----------------------+----------
+ +33612345670         | {d1,d2}
+ jane.doe@example.com | {d3,ok1}
+```
+
+Aquí, `d1` tiene el número `+33612345670` y `d2` tiene `+33 6 12 34 56 70`, y el nombre de usuario de `d3` es el correo de `ok1`. Kratos rechazaría el segundo usuario de cada pareja con `409 Conflict`.
+
+## Otras bases de datos
+
+Estas variantes no se han probado.
+
+- **MySQL 8:** sustituye `x ~ 'pattern'` por `regexp_like(x, 'pattern', 'c')` y `x !~ 'pattern'` por `not regexp_like(x, 'pattern', 'c')`. El indicador `'c'` hace que la coincidencia distinga mayúsculas, algo que las reglas necesitan, ya que las intercalaciones predeterminadas de MySQL las ignoran. Duplica cada barra invertida de los patrones (`\$` pasa a ser `\\$`). Sustituye `split_part(email, '@', 1)` por `substring_index(email, '@', 1)`, `user_metadata ?| array[...]` por `json_contains_path(user_metadata, 'one', '$.email', '$.username', '$.phone')`, `regexp_replace(x, p, r, 'g')` por `regexp_replace(x, p, r)` y `array_agg(id order by id)` por `group_concat(id order by id)`.
+- **SQL Server** no tiene expresiones regulares antes de SQL Server 2025. Exporta las columnas y compruébalas con un script.
+
+## Ver también
+
+- [Importar usuarios en Ory Kratos](/es/docs/iamigrate/guides/import/kratos/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)

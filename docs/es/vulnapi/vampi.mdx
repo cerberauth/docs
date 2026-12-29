@@ -1,0 +1,89 @@
+---
+title: Practica el escaneo de API con una API vulnerable
+description: Aprende a usar VulnAPI para escanear API REST en busca de vulnerabilidades y riesgos de seguridad.
+sidebar:
+  order: 30
+---
+
+VulnAPI es una potente herramienta que permite escanear API REST en busca de vulnerabilidades y riesgos de seguridad. Este módulo de formación te guía por el proceso de usar VulnAPI para escanear tus API.
+
+VAmPI es una API REST vulnerable con vulnerabilidades del OWASP Top 10. Puedes usarla para practicar con VulnAPI el escaneo de API REST en busca de vulnerabilidades y riesgos de seguridad.
+
+## Requisitos previos
+
+Antes de empezar este módulo de formación, necesitas cumplir los siguientes requisitos:
+
+- [VulnAPI](/es/docs/vulnapi/installation/) instalado en tu equipo.
+- [VAmPI](https://github.com/erev0s/VAmPI) instalado en tu equipo.
+
+## Objetivos de la formación
+
+Al terminar este módulo, sabrás:
+
+- Escanear una API REST en busca de vulnerabilidades y riesgos de seguridad con VulnAPI.
+- Identificar y remediar vulnerabilidades y riesgos de seguridad en una API REST.
+
+## Pasos de la formación
+
+Sigue estos pasos para completar el módulo:
+
+1. Inicia el servidor VAmPI con el siguiente comando:
+
+    ```bash
+    docker run -e vulnerable=1 -p 5000:5000 erev0s/vampi
+    ```
+
+2. Abre una nueva ventana de terminal y ejecuta el siguiente comando para hacer con VulnAPI un escaneo de descubrimiento de la API de VAmPI:
+
+    ```bash
+    vulnapi scan discover http://localhost:5000
+    ```
+
+3. Revisa los resultados del escaneo para identificar el contrato OpenAPI y otra información sobre el servicio.
+4. Descarga el contrato OpenAPI y guárdalo en un archivo llamado `vampi-openapi.json`. Edita el archivo y añade una URL base al servidor y el esquema de seguridad.
+
+    Hay que añadir la seguridad a los endpoints `PUT /users/v1/{username}/email`, `PUT /users/v1/{username}/password` y `DELETE /users/v1/{username}` con el esquema de seguridad `bearerAuth`.
+
+    ```json
+    {
+      "components": {
+        "securitySchemes": {
+          "bearerAuth": {
+            "bearerFormat": "JWT",
+            "scheme": "bearer",
+            "type": "http"
+          }
+        }
+      },
+      "info": {
+        "description": "OpenAPI v3 specs for VAmPI",
+        "title": "VAmPI",
+        "version": "0.1"
+      },
+      "openapi": "3.0.1",
+      "paths": {
+        "/users/v1/{username}/email": {
+          "put": {
+            "description": "Update a single users email",
+            "operationId": "api_views.users.update_email",
+            "security": [
+              {
+                "bearerAuth": []
+              }
+            ],
+        ...
+      "servers": [
+        {
+          "url": "http://localhost:5000"
+        }
+      ]
+    }
+    ```
+
+5. Ejecuta el siguiente comando para escanear la API de VAmPI con el contrato OpenAPI:
+
+    ```bash
+    vulnapi scan openapi vampi-openapi.json
+    ```
+
+6. Revisa los resultados del escaneo para identificar las vulnerabilidades y los riesgos de seguridad de la API de VAmPI.

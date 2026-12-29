@@ -1,0 +1,56 @@
+---
+title: "Envenenamiento de la clave de caché por discrepancia entre analizadores de URL"
+description: "Las diferencias entre cómo analizan la URL la caché y el origen permiten a un atacante elegir qué clave de caché recibe una respuesta que refleja su entrada."
+vulnerability:
+  finding: "url-parser-discrepancy-poisoning"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-444: Inconsistent Interpretation of HTTP Requests ('HTTP Request/Response Smuggling')","href":"https://cwe.mitre.org/data/definitions/444.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.url_parser_discrepancy"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning"]
+---
+import { Aside } from '@/components/docs'
+
+También procede de [Gotta cache ’em all](https://portswigger.net/research/gotta-cache-em-all), pero sin la precondición de una ruta estática que responda `2xx` a cualquier nombre de archivo: el contenido controlado por el atacante es un marcador reflejado a través de la cabecera `X-Forwarded-Host`, que no está en la clave, así que la comprobación demuestra el impacto también contra orígenes dinámicos y de API.
+
+## Ejemplo
+
+La caché y el origen dividen la URL de forma distinta, así que el atacante elige la clave de una respuesta que refleja su entrada:
+
+```bash
+curl "https://app.example.com/page?x=1&utm_content=<script>alert(1)</script>"
+# cache ignores utm_* in the key; origin reflects it into the page
+```
+
+## ¿Cuál es el impacto?
+
+Una petición normal a la ruta de la víctima repite la respuesta del atacante. La misma técnica alcanza cualquier clave de caché, incluida una estática de gran valor como `/main.js`.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Todas las sondas apuntan a una ruta de víctima aleatoria que nunca se ha pedido. Se prueban tres variantes:
+
+- **Envenenamiento por normalización de la clave**: `/<payload>/../<victim>`, con la grafía `../` sin codificar y con barra invertida codificada `%5c..%5c`. Si la caché colapsa el traversal antes de calcular la clave mientras el origen enruta la ruta completa sin procesar, y refleja el marcador para ella, una petición normal a la ruta de la víctima repite la respuesta.
+- **Composición con delimitador del back-end**: `/<payload><delimiter>/../<victim>`, construida a partir de un [delimitador solo del origen](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/cache-origin-delimiter-discrepancy/) confirmado en el objetivo y de la normalización de segmentos con puntos medida en la caché.
+- **Composición con delimitador del front-end**: `/<victim><delimiter>/../<payload>`, la inversa, construida a partir de un delimitador confirmado solo de la caché.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Haz que la caché y el origen analicen y normalicen las URL de forma idéntica, elimina o ignora las cabeceras fuera de la clave como `X-Forwarded-Host`, y no las reflejes en respuestas cacheables.
+
+## Referencias
+
+- [Gotta cache ’em all: bending the rules of web cache exploitation](https://portswigger.net/research/gotta-cache-em-all)

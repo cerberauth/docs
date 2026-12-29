@@ -1,0 +1,421 @@
+---
+title: Conceptos básicos
+description: Entiende las comprobaciones, los ámbitos, los recursos y las observaciones
+sidebar:
+  order: 4
+---
+
+import { Card, CardGrid } from '@/components/docs'
+
+## Comprobaciones
+
+Un `Check` es una unidad de trabajo. Cada comprobación:
+- Tiene un ID único en todo el motor
+- Se ejecuta dentro de un ámbito (`ScopeGlobal` o `ScopePerResource`)
+- Puede depender de otras comprobaciones
+- Devuelve un `Result` con estado de superada o fallida y observaciones opcionales
+
+```go
+type Check struct {
+  ID         CheckID
+  Scope      CheckScope
+  Timeout    time.Duration
+  DependsOn  []CheckID
+  Run        func(context.Context, Target) (Result, error)
+  RunResource func(context.Context, Target, Resource) (Result, error)
+
+  // Variants: run the same check once per variant instead of Run/RunResource — see "Variants" below.
+  Variants           []string
+  VariantMode        VariantMode
+  RunVariant         func(context.Context, Target, string) (Result, error)
+  RunResourceVariant func(context.Context, Target, Resource, string) (Result, error)
+}
+```
+
+## Definiciones de comprobaciones
+
+En un paquete de comprobaciones reutilizable, montar a mano en Go el `ID`, `Name`, `Description`, `Tags`, `DependsOn`, `Findings` y `Cost` de un `Check` se vuelve repetitivo. El subpaquete `checkdef` (`github.com/cerberauth/harnessx/checkdef`) lee esos metadatos desde un archivo YAML, TOML o JSON embebido:
+
+```go
+import "github.com/cerberauth/harnessx/checkdef"
+
+//go:embed check.yaml
+var checkYAML []byte
+
+var def = findings.Catalog.MustParseCheckDefYAML("algnone", checkYAML)
+
+var Check = checkdef.NewCheck(def, run) // Scope: ScopeGlobal, ID/Name/.../Findings wired from def
+```
+
+Una definición de comprobación enumera los ID de hallazgos que puede notificar; `Catalog.MustParseCheckDefYAML` (o `Catalog.Resolve`) les adjunta sus definiciones, que `NewCheck` requiere.
+
+`MustParseCheckDefYAML` / `MustParseCheckDefTOML` / `MustParseCheckDefJSON` provocan un panic (con el nombre `pkg` indicado como prefijo) ante una entrada mal formada o no válida — incluida una clave desconocida, para que una errata como `depend_on` no pueda descartar un campo en silencio. Usa `ParseCheckDefYAML` / `ParseCheckDefTOML` / `ParseCheckDefJSON` para obtener un error en su lugar. Las definiciones normalmente se leen una sola vez en `init()`, así que un archivo de definición erróneo es un fallo de compilación, no un error en tiempo de ejecución.
+
+`NewCheck` (`ScopeGlobal`) y `NewResourceCheck` (`ScopePerResource`) convierten un `CheckDef` más una función de ejecución en un `harnessx.Check` sin copiar a mano cada campo de metadatos. `WithSkip`, `WithConditions`, `WithTimeout` y `WithConcurrency` definen los campos opcionales restantes de `Check` mediante opciones funcionales:
+
+```go
+var Check = checkdef.NewCheck(def, run,
+    checkdef.WithSkip(harnessx.SkipWhen(isOffline)),
+    checkdef.WithTimeout(10*time.Second),
+)
+```
+
+`checkdef` es un paquete separado para que el paquete raíz `harnessx` no dependa de un analizador de YAML/TOML; solo el código que importa `checkdef` incorpora uno.
+
+## Hallazgos
+
+Una comprobación no es un hallazgo. Un **hallazgo** es una debilidad con su clasificación: `ID`, `Name`, `Description`, `Link` (su página de documentación), `CVSSVector`, `CVSSScore`, `CWEID`, `CAPECID`, `OWASP`, `Tags` e `Implies` (los hallazgos que vuelve redundantes). Una comprobación declara en `Check.Findings` los hallazgos que puede notificar; una comprobación sin ninguno es de reconocimiento. Varias comprobaciones pueden notificar el mismo hallazgo, y una comprobación puede notificar varios.
+
+```yaml
+# findings/jwt-alg-none.yaml
+id: jwt-alg-none
+name: JWT None Algorithm Accepted
+link: https://example.com/vulnerabilities/jwt-alg-none
+cvss_vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"
+cvss_score: 9.3
+cwe_id: CWE-345
+owasp: API2:2023
+```
+
+```yaml
+# check.yaml
+id: jwt.alg_none
+name: JWT None Algorithm
+findings: [jwt-alg-none]
+cost: { requests: 4, weight: light }
+```
+
+```go
+//go:embed findings/*.yaml
+var files embed.FS
+
+var Catalog = checkdef.MustLoadCatalog("findings", files, "findings/*.yaml")
+```
+
+`cwe_id` es obligatorio y `cvss_score` debe ser la puntuación que `cvss.Score` da a `cvss_vector`. Un paquete que reutiliza las comprobaciones de otra herramienta combina su catálogo (`Catalog.Merge`) para que cada hallazgo se defina una sola vez.
+
+Cada `Observation` nombra su hallazgo en `FindingID`. El motor lo rellena cuando la comprobación declara un único hallazgo, y rechaza con `ErrUndeclaredFinding` una observación que nombre un hallazgo que la comprobación no declara. Marca como `Informational` una nota que no sea un hallazgo (una directiva redundante, una CDN detectada): no necesita `FindingID`, se notifica igualmente y nunca cuenta un hallazgo como encontrado ni hace fallar la comprobación. Dos comprobaciones que declaren el mismo ID de hallazgo con definiciones distintas hacen fallar la ejecución con `ErrConflictingFinding`.
+
+### Resultados y cobertura por hallazgo
+
+`Result.Findings` da el desenlace de cada hallazgo que declara la comprobación:
+
+| Estado | Significado |
+|---|---|
+| `found` | la comprobación lo observó |
+| `clean` | la comprobación se ejecutó sin errores y no lo observó |
+| `covered` | la comprobación se omitió porque otra ya lo había observado (`CoveredBy`) |
+| `not_tested` | la comprobación no pudo probarlo; `Reason` es `error`, `skipped`, `cancelled`, `filtered` u `over_budget` |
+
+`ScanSummary.Coverage` los agrega por hallazgo, de modo que un informe enumera tanto lo que se probó sin encontrar nada como lo que se encontró. Un hallazgo cuyas comprobaciones se hayan filtrado todas de la ejecución se notifica como `not_tested: filtered`.
+
+### Coste, comprobaciones intrusivas y peticiones
+
+`Check.Cost` es el coste aproximado de una ejecución: `Requests` por recurso y un `Weight` (`light`, `medium`, `heavy`). Dentro de un nivel de dependencias, las comprobaciones más baratas empiezan antes. `Result.Requests` cuenta las peticiones realmente realizadas: las enviadas a través de un `probe.Probe` se cuentan automáticamente; las demás, con `harnessx.AddRequests(ctx, n)`.
+
+`Check.Intrusive` marca las sondas que modifican estado (envenenamiento de caché, condiciones de carrera). Una comprobación intrusiva se ejecuta después de las no intrusivas con las que comparte hallazgos, y se omite como cubierta cuando estas ya han observado todos sus hallazgos. `WithoutIntrusive()` deja fuera las comprobaciones intrusivas.
+
+### Cortocircuito
+
+`WithShortCircuit(harnessx.ShortCircuitOn)` omite una comprobación cuando:
+
+1. ninguna otra comprobación de la ejecución depende de ella;
+2. cada hallazgo que puede notificar ya se ha observado, o está implícito en un hallazgo observado, para el mismo recurso y las mismas identidades;
+3. la comprobación que lo cubre terminó antes de que esta empezara.
+
+Las comprobaciones de un nivel de dependencias que comparten hallazgos se ejecutan una tras otra, primero las más baratas y después por ID, así que la decisión es determinista. Una comprobación omitida se notifica como `skipped` con `CoveredBy` y sus hallazgos como `covered`, nunca como superada. `ShortCircuitShadow` lo ejecuta todo y registra la decisión en `Result.ShortCircuit`: `would-skip`, o `would-skip-missed` cuando la comprobación notificó un hallazgo que ninguna comprobación anterior había observado directamente. El valor por defecto es `ShortCircuitOff`.
+
+### Presupuesto
+
+`WithBudget(requests)` limita las peticiones de una ejecución. Al inicio de cada nivel, las comprobaciones se ordenan por hallazgos no cubiertos por petición estimada (`Cost.Requests` multiplicado por recursos, variantes y ejecuciones por identidad) y se mantienen mientras el presupuesto restante lo permita. Las comprobaciones de las que dependen otras y las comprobaciones sin hallazgos se ejecutan siempre. El resto se omiten con `SkipReasonOverBudget` y sus hallazgos se notifican como `not_tested: over_budget`.
+
+## Ámbitos de ejecución
+
+<CardGrid>
+  <Card title="ScopeGlobal" icon="document">
+    Se ejecuta **una vez por objetivo**. Ejemplos: validez del certificado TLS, resolución DNS, cabeceras CORS.
+  </Card>
+  <Card title="ScopePerResource" icon="puzzle">
+    Se ejecuta **una vez por cada recurso descubierto**. Ejemplos: comprobar cada endpoint, cada usuario, cada bucket.
+  </Card>
+</CardGrid>
+
+### Ejemplo: comprobación global
+
+```go
+harnessx.Check{
+  ID:    "tls-valid",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // Check target once
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+### Ejemplo: comprobación por recurso
+
+```go
+harnessx.Check{
+  ID:    "endpoint-auth",
+  Scope: harnessx.ScopePerResource,
+  RunResource: func(ctx context.Context, target harnessx.Target, res harnessx.Resource) (harnessx.Result, error) {
+    // Check each resource (e.g., each API endpoint)
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+## Variantes
+
+Una comprobación con varias formas de ataque equivalentes — un bypass de JWT `alg: none` probado como `"none"`, `"NONE"`, `"None"` — no necesita un `Check` casi duplicado por cada combinación de mayúsculas. En su lugar, dale una lista `Variants` y una función de ejecución que conozca las variantes; el motor la invoca una vez por variante, compartiendo el mismo `ID`, `Skip`, `Conditions` y `DependsOn`:
+
+```go
+harnessx.Check{
+  ID:       "alg-none",
+  Scope:    harnessx.ScopeGlobal,
+  Variants: []string{"none", "NONE", "None"},
+  RunVariant: func(ctx context.Context, target harnessx.Target, variant string, store harnessx.ResultStore) (harnessx.Result, error) {
+    // try the "alg" header set to variant
+    return harnessx.Result{}, nil
+  },
+}
+```
+
+`VariantMode` elige cómo se ejecutan las variantes — `VariantsSequential` (por defecto, el valor cero) una a una en orden, o `VariantsParallel` de forma concurrente. El desenlace de cada variante queda en `Result.Attempts` como un `Attempt{Variant, Observations, Resources, Duration, Data, Err}`, de modo que una comprobación que probó cinco variantes y no encontró nada se distingue de una que nunca se ejecutó; `Observation.Variant` se rellena automáticamente cuando una variante lo deja en blanco. Un panic en una variante se recupera en el `Attempt.Err` de esa variante sin abortar las demás.
+
+Las comprobaciones `ScopePerResource` usan `RunResourceVariant` en su lugar, que ejecuta cada variante contra cada recurso. El subpaquete `checkdef` lo refleja con `NewVariantCheck` / `NewVariantResourceCheck` más las opciones `WithVariants(...)` / `WithVariantMode(...)`, junto a `NewCheck` / `NewResourceCheck`.
+
+## Recursos
+
+Un `Resource` lo descubre una comprobación global y lo consumen las comprobaciones por recurso.
+
+```go
+type Resource struct {
+  ID     string
+  Type   string
+  Metadata map[string]any
+}
+```
+
+Las comprobaciones globales emiten recursos:
+
+```go
+harnessx.Check{
+  ID:    "discover-endpoints",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // Discover resources
+    resources := []harnessx.Resource{
+      {ID: "/api/users", Type: "endpoint"},
+      {ID: "/api/posts", Type: "endpoint"},
+    }
+
+    return harnessx.Result{
+      Passed:    true,
+      Resources: resources,
+    }, nil
+  },
+}
+```
+
+Las comprobaciones por recurso posteriores los reciben:
+
+```go
+harnessx.Check{
+  ID:        "validate-endpoint",
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"discover-endpoints"},
+  RunResource: func(ctx context.Context, target harnessx.Target, res harnessx.Resource) (harnessx.Result, error) {
+    // Check each endpoint
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+## Dependencias
+
+Las comprobaciones pueden depender de otras. El motor las ordena topológicamente de forma automática y ejecuta en paralelo las comprobaciones independientes.
+
+```go
+// B depends on A
+harnessx.Check{
+  ID:        "b",
+  DependsOn: []harnessx.CheckID{"a"},
+  // ...
+}
+```
+
+El motor detecta y rechaza:
+- **Ciclos**: A → B → A
+- **Dependencias desconocidas**: B depende de una comprobación C inexistente
+- **ID duplicados**: dos comprobaciones con el mismo ID
+
+## Escenarios
+
+Un `Scenario` es un subconjunto de comprobaciones con nombre y ordenado. Usa `Engine.RunScenario` para ejecutar solo esas comprobaciones con los reporters, los límites de concurrencia y el tiempo de espera por defecto configurados en el motor. La lista de comprobaciones registradas en el motor se ignora — `Scenario.Checks` es totalmente autónomo.
+
+```go
+type Scenario struct {
+  ID          string
+  Name        string
+  Description string
+  Tags        []string
+  Checks      []Check
+}
+```
+
+Las comprobaciones pueden compartirse entre escenarios referenciando la misma variable `CheckFunc` desde varios valores `Check`, cada uno con su propio cableado de `DependsOn`:
+
+```go
+var checkAuthFn harnessx.CheckFunc = func(...) (harnessx.Result, error) { ... }
+
+// REST: auth after endpoint discovery
+var restAuth = harnessx.Check{ID: "rest-auth", DependsOn: []harnessx.CheckID{"rest-discovery"}, Run: checkAuthFn}
+
+// GraphQL: same logic, different position in the graph
+var gqlAuth  = harnessx.Check{ID: "gql-auth",  DependsOn: []harnessx.CheckID{"gql-introspection"}, Run: checkAuthFn}
+```
+
+Consulta la [guía de escenarios](/es/docs/harnessx/guides/scenarios/) para la API completa y los patrones.
+
+## Seleccionar comprobaciones para una ejecución
+
+`WithOnly` y `WithExclude` son `RunOption` que limitan una única llamada a `Engine.Run` a un subconjunto de las comprobaciones registradas en el motor, sin cambiar lo que está registrado. El grafo de dependencias se sigue construyendo a partir de las comprobaciones registradas, así que excluir una de la que otra depende falla con `ErrUnknownDependency` — el mismo modo de fallo que cuando `RunScenario` omite una dependencia.
+
+```go
+summary, err := engine.Run(ctx, target, harnessx.WithOnly("auth-check", "schema-check"))
+summary, err := engine.Run(ctx, target, harnessx.WithExclude("slow-check"))
+```
+
+Si un ID está tanto en `WithOnly` como en `WithExclude`, gana la exclusión. Usa `Scenario` cuando el subconjunto necesite su propio grafo de dependencias o reutilizarse en muchas ejecuciones; usa `RunOption` para una inclusión o exclusión rápida y puntual sobre las comprobaciones ya registradas en el motor.
+
+### Seleccionar por metadatos de seguridad
+
+Las `RunOption` de metadatos filtran una ejecución por la clasificación de los hallazgos que puede notificar una comprobación: una comprobación se mantiene cuando al menos uno de sus hallazgos coincide.
+
+```go
+summary, err := engine.Run(ctx, target, harnessx.WithMinCVSSScore(9.0))
+summary, err := engine.Run(ctx, target, harnessx.WithOWASP("API2:2023"), harnessx.WithCWEID("CWE-287"))
+summary, err := engine.Run(ctx, target, harnessx.WithFindingID("jwt-alg-none"))
+```
+
+`WithFilter`, `WithMinCVSSScore`, `WithMaxCVSSScore`, `WithCVSSScoreRange`, `WithCVSSVector`, `WithCWEID`, `WithCAPECID`, `WithOWASP`, `WithFindingID` y `WithoutIntrusive` se combinan con AND entre sí y con `WithOnly`. A diferencia de `WithExclude`, un filtro de metadatos nunca elimina una dependencia: si una comprobación seleccionada depende de una que no coincide con el filtro, esa dependencia se vuelve a añadir para que el grafo siga siendo válido.
+
+Consulta la [guía de selección de comprobaciones](/es/docs/harnessx/guides/check-selection/) para la tabla completa y el comportamiento de las dependencias.
+
+## Condiciones
+
+Las condiciones permiten omitir comprobaciones en función de resultados anteriores.
+
+```go
+check := harnessx.Check{
+  ID:        "auth-method",
+  Condition: harnessx.IfCheckPassed("tls-valid"),
+  // Only runs if "tls-valid" passed
+}
+```
+
+Condiciones disponibles:
+- `IfCheckPassed(id)` — ejecutar si la comprobación se superó
+- `IfCheckObserved(id)` — ejecutar si la comprobación produjo al menos una observación
+- `IfCheckSkipped(id)` — ejecutar si la comprobación se omitió
+- `All(conds...)` — todas las condiciones deben ser verdaderas
+- `Any(conds...)` — al menos una condición debe ser verdadera
+- `Not(cond)` — niega una condición
+
+## Decisiones de omisión
+
+`Skip` controla si una comprobación (o, en las comprobaciones `ScopePerResource`, un recurso concreto) se ejecuta, y se evalúa antes que `Conditions`:
+
+```go
+func SkipAlways(reason string) SkipDecision
+func SkipWhen(fn func(ctx context.Context, target Target, store ResultStore) string) SkipDecision
+func SkipResourceWhen(fn func(ctx context.Context, target Target, resource Resource, store ResultStore) string) SkipDecision
+```
+
+- `SkipAlways` / `SkipWhen` omiten la comprobación completa (todos los recursos a la vez, en `ScopePerResource`).
+- `SkipResourceWhen` se evalúa una vez por recurso, así que distintos recursos pueden omitirse por distintos motivos.
+- Si no hay ninguna decisión definida por recurso, la evaluación por recurso recurre a la de toda la comprobación.
+
+Consulta la [guía de decisiones de omisión](/es/docs/harnessx/guides/skip-decisions/) para ver ejemplos.
+
+## Observaciones
+
+Una `Observation` describe un problema o un resultado destacable encontrado por una comprobación.
+
+```go
+type Observation struct {
+  CheckID     CheckID
+  ResourceID  string
+  Variant     string // set automatically for checks that use Variants
+  Title       string
+  Description string
+  Evidence    string
+  Metadata    map[string]string
+}
+
+type Result struct {
+  Skipped      bool
+  Observations []Observation
+  Resources    []Resource
+  Attempts     []Attempt // one entry per variant, for checks that use Variants
+}
+```
+
+## Comparación con línea base
+
+Una `Baseline` (`Snapshot{StatusCode int, Data any}`) captura la respuesta esperada de un recurso. `NewBaselineCheck` la compara con una respuesta recién capturada y convierte cualquier desviación en `Observation` — el caso típico es un endpoint que normalmente devuelve `401` pero devuelve `200` por una comprobación de autorización rota.
+
+```go
+type BaselineSource func(ctx context.Context, target Target, resource Resource, store ResultStore) (Baseline, bool)
+type BaselineComparator func(baseline, current Snapshot) []Observation
+
+func StaticBaseline(b Baseline) BaselineSource
+func BaselineFromResource() BaselineSource
+func BaselineFromCheck(id CheckID) BaselineSource
+func CompareStatusCode(baseline, current Snapshot) []Observation // default comparator
+
+func NewBaselineCheck(cfg BaselineCheckConfig) Check
+func NewCaptureBaselineCheck(cfg CaptureBaselineCheckConfig) Check
+
+// ScopeGlobal counterparts, for targets with no per-resource dimension.
+func StaticGlobalBaseline(b Baseline) GlobalBaselineSource
+func BaselineFromGlobalCheck(id CheckID) GlobalBaselineSource
+func NewGlobalBaselineCheck(cfg GlobalBaselineCheckConfig) Check
+func NewCaptureGlobalBaselineCheck(cfg CaptureGlobalBaselineCheckConfig) Check
+
+// probe package: build a request, then apply named mutators (WithBearerToken,
+// WithBasicAuth, WithAPIKeyHeader, WithAPIKeyQuery, WithAuthCookie, WithFormCredential, ...).
+func NewRequest(ctx context.Context, method, target string, body io.Reader, mutators ...probe.RequestMutator) (*http.Request, error)
+func ProbeAndCompareBaseline(ctx context.Context, client probe.Doer, build probe.RequestBuilder, store ResultStore, baselineID CheckID) (Snapshot, bool, error)
+```
+
+- La línea base procede de una **sonda de línea base** (`NewCaptureBaselineCheck` + `BaselineFromCheck`) capturada en tiempo de ejecución, o se **define manualmente** (`StaticBaseline`, o `BaselineFromResource`, que lee el `Resource.Data` definido en el momento del descubrimiento).
+- `Compare` es por defecto `CompareStatusCode`, pero puede sustituirse por cualquier función que evalúe cabeceras, cuerpo u otros datos incluidos en `Snapshot.Data`.
+- Un recurso sin una línea base que se pueda resolver se omite en lugar de compararse.
+- Para las comprobaciones `ScopeGlobal` (sin dimensión por recurso), usa `NewGlobalBaselineCheck`/`NewCaptureGlobalBaselineCheck` — la misma API, sin el parámetro `Resource`.
+- Para una sonda de colocación de credenciales (cambiar u omitir un token, una clave de API o un ID de sesión), `ProbeAndCompareBaseline` recibe un `probe.RequestBuilder` y reúne la construcción de la petición, el envío y la comparación en una sola llamada — sin necesidad de cablear `Capture`/`Compare`.
+
+Consulta la [guía de comparación con línea base](/es/docs/harnessx/guides/baseline/) para ver ejemplos.
+
+## Modelo de ejecución
+
+1. **Ordenación topológica**: el motor ordena las comprobaciones en niveles de dependencias mediante el BFS de Kahn
+2. **Ejecución por niveles**: cada nivel se ejecuta en paralelo (limitado por `MaxConcurrency`)
+3. **Instantánea**: antes de cada nivel se toma una instantánea inmutable de todos los resultados anteriores
+4. **Paralelismo por recurso**: las comprobaciones por recurso se reparten entre los recursos (limitado por `MaxResourceConcurrency`)
+5. **Recuperación de panics**: si una comprobación provoca un panic, se registra como `ScanError` y el escaneo continúa
+6. **Propagación del contexto**: todas las operaciones respetan el `context.Context` proporcionado y los tiempos de espera de cada comprobación
+
+## Gestión de errores
+
+El método `Run()` devuelve un `ScanError` si:
+- Se cancela el contexto
+- Una comprobación supera su tiempo de espera
+- Una comprobación provoca un panic
+- No se encuentra una dependencia
+- Hay ID de comprobación duplicados
+- Hay dependencias circulares
+
+Las comprobaciones devuelven errores normales para los fallos de lógica de la aplicación (errores de red, de análisis, etc.).

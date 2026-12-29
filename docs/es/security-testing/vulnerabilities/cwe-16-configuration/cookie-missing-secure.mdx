@@ -1,0 +1,51 @@
+---
+title: "Cookie sin Secure"
+description: "Se define una cookie sin el atributo Secure, así que los navegadores también la envían por HTTP sin cifrar."
+vulnerability:
+  finding: "cookie-missing-secure"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-614: Sensitive Cookie in HTTPS Session Without 'Secure' Attribute","href":"https://cwe.mitre.org/data/definitions/614.html"}]
+  checks: {"vulnapi":["misconfiguration.http_cookies_not_secure"],"proxyaudit":["proxy.headers.cookie_flags"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cookies"]
+---
+Se define una cookie sin el atributo Secure, así que los navegadores también la envían por HTTP sin cifrar.
+
+## Ejemplo
+
+Sin `Secure`, el navegador también envía la cookie por HTTP sin cifrar, donde cualquiera en la red puede leerla:
+
+```http
+Set-Cookie: session=9f8e7d6c; Path=/; HttpOnly
+
+GET http://app.example.com/ HTTP/1.1
+Cookie: session=9f8e7d6c          # sent in clear text
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Para probar solo esta vulnerabilidad, selecciona sus comprobaciones con `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_cookies_not_secure
+```
+
+### Con ProxyAudit
+
+Escanea el proxy inverso o el API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## ¿Cuál es el impacto?
+
+La cookie viaja sin cifrar en cualquier petición HTTP sin cifrar, donde un atacante en la red puede capturarla y secuestrar la sesión.
+
+## ¿Cómo remediarla?
+
+Define `Secure` en todas las cookies y sirve la API solo por HTTPS.

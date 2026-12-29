@@ -11,7 +11,7 @@
 // of the tool next to this repository (CERBERAUTH_SOURCES to override). It
 // prints the notes, the commits, the user-facing files that changed and the
 // identifiers the release added (CLI flags, env vars, config keys, endpoints,
-// exported Go API) that docs/en or docs/fr of the tool do not mention, and the
+// exported Go API) that docs/en, fr or es of the tool do not mention, and the
 // removed ones they still mention. The report is also written to
 // $OUT/<tool>-<tag>.md (default /tmp/docs-release). For a tool with a CLI
 // reference (`cli` in scripts/vulnerability-sources.json), the tag is exported
@@ -354,21 +354,27 @@ if (command === 'review') {
   const checked = flag('--all') ? atTag : added
 
   const en = docsText(data.docs, 'en')
-  const fr = docsText(data.docs, 'fr')
   const missing = [...checked].filter((id) => !mentions(en, id)).sort()
-  // A tool without docs/fr falls back to English: nothing to translate.
-  const hasFr =
-    fr.trim().length > 0 &&
-    data.docs.some((d) =>
-      readdirSync(join(root, 'docs/fr', d), { recursive: true }).some((f) =>
-        /\.mdx?$/.test(f),
-      ),
-    )
-  const missingFr = hasFr
-    ? [...checked].filter((id) => mentions(en, id) && !mentions(fr, id)).sort()
-    : []
+  // A tool without pages in a locale falls back to English: nothing to
+  // translate.
+  const translations = ['fr', 'es'].map((locale) => {
+    const text = docsText(data.docs, locale)
+    const translated = text.trim().length > 0
+    return {
+      locale,
+      text,
+      translated,
+      missing: translated
+        ? [...checked]
+            .filter((id) => mentions(en, id) && !mentions(text, id))
+            .sort()
+        : [],
+    }
+  })
   const stale = [...removed]
-    .filter((id) => mentions(en, id) || mentions(fr, id))
+    .filter((id) =>
+      [en, ...translations.map((t) => t.text)].some((t) => mentions(t, id)),
+    )
     .sort()
 
   const commits = run('git', [
@@ -403,7 +409,11 @@ if (command === 'review') {
     '--format=%h %ad %s',
     '--date=short',
     '--',
-    ...data.docs.flatMap((d) => [`docs/en/${d}`, `docs/fr/${d}`]),
+    ...data.docs.flatMap((d) => [
+      `docs/en/${d}`,
+      `docs/fr/${d}`,
+      `docs/es/${d}`,
+    ]),
   ]).trim()
   // The CLI reference of a security tool, against the flags of the release.
   let cli = null
@@ -488,12 +498,14 @@ if (command === 'review') {
     '',
     table(missing),
     '',
-    '## Documented in docs/en but not in docs/fr',
-    '',
-    hasFr
-      ? table(missingFr)
-      : '- no docs/fr folder, the French site falls back to English',
-    '',
+    ...translations.flatMap(({ locale, translated, missing }) => [
+      `## Documented in docs/en but not in docs/${locale}`,
+      '',
+      translated
+        ? table(missing)
+        : `- no docs/${locale} page, /${locale}/docs/ falls back to English`,
+      '',
+    ]),
     '## Removed by the release, still mentioned in the docs',
     '',
     table(stale),
@@ -521,7 +533,7 @@ if (command === 'review') {
   console.log(report)
   console.log(`report      ${file}`)
   console.log(
-    `identifiers ${checked.size} checked, ${missing.length} not in en, ${missingFr.length} not in fr, ${stale.length} stale`,
+    `identifiers ${checked.size} checked, ${missing.length} not in en, ${translations.map((t) => `${t.missing.length} not in ${t.locale}`).join(', ')}, ${stale.length} stale`,
   )
   process.exit(0)
 }
@@ -555,7 +567,11 @@ if (command === 'record') {
       .map((p) => p.trim())
       .filter(Boolean)
     if (!pages) {
-      const paths = data.docs.flatMap((d) => [`docs/en/${d}`, `docs/fr/${d}`])
+      const paths = data.docs.flatMap((d) => [
+        `docs/en/${d}`,
+        `docs/fr/${d}`,
+        `docs/es/${d}`,
+      ])
       const base = run('git', ['-C', root, 'merge-base', 'HEAD', 'main']).trim()
       const changed = [
         ...run('git', [

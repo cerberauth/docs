@@ -1,0 +1,60 @@
+---
+title: Vista general de las funcionalidades
+description: Todas las funcionalidades de Taco y en qué plan (Lite, Team, Business) está disponible cada una.
+sidebar:
+  order: 1
+---
+
+Taco se distribuye en tres planes, **Lite**, **Team** y **Business**, que quedan fijados en la imagen de Docker al compilarla con `PLAN_TIER`. Cada plan superior incluye todo lo de los inferiores.
+
+## Matriz de funcionalidades
+
+| Funcionalidad                                                                        | Lite | Team | Business |
+| ------------------------------------------------------------------------------------ | ---- | ---- | -------- |
+| [Gestión de clientes](/es/docs/taco/features/client-management/)                        | ✅   | ✅   | ✅       |
+| Multiproveedor (Ory Hydra, Auth0, Entra ID, Okta, Keycloak, Cognito, RFC 7592)       | ✅   | ✅   | ✅       |
+| [Organizaciones](/es/docs/taco/features/organizations/#organizaciones)                   | ❌   | ✅   | ✅       |
+| Asistente de alta                                                                    | ❌   | ✅   | ✅       |
+| [Analítica](/es/docs/taco/features/analytics/)                                          | ❌   | ✅   | ✅       |
+| [API pública](/es/docs/taco/api/)                                                       | ❌   | ✅   | ✅       |
+| [Equipos](/es/docs/taco/features/organizations/#equipos-plan-business)                    | ❌   | ❌   | ✅       |
+| [Marca blanca](/es/docs/taco/features/organizations/#marca-plan-business)            | ❌   | ❌   | ✅       |
+| [Flujo de registro de clientes](/es/docs/taco/features/workflow/)                       | ❌   | ❌   | ✅       |
+
+## Detalles de las funcionalidades
+
+### Gestión de clientes (todos los planes)
+
+Crea, actualiza, clona y elimina clientes OAuth2/OIDC y SAML; gestiona servidores de recursos y sus scopes. Consulta [Gestión de clientes](/es/docs/taco/features/client-management/).
+
+### Multiproveedor (todos los planes)
+
+Conéctate a Ory Hydra, Auth0, Azure Entra ID, Okta, Keycloak, AWS Cognito o cualquier servidor de autorización compatible con RFC 7592, y cambia de uno a otro con `PROVIDER`. Las capacidades de cada proveedor (compatibilidad con SAML, servidores de recursos nativos, clonación) varían; consulta la página de cada uno en [proveedores](/es/docs/taco/providers/hydra/).
+
+### Organizaciones (Team, Business)
+
+Frontera multitenant con roles para los miembros (miembro, revisor, administrador o propietario de la organización). Consulta [Organizaciones](/es/docs/taco/features/organizations/).
+
+### Asistente de alta (Team, Business)
+
+Configuración guiada en el primer arranque para conectar un proveedor e invitar a los primeros miembros de la organización.
+
+### Analítica (Team, Business)
+
+Estadísticas agregadas de clientes y usuarios que se calculan de forma programada: aplicaciones, usuarios, usuarios activos (7d/30d) y número de organizaciones. Consulta [Analítica](/es/docs/taco/features/analytics/).
+
+### API pública (Team, Business)
+
+Servidor de recursos con bearer token en `/api/v1` para acceder mediante código a clientes y registros. Consulta la [API pública](/es/docs/taco/api/).
+
+### Equipos (Business)
+
+Grupos de miembros dentro de una organización; es la unidad a la que se asignan los perfiles de política. Consulta [Equipos](/es/docs/taco/features/organizations/#equipos-plan-business).
+
+### Marca blanca (Business)
+
+Logotipo, colores y dominio por organización, además de los valores predeterminados de toda la instancia. Consulta [Marca](/es/docs/taco/features/organizations/#marca-plan-business).
+
+### Flujo de registro de clientes (Business)
+
+Motor de políticas de tres niveles (política de la plataforma, perfiles de política de equipo y revisión humana) que controla el aprovisionamiento de clientes OIDC/SAML, con conjuntos de cambios y plantillas. Consulta [Flujo de registro de clientes](/es/docs/taco/features/workflow/).

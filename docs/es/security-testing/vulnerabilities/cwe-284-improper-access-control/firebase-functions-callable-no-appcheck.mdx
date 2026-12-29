@@ -1,0 +1,48 @@
+---
+title: "Firebase Cloud Functions: App Check no exigido en las funciones callable"
+description: "Una función callable que tiene éxito sin token X-Firebase-AppCheck (como muestra la comprobación de callable sin autenticación, que no envía ninguno) pueden invocarla bots y scripts ajenos a la app."
+vulnerability:
+  finding: "functions-callable-no-appcheck"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-115: Authentication Bypass","href":"https://capec.mitre.org/data/definitions/115.html"}]
+  checks: {"baasguard":["firebase.functions.callable_no_appcheck"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","access-control"]
+---
+Una función callable que tiene éxito sin token X-Firebase-AppCheck (como muestra la comprobación de callable sin autenticación, que no envía ninguno) pueden invocarla bots y scripts ajenos a la app.
+
+## Ejemplo
+
+La función callable responde a una llamada que no lleva token de App Check:
+
+```bash
+curl -X POST ".../sendInvite" -H "Content-Type: application/json" -d '{"data":{}}'
+# no X-Firebase-AppCheck header, still processed
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los scripts y bots pueden llamar a la función con la misma libertad que la app, lo que facilita el abuso, el scraping y la amplificación de costes.
+
+## ¿Cómo remediarla?
+
+Activa la exigencia de App Check en la función callable.
+
+```js
+exports.sendInvite = onCall({ enforceAppCheck: true }, async (request) => { /* ... */ })
+```

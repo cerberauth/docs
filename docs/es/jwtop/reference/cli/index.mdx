@@ -1,0 +1,43 @@
+---
+title: Referencia de la CLI
+description: Vista general de todos los comandos de la CLI de JWTop.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid } from '@/components/docs';
+
+La CLI `jwtop` cubre todo el flujo de trabajo con JWT, incluidas las pruebas de seguridad.
+
+<CardGrid>
+  <LinkCard title="find" description="Extrae tokens JWT ocultos en un texto, un archivo o stdin." href="/es/docs/jwtop/reference/cli/find/" />
+  <LinkCard title="decode" description="Inspecciona la cabecera y los claims de un token sin verificar la firma." href="/es/docs/jwtop/reference/cli/decode/" />
+  <LinkCard title="diff" description="Compara dos o más tokens y muestra las diferencias en la cabecera, los claims y la firma." href="/es/docs/jwtop/reference/cli/diff/" />
+  <LinkCard title="verify" description="Valida la firma y los claims estándar de un token." href="/es/docs/jwtop/reference/cli/verify/" />
+  <LinkCard title="create" description="Emite un token firmado nuevo desde cero." href="/es/docs/jwtop/reference/cli/create/" />
+  <LinkCard title="genkey" description="Genera material de clave de firma seguro para un algoritmo." href="/es/docs/jwtop/reference/cli/genkey/" />
+  <LinkCard title="sign" description="Vuelve a firmar un token existente con otro algoritmo o clave." href="/es/docs/jwtop/reference/cli/sign/" />
+  <LinkCard title="crack" description="Sondea un servidor en busca de vulnerabilidades de JWT con todos los exploits conocidos." href="/es/docs/jwtop/reference/cli/crack/" />
+  <LinkCard title="exploit" description="Produce un token modificado con un exploit de seguridad concreto aplicado." href="/es/docs/jwtop/reference/cli/exploit/" />
+  <LinkCard title="catalog" description="Explora sin conexión las comprobaciones y los hallazgos." href="/es/docs/jwtop/reference/cli/catalog/" />
+</CardGrid>
+
+Todos los comandos que reciben un argumento `<token>` lo aceptan también por stdin cuando se omite, así que los comandos se combinan en tuberías: `jwtop find --file page.html | jwtop decode`.
+
+## Uso global
+
+```sh
+jwtop <command> [flags]
+jwtop --help
+jwtop --version
+```
+
+Todos los comandos terminan con `0` si tienen éxito y con `1` si hay un error. Un fallo de verificación también termina con `1`.
+
+## Opciones globales
+
+| Opción | Descripción |
+|---|---|
+| `--sqa-opt-out` | Desactiva las estadísticas de uso anónimas y el envío de informes de fallos |
+| `-h, --help` | Muestra la ayuda de cualquier comando |
+| `-v, --version` | Imprime la versión y termina |

@@ -1,0 +1,44 @@
+---
+title: Aprobaciones de eliminación
+description: Exige que un segundo administrador apruebe las eliminaciones de usuarios (plan Business).
+sidebar:
+  order: 7
+---
+
+import { Aside } from '@/components/docs'
+
+Con las aprobaciones activadas, ningún administrador puede por sí solo eliminar usuarios ni las organizaciones del proveedor (ver más abajo): **solicita** la eliminación y otro administrador la aprueba. Está disponible en el plan **Business** y desactivado hasta que definas:
+
+```bash
+REQUIRE_DELETE_APPROVAL=true
+```
+
+## Cómo funciona
+
+1. Un administrador que puede editar usuarios (administradores de la organización y roles superiores) elimina uno o varios usuarios. Tras la confirmación habitual y un motivo opcional, AUMS crea una **solicitud** en lugar de eliminar. Los usuarios se quedan como están.
+2. La solicitud aparece en **Approvals** (también enlazado desde Settings y desde el panel mientras haya solicitudes pendientes), con los correos de los usuarios, que AUMS obtiene del proveedor, el motivo y quién lo pidió.
+3. Un administrador que puede eliminar (propietarios de la organización y administradores de la instancia) la **aprueba** o la **rechaza**, con una nota opcional. Al aprobarla, los usuarios se eliminan de inmediato en nombre de quien aprueba.
+
+Las reglas, que se aplican en el servidor:
+
+- **Nadie decide sobre su propia solicitud**, ni siquiera un administrador de la instancia.
+- Una solicitud se resuelve una sola vez; si dos administradores deciden a la vez, prevalece uno.
+- Una solicitud sobre la que nadie decide en 7 días caduca.
+- El administrador que la hizo puede **retirarla** mientras está pendiente.
+- Si el proveedor rechaza todas las eliminaciones de una solicitud aprobada, se marca como **fallida** con el error, y un administrador que pueda eliminar puede **volver a ejecutarla**. Cuando solo fallan algunas, la solicitud se aplica y enumera los fallos.
+
+Los clientes de la API también pueden solicitar eliminaciones: con las aprobaciones activadas, `DELETE /api/v1/users/{id}` responde `202` con la solicitud en lugar de eliminar (consulta la [API REST](/es/docs/aums/api/)).
+
+Todo queda en el [registro de auditoría de administración](/es/docs/aums/features/audit-logs/): la solicitud, la decisión y cada eliminación, que indica quién la pidió. Los eventos `user.delete.request`, `approval.approve` y `approval.reject` también se pueden enviar a un [webhook](/es/docs/aums/features/webhooks/), por ejemplo para avisar por chat a quienes aprueban.
+
+<Aside type="note">
+  Las aprobaciones cubren las eliminaciones de usuarios y la eliminación de las
+  organizaciones del proveedor. El rol de administrador de la instancia se
+  concede en los ajustes compartidos de la cuenta.
+</Aside>
+
+## Organizaciones
+
+Eliminar una **organización del proveedor** (la página Organizations) pasa por la misma revisión, ya que se lleva consigo el acceso de sus miembros. Cuando un propietario o administrador de organización elimina una o varias organizaciones, crea una solicitud; un administrador que pueda eliminar organizaciones (propietarios y administradores de la instancia) la aprueba, con las mismas reglas anteriores, y la organización se elimina de inmediato en nombre de quien aprueba. Las solicitudes de usuarios y de organizaciones se listan juntas en **Approvals**; el registro de auditoría anota `organization.delete.request` y la propia eliminación como `organization.delete`, así que los webhooks pueden seguir ambas.
+
+Otras acciones destructivas todavía no se revisan: restablecer la autenticación multifactor, desvincular una identidad y eliminar un webhook se ejecutan directamente.

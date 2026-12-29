@@ -1,0 +1,71 @@
+---
+title: Decisiones de omisión
+description: Omite una comprobación completa o recursos concretos en tiempo de ejecución
+sidebar:
+  order: 5
+---
+
+## Visión general
+
+`Skip` controla si una comprobación llega a ejecutarse, y se evalúa antes que `Conditions` y antes que la propia función de la comprobación. A diferencia de `Conditions` (que leen resultados anteriores), las decisiones de `Skip` pueden depender del objetivo, del recurso o de cualquier estado externo que consultes en tiempo de ejecución.
+
+Un motivo de omisión no vacío omite la comprobación (o el recurso) y lo registra como `Result.SkipReason`. Los reporters reciben igualmente `OnCheckComplete` para una comprobación omitida.
+
+## Omisión de toda la comprobación
+
+### Omitir siempre
+
+```go
+check := harnessx.Check{
+  ID:   "legacy-only-check",
+  Skip: harnessx.SkipAlways("disabled pending rewrite"),
+  Run:  ...,
+}
+```
+
+### Omisión condicional
+
+```go
+check := harnessx.Check{
+  ID: "hsts-header",
+  Skip: harnessx.SkipWhen(func(ctx context.Context, target harnessx.Target, store harnessx.ResultStore) string {
+    if !strings.HasPrefix(target.URL, "https://") {
+      return "target is not HTTPS"
+    }
+    return ""
+  }),
+  Run: ...,
+}
+```
+
+En una comprobación `ScopePerResource`, un `Skip` de toda la comprobación (`SkipAlways` o `SkipWhen`) omite la **comprobación entera una sola vez**, antes de repartirse entre los recursos — no se ejecuta ninguno.
+
+## Omisión por recurso
+
+Usa `SkipResourceWhen` cuando la decisión dependa del propio recurso y no del objetivo o del entorno. Se evalúa una vez por recurso, así que distintos recursos de la misma comprobación pueden omitirse de forma independiente:
+
+```go
+check := harnessx.Check{
+  ID:    "endpoint-auth",
+  Scope: harnessx.ScopePerResource,
+  Skip: harnessx.SkipResourceWhen(func(ctx context.Context, target harnessx.Target, res harnessx.Resource, store harnessx.ResultStore) string {
+    if res.Metadata["auth"] == "none" {
+      return "endpoint declares no auth"
+    }
+    return ""
+  }),
+  RunResource: ...,
+}
+```
+
+Si un `Skip` no tiene definida ninguna decisión por recurso, la evaluación por recurso recurre a la de toda la comprobación — así que `SkipAlways` y `SkipWhen` siguen funcionando como cabe esperar en las comprobaciones `ScopePerResource` (omitiendo todos los recursos a la vez, en una sola omisión).
+
+## Skip frente a Conditions
+
+Usa `Skip` para decisiones que no dependen del resultado de otra comprobación — propiedades del objetivo, metadatos del recurso, feature flags, estado externo. Usa [`Conditions`](/es/docs/harnessx/guides/conditions/) cuando la decisión dependa de si se ejecutó una comprobación anterior y cómo.
+
+## Buenas prácticas
+
+- Prefiere `SkipResourceWhen` a filtrar los recursos de antemano — mantiene el motivo de omisión asociado al recurso concreto en `Result.SkipReason`
+- Mantén la lógica de omisión sin efectos secundarios — puede ejecutarse una vez por recurso y por nivel
+- Usa `SkipAlways` para las comprobaciones desactivadas por completo (feature flags, comprobaciones obsoletas) en lugar de borrarlas y volver a añadirlas

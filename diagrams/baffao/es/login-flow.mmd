@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant B as Navegador
+    participant F as Baffao
+    participant A as Servidor de autorización
+    B->>F: GET /baffao/auth/login?return_to=/orders
+    Note over F: Crea la transacción de inicio de sesión<br/>state, nonce, verificador PKCE,<br/>return_to<br/>(cifrada, de un solo uso)
+    F-->>B: 302 al endpoint de autorización<br/>Set-Cookie: __Host-Http-baffao-tx (Lax, 10 min)
+    B->>A: GET /authorize (response_type=code, code_challenge, state, nonce)
+    Note over B,A: El usuario inicia sesión y da su consentimiento
+    A-->>B: 302 a /baffao/auth/callback?code, state, iss
+    B->>F: GET /baffao/auth/callback<br/>Cookie: baffao-tx
+    Note over F: Carga y borra la transacción<br/>Comprueba state (tiempo constante)<br/>e iss
+    F->>A: POST /token (code, code_verifier, autenticación del cliente)
+    A-->>F: token de acceso, token de actualización, ID Token
+    Note over F: Valida el ID Token<br/>Crea una sesión nueva
+    F-->>B: 302 a /orders<br/>Set-Cookie: __Host-Http-baffao-session

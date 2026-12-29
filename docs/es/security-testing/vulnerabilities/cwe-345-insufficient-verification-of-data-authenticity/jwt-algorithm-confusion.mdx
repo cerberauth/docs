@@ -1,0 +1,129 @@
+---
+title: "Confusión de algoritmos en JWT"
+description: "La confusión de algoritmos en JWT, también conocida como ataque de confusión HMAC, se produce cuando un atacante engaña a un servidor para que verifique un JWT con un algoritmo simétrico (como HS256) en lugar de uno asimétrico (como RS256)."
+vulnerability:
+  finding: "jwt-algorithm-confusion"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-345: Insufficient Verification of Data Authenticity","href":"https://cwe.mitre.org/data/definitions/345.html"},{"text":"CWE-347: Improper Verification of Cryptographic Signature","href":"https://cwe.mitre.org/data/definitions/347.html"},{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"}]
+  capec: [{"text":"CAPEC-475: Signature Spoofing by Improper Validation","href":"https://capec.mitre.org/data/definitions/475.html"}]
+  cves: [{"text":"CVE-2016-5431","href":"https://www.cve.org/CVERecord?id=CVE-2016-5431"},{"text":"CVE-2016-10555","href":"https://www.cve.org/CVERecord?id=CVE-2016-10555"}]
+  checks: {"vulnapi":["jwt.hmac_confusion"],"jwtop":["jwt.hmac_confusion"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","signature-verification"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Ejemplo
+
+### VulnAPI
+
+Una aplicación espera recibir un JWT firmado con un algoritmo asimétrico como RS256. El servidor usa una clave pública para verificar la firma.
+
+Si la aplicación es vulnerable, un atacante puede:
+1. Obtener la clave pública (que a menudo es pública).
+2. Crear un JWT nuevo con el algoritmo de la cabecera definido como `HS256`.
+3. Firmar el JWT usando la clave pública como secreto HMAC.
+4. Enviar el token falsificado al servidor.
+
+El servidor, al ver `HS256` en la cabecera, puede usar su clave pública como secreto para verificar la firma HMAC y, si no exige estrictamente el algoritmo, la verificación tendrá éxito.
+
+### JWTop
+
+Correspondencia de algoritmos (misma longitud en bits):
+- RS256 / ES256 / PS256 → HS256
+- RS384 / ES384 / PS384 → HS384
+- RS512 / ES512 / PS512 → HS512
+
+#### La confusión
+
+El atacante toma un token RS256:
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT"
+}
+```
+
+Lo cambia a HS256:
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT"
+}
+```
+
+Y lo firma usando la clave pública RSA como secreto HMAC.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+La confusión de algoritmos en JWT, también conocida como ataque de confusión HMAC, se produce cuando un atacante engaña a un servidor para que verifique un JWT con un algoritmo simétrico (como HS256) en lugar de uno asimétrico (como RS256). Suele ocurrir cuando un servidor usa una clave pública (pensada para RS256) como secreto para la verificación HS256.
+
+Si quieres probar solo la vulnerabilidad "JWT Algorithm Confusion", puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.hmac_confusion
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.hmac_confusion --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.hmac_confusion [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con JWTop
+
+La confusión HMAC (también conocida como confusión de algoritmos) explota los servidores que confían en el campo `alg` (algoritmo) de la cabecera del JWT sin exigir un algoritmo esperado concreto.
+
+El ataque funciona así:
+1. El servidor está configurado para usar un algoritmo asimétrico (p. ej., **RS256**) y dispone de una **clave pública** para la verificación.
+2. Un atacante cambia la cabecera `alg` de `RS256` a `HS256` (un algoritmo HMAC simétrico).
+3. El atacante firma el token falsificado usando la **clave pública** del servidor como secreto HMAC.
+4. Si la lógica de verificación del servidor es vulnerable, ve `HS256`, busca un «secreto» y usa por error la clave pública RSA que tiene a mano. Como el atacante usó esa misma clave pública para firmar el token, la firma se valida.
+
+Si quieres probar si tu servidor es vulnerable a la vulnerabilidad "JWT HMAC Confusion", puedes usar el comando `crack`:
+
+```bash
+jwtop crack [token] --url [url] --key [public_key_path]
+```
+
+Para generar un token con confusión de algoritmos, usa el comando `exploit hmacconfusion`:
+
+```bash
+jwtop exploit hmacconfusion [token] --key [public_key_path]
+```
+
+## ¿Cuál es el impacto?
+
+### VulnAPI
+
+Los posibles impactos de seguridad de la confusión de algoritmos en JWT son:
+
+- **Bypass total de la autenticación**: un atacante puede falsificar tokens para cualquier usuario, incluidas las cuentas de administración.
+- **Acceso no autorizado**: obtener acceso a datos y funcionalidades sensibles.
+- **Toma de cuentas**: suplantar a cualquier usuario del sistema.
+
+### JWTop
+
+Un ataque de confusión HMAC con éxito permite a un atacante falsificar JWT arbitrarios, lo que supone un bypass total de la autenticación y acceso no autorizado a cualquier cuenta de usuario o funcionalidad del sistema.
+
+## ¿Cómo remediarla?
+
+- **Fija el algoritmo**: configura explícitamente tu biblioteca de JWT para que acepte *solo* el algoritmo previsto (p. ej. solo `RS256`). Nunca te fíes de la cabecera `alg` del token.
+- **Valida el tipo de clave**: asegúrate de que la clave usada corresponda al algoritmo y nunca permitas usar una clave pública en una operación HMAC.
+- **Separa las claves**: usa claves distintas para fines distintos, y usa claves públicas solo para la verificación asimétrica.
+- **Usa bibliotecas seguras**: usa bibliotecas de JWT que no sean vulnerables a este ataque y asegúrate de que estén correctamente configuradas.
+- **Separa las rutas de verificación**: no uses una única función genérica "verify" que determine el algoritmo a partir de la cabecera del token.
