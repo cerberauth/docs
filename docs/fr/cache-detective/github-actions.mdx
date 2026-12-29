@@ -1,0 +1,134 @@
+---
+title: GitHub Actions
+description: Exécutez Cache Detective dans GitHub Actions pour détecter les erreurs de configuration du cache et leur dérive avant qu'elles n'atteignent la production.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs';
+
+Exécutez `cache-detective` dans vos workflows GitHub Actions pour détecter les erreurs de configuration du cache avant qu'elles n'atteignent la production.
+
+Il n'existe pas encore d'action `cerberauth/cache-detective-action` : installez la CLI dans une étape du workflow, avec `go install` ou l'image Docker.
+
+## Utiliser la CLI directement
+
+```yaml
+- name: Install cache-detective
+  run: go install github.com/cerberauth/cache-detective@latest
+
+- name: Scan for cache misconfigurations
+  run: cache-detective scan --url https://staging.example.com/
+```
+
+Ou utilisez l'image Docker pour vous passer de Go :
+
+```yaml
+- name: Scan for cache misconfigurations
+  run: docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://staging.example.com/
+```
+
+`cache-detective scan` se termine avec un code non nul quand un contrôle ne peut pas s'exécuter (erreurs réseau, etc.). Les résultats seuls ne font pas échouer le build : évaluez le rapport JSON, ou utilisez `diff` ou `assert`, comme dans les [cas d'usage](#cas-dusage-courants) ci-dessous.
+
+### Exemple : analyse sur pull request
+
+```yaml
+name: Cache behavior scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cache-detective:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install cache-detective
+        run: go install github.com/cerberauth/cache-detective@latest
+
+      - name: Scan staging deployment
+        run: cache-detective scan --url ${{ vars.STAGING_URL }}
+```
+
+### Exemple : envoyer le SARIF vers le code scanning
+
+```yaml
+- name: Scan for cache misconfigurations
+  run: cache-detective scan --url ${{ vars.STAGING_URL }} --output cache-detective.sarif --output-format sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: cache-detective.sarif
+```
+
+<Aside type="caution">
+  `--aggressive` sonde volontairement à la recherche d'un empoisonnement ou d'une tromperie de cache exploitable. Ne le pointez que vers des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite, et conservez les URL et identifiants des cibles dans des [secrets chiffrés](https://docs.github.com/en/actions/security-guides/encrypted-secrets).
+</Aside>
+
+## Cas d'usage courants
+
+### Faire échouer le build sur un résultat précis
+
+Dans le rapport JSON, une vulnérabilité trouvée a le statut `active`, et `extra.finding_id` indique son type, tel que le liste [`cache-detective catalog findings`](/fr/docs/cache-detective/reference/cli/catalog/).
+
+```yaml
+- name: Assert no cache deception findings
+  run: |
+    cache-detective scan --url ${{ vars.STAGING_URL }} --aggressive \
+      --output-format json --output report.json --quiet
+    count=$(jq '[.findings[] | select(.status == "active" and .extra.finding_id == "web-cache-deception")] | length' report.json)
+    if [ "$count" -gt 0 ]; then
+      echo "::error::Cache deception detected"
+      exit 1
+    fi
+```
+
+### Détecter une dérive de la configuration du cache entre les déploiements
+
+Enregistrez la sortie JSON de chaque analyse comme artefact de build, puis comparez l'analyse courante à la précédente. Télécharger l'artefact d'une autre exécution du workflow nécessite son `run-id` et un `github-token` avec `actions: read` :
+
+```yaml
+- name: Download previous scan
+  uses: actions/download-artifact@v8
+  with:
+    name: cache-scan-baseline
+    path: baseline
+    run-id: ${{ vars.BASELINE_RUN_ID }}
+    github-token: ${{ secrets.GITHUB_TOKEN }}
+
+- name: Scan current deployment
+  run: cache-detective scan --url ${{ vars.STAGING_URL }} --output-format json --output after.json --quiet
+
+- name: Compare against baseline
+  run: cache-detective diff baseline/after.json after.json
+
+- name: Upload as new baseline
+  uses: actions/upload-artifact@v7
+  with:
+    name: cache-scan-baseline
+    path: after.json
+```
+
+`cache-detective diff` se termine avec le code `1` quand un résultat apparaît, ou voit sa sévérité augmenter, au niveau de `--fail-on` ou au-dessus (`info` par défaut, soit tout nouveau résultat) : il peut donc bloquer directement le build. Ajoutez `--fail-on high` pour n'échouer que sur les résultats de sévérité High et Critical. Voir [`diff`](/fr/docs/cache-detective/reference/cli/diff/) pour les détails.
+
+### Exiger des en-têtes de cache
+
+`assert` contrôle les en-têtes de réponse de quelques URL à partir d'un [fichier de règles](/fr/docs/cache-detective/reference/cli/assert/#fichier-de-règles) conservé dans votre dépôt, et se termine avec le code `1` quand une règle échoue :
+
+```yaml
+- uses: actions/checkout@v7
+
+- name: Check caching headers
+  run: cache-detective assert --rules cache-rules.yaml --base-url ${{ vars.STAGING_URL }}
+```
+
+### Crawler un site au lieu d'analyser une seule URL
+
+```yaml
+- name: Crawl and scan
+  run: |
+    cache-detective scan --url ${{ vars.STAGING_URL }} --crawl --path-prefix /blog \
+      --output-format json --output report.json
+```

@@ -3,7 +3,7 @@ title: Rastrear y escanear un sitio completo
 description: Obtén la lista de recursos de un escaneo a partir de una sola URL, un archivo de lista, un sitemap, una importación .har o un rastreo del mismo origen.
 ---
 
-`cache-detective scan` necesita una lista de URL resuelta antes de poder ejecutar cualquier comprobación, y la proporciona exactamente una de estas opciones: `--url`, `--list`, `--sitemap`, `--har` o `--crawl`. Después, todas las comprobaciones se ejecutan de forma concurrente sobre esa lista de recursos (`--max-resource-concurrency` la limita).
+`cache-detective scan` necesita una lista de URL resuelta antes de poder ejecutar cualquier comprobación, y la proporciona exactamente una de estas opciones: `--url`, `--list`, `--sitemap` o `--har`; `--crawl` convierte `--url` en la página de partida de un rastreo. Después, todas las comprobaciones se ejecutan de forma concurrente sobre esa lista de recursos (`--max-resource-concurrency` la limita).
 
 ## A partir de un sitemap
 
@@ -11,7 +11,7 @@ description: Obtén la lista de recursos de un escaneo a partir de una sola URL,
 cache-detective scan --sitemap https://example.com/sitemap.xml
 ```
 
-Solo se lee un `<urlset>` plano: los índices de sitemaps (`<sitemapindex>`) que hacen referencia a otros sitemaps no se siguen de forma recursiva.
+Los índices de sitemaps (`<sitemapindex>`) se siguen, hasta tres niveles de anidamiento y 50 sitemaps, y los sitemaps comprimidos con gzip (`.xml.gz`) se descomprimen. Añade `--path-prefix` para conservar solo las URL que están bajo una ruta, en el host del sitemap.
 
 ## A partir de un archivo de lista
 
@@ -34,7 +34,7 @@ Graba un archivo `.har` desde las herramientas de desarrollo del navegador (pest
 cache-detective scan --har session.har
 ```
 
-Solo se importan las entradas `GET`/`HEAD`: cache-detective no debe reproducir las solicitudes no idempotentes que también contiene una captura HAR.
+Solo se importan las entradas `GET`/`HEAD`, y cada una se reproduce con su método registrado: cache-detective no debe reproducir las solicitudes no idempotentes que también contiene una captura HAR. Las cabeceras y cookies registradas no se envían salvo que añadas `--har-replay-headers`, que las reproduce, tokens de sesión incluidos.
 
 ## Rastreo del mismo origen
 
@@ -60,9 +60,9 @@ cache-detective scan --url https://example.com/ --crawl --respect-robots=false
 
 ## Limitación de tasa
 
-`--interval` espacia las solicitudes de prueba consecutivas al *mismo* recurso (para muestrear en vivo el estado de la caché); `--max-concurrency`/`--max-resource-concurrency` limitan cuántas comprobaciones y recursos se ejecutan en paralelo en todo el escaneo. Combina ambos para no superar los límites de tasa de un objetivo durante un rastreo grande:
+`--interval` espacia las solicitudes de prueba consecutivas al *mismo* recurso (para muestrear en vivo el estado de la caché); `--max-concurrency`/`--max-resource-concurrency` limitan cuántas comprobaciones y recursos se ejecutan en paralelo en todo el escaneo, y `--rate-limit` limita las solicitudes de prueba por segundo entre todos ellos. `--crawl-delay` espacia las descargas de páginas del propio rastreo. Combínalos para no superar los límites de tasa de un objetivo durante un rastreo grande:
 
 ```sh
 cache-detective scan --url https://example.com/ --crawl --max-pages 200 \
-  --max-resource-concurrency 4 --interval 1s
+  --max-resource-concurrency 4 --interval 1s --rate-limit 10
 ```

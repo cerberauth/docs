@@ -79,6 +79,14 @@ scoop install cerberauth/cache-detective
 
 Download the `cache-detective_Windows_<arch>.zip` archive of the latest [Cache Detective release](https://github.com/cerberauth/cache-detective/releases/latest), extract it and run `cache-detective.exe` from the command line.
 
+## Nix
+
+Cache Detective is also packaged for Nix in [cerberauth/nur-packages](https://github.com/cerberauth/nur-packages), for Linux and macOS. Open a shell that has it:
+
+```bash
+nix-shell -p '(import (builtins.fetchTarball "https://github.com/cerberauth/nur-packages/archive/main.tar.gz") {}).cache-detective'
+```
+
 ## Docker
 
 Cache Detective is published on [Docker Hub](https://hub.docker.com/r/cerberauth/cache-detective) and GHCR:

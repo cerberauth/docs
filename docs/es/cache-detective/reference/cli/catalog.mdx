@@ -7,7 +7,9 @@ sidebar:
 
 Explora las comprobaciones que ejecuta cache-detective y los hallazgos que notifican, con su severidad, vector CVSS y clasificación CWE, CAPEC y OWASP. No necesita acceso a la red.
 
-En una terminal, `cache-detective catalog` abre un explorador interactivo (disponible también como `cache-detective catalog browse`). En scripts, usa los subcomandos siguientes.
+En una terminal, `cache-detective catalog` abre un explorador interactivo (disponible también como `cache-detective catalog browse`). En el explorador, `tab` cambia entre hallazgos y comprobaciones, `/` filtra, `Enter` abre los detalles, `1` a `9` siguen los enlaces, `b` vuelve atrás y `q` sale.
+
+Cuando la salida no es una terminal, `cache-detective catalog` imprime en su lugar las listas de hallazgos y comprobaciones. En scripts, usa los subcomandos siguientes.
 
 ## Uso
 
@@ -20,7 +22,7 @@ cache-detective catalog show <check-or-finding-id> [--json]
 
 ## checks
 
-Enumera las comprobaciones. Los filtros de hallazgos (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) conservan las comprobaciones que notifican algún hallazgo que coincida. `check` se acepta como alias.
+Enumera las comprobaciones. Los filtros de hallazgos (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) conservan las comprobaciones que notifican algún hallazgo que coincida. `check` se acepta como alias. Las comprobaciones marcadas como `intrusive` solo se ejecutan con [`scan --aggressive`](/es/docs/cache-detective/reference/cli/scan/#pruebas-de-seguridad).
 
 | Opción | Descripción |
 |---|---|

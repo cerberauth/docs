@@ -1,0 +1,66 @@
+---
+title: catalog
+description: Parcourez hors ligne les contrôles qu'exécute cache-detective et les résultats qu'ils rapportent.
+sidebar:
+  order: 4
+---
+
+Parcourez les contrôles qu'exécute cache-detective et les résultats qu'ils rapportent, avec leur sévérité, leur vecteur CVSS et leur classification CWE, CAPEC et OWASP. Aucun accès au réseau n'est nécessaire.
+
+Dans un terminal, `cache-detective catalog` ouvre un navigateur interactif (aussi disponible avec `cache-detective catalog browse`). Dans ce navigateur, `tab` bascule entre les résultats et les contrôles, `/` filtre, `Enter` ouvre les détails, `1` à `9` suivent les liens, `b` revient en arrière et `q` quitte.
+
+Quand la sortie n'est pas un terminal, `cache-detective catalog` affiche à la place les listes des résultats et des contrôles. Dans les scripts, utilisez les sous-commandes ci-dessous.
+
+## Utilisation
+
+```sh
+cache-detective catalog
+cache-detective catalog checks [flags]
+cache-detective catalog findings [flags]
+cache-detective catalog show <check-or-finding-id> [--json]
+```
+
+## checks
+
+Liste les contrôles. Les filtres de résultats (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) conservent les contrôles qui rapportent un résultat correspondant. `check` est accepté comme alias. Les contrôles marqués `intrusive` ne s'exécutent qu'avec [`scan --aggressive`](/fr/docs/cache-detective/reference/cli/scan/#tests-de-sécurité).
+
+| Option | Description |
+|---|---|
+| `--all` | Inclut les contrôles internes |
+| `--cwe` | Conserve les résultats avec cette CWE (par exemple `CWE-345` ou `345`) |
+| `--json` | Affiche du JSON |
+| `--min-cvss` | Conserve les résultats ayant au moins ce score CVSS |
+| `--owasp` | Conserve les résultats de cette catégorie OWASP (par exemple `API2:2023`) |
+| `-s, --search` | Conserve les entrées dont l'ID, le nom, la description, les tags ou la classification contiennent ce texte |
+| `--severity` | Conserve les résultats de cette sévérité (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserve les entrées avec ce tag |
+
+## findings
+
+Liste les résultats que les contrôles peuvent rapporter. `finding` est accepté comme alias.
+
+| Option | Description |
+|---|---|
+| `--cwe` | Conserve les résultats avec cette CWE (par exemple `CWE-345` ou `345`) |
+| `--json` | Affiche du JSON |
+| `--min-cvss` | Conserve les résultats ayant au moins ce score CVSS |
+| `--owasp` | Conserve les résultats de cette catégorie OWASP (par exemple `API2:2023`) |
+| `-s, --search` | Conserve les entrées dont l'ID, le nom, la description, les tags ou la classification contiennent ce texte |
+| `--severity` | Conserve les résultats de cette sévérité (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserve les entrées avec ce tag |
+
+```sh
+cache-detective catalog findings --severity high --json
+```
+
+## show
+
+Décrit un contrôle ou un résultat à partir de son ID.
+
+| Option | Description |
+|---|---|
+| `--json` | Affiche du JSON |
+
+```sh
+cache-detective catalog show <check-or-finding-id>
+```

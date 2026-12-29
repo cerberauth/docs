@@ -1,0 +1,147 @@
+---
+title: Introduction
+description: Cache Detective est une CLI Open Source qui analyse les caches HTTP et les CDN à la recherche de problèmes de mise en cache et de clé de cache, d'empoisonnement de cache et de tromperie de cache.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Bienvenue dans la documentation de Cache Detective !
+
+## Qu'est-ce que Cache Detective ?
+
+Cache Detective est une CLI Open Source qui analyse des URL en production : possibilité de mise en cache HTTP, état du cache en temps réel, comportement du CDN et problèmes de sécurité liés au cache. Elle rapporte chaque résultat avec sa sévérité et, quand le type de résultat en a, son score CVSS 4.0, sa CWE et sa catégorie OWASP, ainsi que la façon de le corriger.
+
+Cache Detective couvre toute la couche de cache placée devant votre service :
+* **Cacheabilité** : analyse Cache-Control, Expires, Pragma et Vary, ainsi que les valeurs par défaut par code de statut et par méthode de la RFC 9111, pour déterminer si une réponse est cacheable.
+* **État du cache en temps réel** : détecte HIT, MISS, STALE, EXPIRED et BYPASS à partir des en-têtes connus des CDN, avec à défaut une heuristique sur les temps de réponse et l'en-tête Age.
+* **Identification du CDN et clés de cache** : identifie le CDN ou le reverse proxy placé devant le service, et sonde ce qui fait réellement varier la clé de cache, en comparant les en-têtes déclarés dans Vary aux entrées hors clé.
+* **Tests de sécurité** : sondes optionnelles d'empoisonnement de cache, de tromperie de cache et de request smuggling, pour des cibles en production que vous êtes autorisé à tester.
+
+## Installation
+
+Avant de lancer votre première analyse avec Cache Detective, vous devez le télécharger et l'installer. Veuillez suivre les instructions sur la page [Installation](/fr/docs/cache-detective/installation/).
+
+<Aside type="tip">Prêt à analyser ? Suivez le guide [Première analyse](/fr/docs/cache-detective/first-scan/).</Aside>
+
+## Utilisation
+
+### Analyser une URL
+
+Pour analyser une seule URL, exécutez la commande suivante :
+
+```bash
+cache-detective scan --url [URL]
+```
+
+### Analyser un site entier
+
+Pour analyser une liste d'URL, un sitemap, une session de navigateur ou un crawl de même origine, utilisez `--list`, `--sitemap`, `--har` ou `--crawl` :
+
+```bash
+cache-detective scan --sitemap https://example.com/sitemap.xml
+cache-detective scan --url https://example.com/ --crawl
+```
+
+Voir [Crawler et analyser un site entier](/fr/docs/cache-detective/guides/crawl-a-site/).
+
+### Rechercher l'empoisonnement et la tromperie de cache
+
+```bash
+cache-detective scan --url [URL] --aggressive
+```
+
+### Détecter une dérive entre deux analyses
+
+```bash
+cache-detective diff before.json after.json
+```
+
+`diff` se termine avec le code `1` quand un résultat apparaît, ou voit sa sévérité augmenter, au niveau de `--fail-on` ou au-dessus. Voir [Détecter une dérive de la configuration du cache](/fr/docs/cache-detective/guides/detect-cache-config-drift/).
+
+### Exiger des en-têtes de cache
+
+`assert` contrôle les en-têtes de réponse des URL d'un fichier de règles, par exemple que les ressources statiques sont `immutable` et que les pages de connexion sont `no-store` :
+
+```bash
+cache-detective assert --rules rules.yaml
+```
+
+Voir [`assert`](/fr/docs/cache-detective/reference/cli/assert/).
+
+### Parcourir les contrôles et les résultats
+
+```bash
+cache-detective catalog
+```
+
+`catalog` affiche les contrôles qu'exécute Cache Detective et les résultats qu'ils rapportent, sans accès au réseau. Voir [`catalog`](/fr/docs/cache-detective/reference/cli/catalog/).
+
+## Résultats de sortie
+
+`cache-detective scan` affiche un rapport de tous les résultats. En voici un exemple condensé :
+
+```
+Cache Behavior Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://example.com/account
+  Tool:       cache-detective 0.3.1
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+──────────────────────────────
+  Total        1
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  9 run, 14 skipped, 0 errored
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Authenticated response marked cacheable
+    URL:        https://example.com/account
+    CWE:        CWE-524
+    CVSS 4.0:   8.8  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API1:2023
+    Status:     active
+    Tags:       caching
+    Evidence:   evidence=max-age=3600
+
+    Description
+      the request carried credentials (bearer token or cookie) and the
+      response is cacheable but carries none of the RFC 9111 §3.5 opt-in
+      directives (must-revalidate, public, s-maxage) — a shared cache/CDN in
+      front of the origin may store and serve it to other users
+
+    Remediation
+      Send `Cache-Control: no-store, private` on every response that depends
+      on the Authorization header or a session cookie, or add `Vary:
+      Authorization, Cookie` so the cache never shares it across users.
+```
+
+Consultez la référence des [Formats de sortie](/fr/docs/cache-detective/reference/output-formats/) pour les champs du rapport, les formats JSON, SARIF et autres, et l'intégration CI/CD.
+
+## Vulnérabilités détectées
+
+Toutes les vulnérabilités détectées par le projet sont répertoriées à cette URL : [Vulnérabilités de cache détectées](/fr/docs/cache-detective/vulnerabilities/).
+
+> Davantage de vulnérabilités seront ajoutées dans les prochaines versions. Si vous avez des suggestions ou des demandes concernant de nouvelles vulnérabilités à inclure, n'hésitez pas à ouvrir un ticket (issue) ou à soumettre une pull request.
+
+## Options supplémentaires
+
+Consultez la [Référence de la CLI](/fr/docs/cache-detective/reference/cli/) pour la documentation complète des commandes, et les [Guides](/fr/docs/cache-detective/guides/) sur le crawl, la détection de dérive et les tests d'empoisonnement de cache.
+
+## Télémétrie
+
+La CLI collecte des données d'utilisation anonymes afin de contribuer à l'amélioration de l'outil : la commande exécutée, le nom (jamais la valeur) des options utilisées, le code de sortie et la durée de la commande, la version de la CLI, le système d'exploitation et l'architecture, l'utilisation basique des ressources, le nombre de fois où une commande a été mal saisie (jamais ce que vous avez tapé), si la CLI a planté (jamais le message d'erreur), ainsi que quelques compteurs qui ne contiennent jamais vos données : le nombre d'URL couvertes par chaque analyse et leur origine (`--url`, `--list`, `--sitemap`, `--har` ou `--crawl`), le résultat de chaque contrôle (réussi, vulnérable, ignoré ou en erreur, avec le nom et la sévérité du contrôle), la durée de chaque contrôle et le nombre de résultats rapportés par chaque analyse, par sévérité. Les exécutions interactives incluent aussi un identifiant d'installation et de session aléatoire, le shell et l'émulateur de terminal utilisés (parmi une liste fixe) et si la sortie est redirigée ; les exécutions en CI sont totalement anonymes. Les URL, les en-têtes, les cookies, les réponses et les preuves ne sont jamais collectés. Vous pouvez désactiver la télémétrie avec l'option `--sqa-opt-out`, ou en définissant `DO_NOT_TRACK=1` (ou `ARGVIO_DISABLED=1`).
+
+## Clause de non-responsabilité (Disclaimer)
+
+Cet outil est fourni uniquement à des fins éducatives et d'information. Il ne doit pas être utilisé à des fins malveillantes ou pour attaquer un système sans autorisation préalable. Respectez toujours la sécurité et la vie privée d'autrui.

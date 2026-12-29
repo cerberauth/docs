@@ -1,0 +1,29 @@
+---
+title: Prise en main
+description: Lancez votre première analyse de cache HTTP et de CDN en moins de cinq minutes.
+sidebar:
+  order: 2
+---
+
+import { CardGrid, LinkCard, Steps } from '@/components/docs'
+
+Lancez votre première analyse de cache HTTP et de CDN en moins de cinq minutes.
+
+<Steps>
+
+1. **[Installer Cache Detective](/fr/docs/cache-detective/installation/)** — Téléchargez un binaire précompilé pour Linux, macOS, Windows, ou exécutez-le via Docker.
+
+2. **[Lancer votre première analyse](/fr/docs/cache-detective/first-scan/)** — Utilisez `cache-detective scan --url` sur une page servie à travers votre CDN ou votre cache.
+
+3. **Lire le rapport** — Comprenez la sévérité, les champs CVSS / CWE / OWASP, ce que signifie chaque résultat et comment le corriger.
+
+4. **[Automatiser dans la CI/CD](/fr/docs/cache-detective/github-actions/)** — Exécutez Cache Detective dans votre workflow afin que chaque PR soit analysée automatiquement.
+
+</Steps>
+
+<CardGrid>
+  <LinkCard title="Installation" href="/fr/docs/cache-detective/installation/" description="Télécharger et installer Cache Detective sur votre plateforme." />
+  <LinkCard title="Première analyse" href="/fr/docs/cache-detective/first-scan/" description="Guide étape par étape pour votre première analyse." />
+  <LinkCard title="GitHub Actions" href="/fr/docs/cache-detective/github-actions/" description="Automatiser les analyses dans votre pipeline CI/CD." />
+  <LinkCard title="Référence de la CLI" href="/fr/docs/cache-detective/reference/cli/" description="Toutes les commandes, options et leurs valeurs par défaut." />
+</CardGrid>

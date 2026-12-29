@@ -1,0 +1,122 @@
+---
+title: Docker
+description: Exécutez Cache Detective depuis un conteneur, sans installation locale.
+sidebar:
+  order: 11
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@/components/docs';
+
+`cache-detective` est publié sur Docker Hub et GHCR. Le point d'entrée (entrypoint) est le binaire `cache-detective` lui-même : toute commande de la CLI fonctionne après le nom de l'image.
+
+## Démarrage rapide
+
+```sh
+docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://example.com/
+```
+
+```sh
+docker run --rm cerberauth/cache-detective scan --url https://example.com/
+```
+
+## Monter un fichier de liste, un export de sitemap ou un fichier .har
+
+Les commandes qui lisent un fichier local (`--list`, `--har`, le fichier `--rules` de `assert`, les deux rapports de `diff`) ont besoin de ce fichier dans le conteneur. Montez le répertoire qui le contient comme volume et utilisez le chemin dans le conteneur :
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  scan --list /data/urls.txt
+```
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  scan --har /data/session.har
+```
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  assert --rules /data/rules.yaml
+```
+
+L'image s'exécute avec un utilisateur non privilégié. Pour écrire un rapport dans le répertoire monté, exécutez le conteneur avec votre propre utilisateur :
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  scan --url https://example.com/ --output /data/report.json
+```
+
+## Sonder un serveur en production
+
+<Aside type="caution">
+  N'exécutez des analyses `--aggressive` que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+```sh
+docker run --rm ghcr.io/cerberauth/cache-detective \
+  scan --url https://staging.example.com/ --aggressive
+```
+
+Pour sonder un serveur qui s'exécute dans un autre conteneur, rejoignez son réseau :
+
+```sh
+docker run --rm --network container:api ghcr.io/cerberauth/cache-detective \
+  scan --url http://localhost:8080/
+```
+
+## Docker Compose
+
+Exécutez `cache-detective` comme une étape ponctuelle à côté d'un service à tester :
+
+```yaml
+services:
+  api:
+    build: .
+    ports:
+      - '8080:8080'
+
+  cache-detective:
+    image: ghcr.io/cerberauth/cache-detective
+    depends_on:
+      - api
+    command: ['scan', '--url', 'http://api:8080/']
+```
+
+```sh
+docker compose run --rm cache-detective
+```
+
+## Compiler depuis les sources
+
+<Steps>
+
+1. Clonez le dépôt :
+
+   ```sh
+   git clone https://github.com/cerberauth/cache-detective.git
+   cd cache-detective
+   ```
+
+2. Construisez l'image avec le Dockerfile de développement :
+
+   ```sh
+   docker build -f .docker/Dockerfile-build -t cache-detective .
+   ```
+
+3. Exécutez-la :
+
+   ```sh
+   docker run --rm cache-detective scan --url https://example.com/
+   ```
+
+</Steps>
+
+## GitHub Actions
+
+Pour exécuter `cache-detective` en CI, consultez le [guide GitHub Actions](/fr/docs/cache-detective/github-actions/). Pour utiliser directement l'image du conteneur dans une étape de workflow :
+
+```yaml
+- name: Scan for cache misconfigurations
+  run: |
+    docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data ghcr.io/cerberauth/cache-detective \
+      scan --url https://staging.example.com/ --output /data/report.json
+```

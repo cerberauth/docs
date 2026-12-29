@@ -44,6 +44,8 @@ A header expectation can set:
 - `matches`: the header value must match this regular expression.
 - `absent`: the header must not be present in the response.
 
+All the conditions of a header must hold, and a header missing from the response fails the rule unless `absent` is set. Each URL is requested with `GET`.
+
 ## Flags
 
 | Flag | Default | Description |
@@ -55,6 +57,23 @@ A header expectation can set:
 | `--bearer` | *(none)* | Bearer token to send with every request |
 | `--timeout` | `15s` | Per-request timeout |
 
+## Examples
+
+Check another environment with the same rules:
+
+```sh
+cache-detective assert --rules rules.yaml --base-url https://staging.example.com --bearer "$TOKEN"
+```
+
+```text
+PASS static assets are immutable (https://staging.example.com/static/app.js)
+FAIL login is never cached (https://staging.example.com/login)
+  - Cache-Control is "no-cache", want it to contain "no-store"
+  - Set-Cookie is "session=x", want it absent
+
+1 of 2 rules passed
+```
+
 ## Exit codes
 
-`assert` exits `1` when a rule fails or its URL cannot be fetched, and `0` otherwise.
+`assert` exits `1` when a rule fails or its URL cannot be fetched, and `0` otherwise. It also exits `1` when the rules file is missing or invalid.

@@ -7,7 +7,9 @@ sidebar:
 
 Browse the checks cache-detective runs and the findings they report, with their severity, CVSS vector, CWE, CAPEC and OWASP classification. It needs no network access.
 
-On a terminal, `cache-detective catalog` opens an interactive browser (also available as `cache-detective catalog browse`). Use the subcommands below in scripts.
+On a terminal, `cache-detective catalog` opens an interactive browser (also available as `cache-detective catalog browse`). In the browser, `tab` switches between findings and checks, `/` filters, `Enter` opens the details, `1` to `9` follow links, `b` goes back and `q` quits.
+
+When the output isn't a terminal, `cache-detective catalog` prints the lists of findings and checks instead. Use the subcommands below in scripts.
 
 ## Usage
 
@@ -20,7 +22,7 @@ cache-detective catalog show <check-or-finding-id> [--json]
 
 ## checks
 
-List the checks. The finding filters (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) keep the checks that report a matching finding. `check` is accepted as an alias.
+List the checks. The finding filters (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) keep the checks that report a matching finding. `check` is accepted as an alias. The checks marked `intrusive` only run with [`scan --aggressive`](/docs/cache-detective/reference/cli/scan/#security-probing).
 
 | Flag | Description |
 |---|---|

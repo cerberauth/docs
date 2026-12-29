@@ -28,7 +28,7 @@ O usa la imagen de Docker para no necesitar Go:
   run: docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://staging.example.com/
 ```
 
-`cache-detective scan` termina con un código distinto de cero cuando una comprobación no se puede ejecutar (errores de red, etc.). Los hallazgos por sí solos no hacen fallar la compilación: evalúa el informe JSON o usa `diff`, como en los [casos de uso](#casos-de-uso-habituales) siguientes.
+`cache-detective scan` termina con un código distinto de cero cuando una comprobación no se puede ejecutar (errores de red, etc.). Los hallazgos por sí solos no hacen fallar la compilación: evalúa el informe JSON, o usa `diff` o `assert`, como en los [casos de uso](#casos-de-uso-habituales) siguientes.
 
 ### Ejemplo: escanear en una pull request
 
@@ -71,14 +71,14 @@ jobs:
 
 ### Hacer fallar la compilación ante un hallazgo concreto
 
-El informe JSON enumera el resultado de todas las comprobaciones: una vulnerabilidad encontrada tiene el estado `active`.
+En el informe JSON, una vulnerabilidad encontrada tiene el estado `active`, y `extra.finding_id` indica su tipo, tal como lo enumera [`cache-detective catalog findings`](/es/docs/cache-detective/reference/cli/catalog/).
 
 ```yaml
 - name: Assert no cache deception findings
   run: |
     cache-detective scan --url ${{ vars.STAGING_URL }} --aggressive \
       --output-format json --output report.json --quiet
-    count=$(jq '[.findings[] | select(.status == "active" and .title == "Cache deception via path confusion")] | length' report.json)
+    count=$(jq '[.findings[] | select(.status == "active" and .extra.finding_id == "web-cache-deception")] | length' report.json)
     if [ "$count" -gt 0 ]; then
       echo "::error::Cache deception detected"
       exit 1
@@ -111,7 +111,18 @@ Guarda la salida JSON de cada escaneo como artefacto de compilación y después 
     path: after.json
 ```
 
-`cache-detective diff` termina con un código distinto de cero cuando se han añadido hallazgos o ha cambiado su severidad, así que puede bloquear la compilación directamente. Consulta [`diff`](/es/docs/cache-detective/reference/cli/diff/) para ver los detalles.
+`cache-detective diff` termina con `1` cuando un hallazgo aparece o sube de severidad hasta el nivel de `--fail-on` o por encima (`info` de forma predeterminada, es decir, cualquier hallazgo nuevo), así que puede bloquear la compilación directamente. Añade `--fail-on high` para fallar solo ante hallazgos altos y críticos. Consulta [`diff`](/es/docs/cache-detective/reference/cli/diff/) para ver los detalles.
+
+### Exigir cabeceras de caché
+
+`assert` comprueba las cabeceras de respuesta de unas pocas URL con un [archivo de reglas](/es/docs/cache-detective/reference/cli/assert/#archivo-de-reglas) guardado en tu repositorio, y termina con `1` cuando una regla falla:
+
+```yaml
+- uses: actions/checkout@v7
+
+- name: Check caching headers
+  run: cache-detective assert --rules cache-rules.yaml --base-url ${{ vars.STAGING_URL }}
+```
 
 ### Rastrear un sitio en lugar de escanear una sola URL
 

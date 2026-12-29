@@ -25,18 +25,22 @@ Hay que definir exactamente una de estas opciones:
 |---|---|
 | `--url` | Una sola URL objetivo que se escanea |
 | `--list` | Ruta de una lista de URL, una por línea (las líneas que empiezan por `#` son comentarios) |
-| `--sitemap` | URL de un `sitemap.xml` que se escanea (solo un `<urlset>` plano, no `<sitemapindex>`) |
-| `--har` | Ruta de un archivo `.har` del que importar solicitudes GET/HEAD |
-| `--crawl` | Rastrea enlaces del mismo origen a partir de `--url` en lugar de escanear solo esa URL |
-| `--crawl-delay` | Pausa entre las descargas de páginas durante `--crawl` |
-| `--har-replay-headers` | Reproduce las cabeceras y cookies registradas en la solicitud de cada entrada de `--har` (incluidos los tokens de sesión de la captura); `--header`/`--cookie`/`--bearer` explícitos siguen teniendo prioridad por nombre |
-| `--rate-limit` | Número máximo de solicitudes de prueba por segundo entre todos los recursos concurrentes (0 = sin límite) |
+| `--sitemap` | URL de un `sitemap.xml` que se escanea. Los índices de sitemaps se siguen y los sitemaps `.xml.gz` se descomprimen |
+| `--har` | Ruta de un archivo `.har` del que importar solicitudes GET/HEAD, cada una reproducida con su método registrado |
 
-### Opciones específicas del rastreo
+`--url` y `--har` tienen cada una una opción:
+
+| Opción | Descripción |
+|---|---|
+| `--crawl` | Rastrea enlaces del mismo origen a partir de `--url` en lugar de escanear solo esa URL |
+| `--har-replay-headers` | Reproduce las cabeceras y cookies registradas en la solicitud de cada entrada de `--har` (incluidos los tokens de sesión de la captura); `--header`/`--cookie`/`--bearer` explícitos siguen teniendo prioridad por nombre |
+
+### Opciones del rastreo y del sitemap
 
 | Opción | Predeterminado | Descripción |
 |---|---|---|
-| `--path-prefix` | *(ninguno)* | Restringe `--crawl` a las URL que están bajo este prefijo de ruta |
+| `--crawl-delay` | `0` | Pausa entre las descargas de páginas durante `--crawl` |
+| `--path-prefix` | *(ninguno)* | Restringe `--crawl` y `--sitemap` a las URL que están bajo este prefijo de ruta |
 | `--max-pages` | `50` | Número máximo de páginas que se descubren con `--crawl` |
 | `--respect-robots` | `true` | Respeta las reglas `Disallow` de `robots.txt` para `*` durante `--crawl` |
 
@@ -58,8 +62,9 @@ cache-detective scan --url https://example.com/ --crawl --path-prefix /blog --ma
 | `--requests` | `3` | Solicitudes de prueba que se envían por recurso para detectar el estado de la caché en vivo |
 | `--interval` | `500ms` | Pausa entre solicitudes de prueba consecutivas al mismo recurso |
 | `--timeout` | `15s` | Tiempo de espera por solicitud |
+| `--rate-limit` | `0` | Número máximo de solicitudes de prueba por segundo entre todos los recursos concurrentes (`0` = sin límite) |
 | `--stale-window-max-wait` | `30s` | Tiempo máximo que se espera a que un recurso entre en su ventana stale-while-revalidate declarada antes de desistir de confirmarla activamente |
-| `--budget` | `0` | Número máximo de solicitudes que puede enviar el escaneo, empezando por las comprobaciones más baratas y útiles (`0` = sin límite) |
+| `--budget` | `0` | Presupuesto de solicitudes del escaneo, que se gasta primero en las comprobaciones más baratas y útiles (`0` = sin límite). Consulta [Presupuesto de solicitudes](#presupuesto-de-solicitudes) |
 | `--max-concurrency` | número de CPU | Número máximo de comprobaciones concurrentes |
 | `--max-resource-concurrency` | número de CPU | Número máximo de recursos concurrentes por comprobación |
 
@@ -69,6 +74,10 @@ cache-detective scan --url https://example.com/account \
   --cookie "session=abc123" \
   --header "X-Api-Version=2"
 ```
+
+### Presupuesto de solicitudes
+
+`--budget` deja comprobaciones fuera según el número de solicitudes que se espera que haga cada una. No es un límite estricto: las comprobaciones de las que dependen otras siempre se ejecutan, y una comprobación puede hacer más solicitudes de las esperadas, así que un escaneo puede enviar más solicitudes que su presupuesto. Las comprobaciones que quedan fuera se cuentan como omitidas, y lo que prueban figura como no probado.
 
 ### Perfiles de autenticación por objetivo
 
@@ -99,12 +108,12 @@ cache-detective scan --list urls.txt --auth-profiles auth-profiles.json
 | Opción | Predeterminado | Descripción |
 |---|---|---|
 | `--aggressive` | `false` | Activa las pruebas de envenenamiento y engaño de caché |
-| `--max-aggressive-requests` | `10` | Límite estricto de solicitudes de prueba adicionales por recurso para las comprobaciones de `--aggressive` (y la comprobación de solo lectura de la clave vary), incluso con `--aggressive` activado |
+| `--max-aggressive-requests` | `10` | Límite estricto de solicitudes de prueba adicionales por recurso para las comprobaciones de `--aggressive` (y la comprobación de solo lectura de la clave vary), incluso con `--aggressive` activado. La comprobación de explosión de claves de caché necesita al menos `21` |
 | `--cache-buster-mode` | `query` | Cómo aíslan las comprobaciones de `--aggressive` las solicitudes de envenenamiento y confirmación de la entrada de caché real del recurso: `query`, `header` o `both` |
 | `--cache-buster-param` | `cd_cachebuster` | Nombre del parámetro de consulta que se usa en el modo de cache-buster `query`/`both` |
 | `--cache-buster-header` | `X-Cache-Detective-Buster` | Nombre de la cabecera de solicitud que se usa en el modo de cache-buster `header`/`both` |
 | `--unkeyed-wordlist` | *(ninguno)* | Ruta de una lista de nombres candidatos adicionales, uno por línea, que complementa las listas incluidas de cabeceras, cookies y parámetros de consulta para buscar entradas fuera de la clave |
-| `--enable-smuggling` | `false` | Activa además la prueba de [request smuggling/desincronización](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/); requiere también `--aggressive`. Tiene un radio de impacto mayor que el resto de §5, así que permanece desactivada incluso con `--aggressive` |
+| `--enable-smuggling` | `false` | Activa además la prueba de [request smuggling/desincronización](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/); requiere también `--aggressive`. Tiene un radio de impacto mayor que las demás comprobaciones agresivas, así que permanece desactivada incluso con `--aggressive` |
 
 ```sh
 cache-detective scan --url https://staging.example.com/ --aggressive
@@ -130,7 +139,7 @@ cache-detective scan --url https://staging.example.com/ --aggressive --cache-bus
 
 ### Lista de palabras para entradas fuera de la clave
 
-La comprobación de inyección en cabeceras fuera de la clave (§5) explora tres superficies de entrada (cabeceras, cookies y parámetros de consulta) con una lista de palabras predeterminada para cada una. `--unkeyed-wordlist` complementa las tres con nombres candidatos propios de tu aplicación, por ejemplo, una cookie interna de feature flags o una cabecera de enrutamiento de un gateway de API que las listas incluidas no cubren:
+La comprobación de inyección en cabeceras fuera de la clave explora tres superficies de entrada (cabeceras, cookies y parámetros de consulta) con una lista de palabras predeterminada para cada una. `--unkeyed-wordlist` complementa las tres con nombres candidatos propios de tu aplicación, por ejemplo, una cookie interna de feature flags o una cabecera de enrutamiento de un gateway de API que las listas incluidas no cubren:
 
 ```txt title="wordlist.txt"
 # blank lines and "#" comments are ignored
@@ -166,6 +175,8 @@ cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-w
 cache-detective scan --url https://example.com/ --output-format json --output report.json --quiet
 ```
 
+Cada vulnerabilidad encontrada incluye cómo remediarla (`remediation`), en todos los formatos salvo SARIF. Las comprobaciones que necesitan `--aggressive` o `--enable-smuggling` se cuentan como omitidas en la cobertura del informe. Consulta [Formatos de salida](/es/docs/cache-detective/reference/output-formats/) para conocer los formatos y sus diferencias.
+
 ## Códigos de salida
 
-`scan` termina con `1` si alguna comprobación no se ha podido ejecutar (errores de red, tiempos de espera agotados, ...) y con `0` en los demás casos: los hallazgos se notifican, pero por sí solos no afectan al código de salida. Para bloquear una compilación ante hallazgos concretos, analiza la salida JSON (consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#hacer-fallar-la-compilación-ante-un-hallazgo-concreto)) o usa [`diff`](/es/docs/cache-detective/reference/cli/diff/) para detectar desviaciones respecto a una referencia.
+`scan` termina con `1` si alguna comprobación no se ha podido ejecutar (errores de red, tiempos de espera agotados, ...) y con `0` en los demás casos: los hallazgos se notifican, pero por sí solos no afectan al código de salida. Para bloquear una compilación ante hallazgos concretos, analiza la salida JSON (consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#hacer-fallar-la-compilación-ante-un-hallazgo-concreto)) o usa [`diff`](/es/docs/cache-detective/reference/cli/diff/) para detectar desviaciones respecto a una referencia, o [`assert`](/es/docs/cache-detective/reference/cli/assert/) para exigir cabeceras de caché.

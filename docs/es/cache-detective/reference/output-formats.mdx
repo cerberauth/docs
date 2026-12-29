@@ -1,11 +1,11 @@
 ---
 title: Formatos de salida
-description: Referencia de los formatos de informe de Cache Detective (terminal, JSON, YAML, JSONL, SARIF, Markdown y HTML) y de la integración con CI/CD.
+description: Referencia de los formatos de informe de Cache Detective (terminal, JSON, YAML, JSONL, SARIF, Markdown, HTML, JUnit y GitLab) y de la integración con CI/CD.
 sidebar:
   order: 2
 ---
 
-Cache Detective admite siete formatos de informe: `terminal` (predeterminado), `json`, `yaml`, `jsonl`, `sarif`, `markdown` y `html`. Usa `--format` para elegir el formato que se imprime en stdout, `--output` y `--output-format` para escribir además el informe en un archivo y `--report-url` para enviarlo a un endpoint HTTP.
+Cache Detective admite nueve formatos de informe: `terminal` (predeterminado), `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `junit` y `gitlab`. Usa `--format` para elegir el formato que se imprime en stdout, `--output` y `--output-format` para escribir además el informe en un archivo y `--report-url` para enviarlo a un endpoint HTTP.
 
 | Formato | Úsalo para |
 |--------|------------|
@@ -16,6 +16,8 @@ Cache Detective admite siete formatos de informe: `terminal` (predeterminado), `
 | `sarif` | GitHub code scanning y otros visores de SARIF |
 | `markdown` | Comentarios en pull requests, resúmenes de jobs y wikis |
 | `html` | Un informe autónomo para compartir |
+| `junit` | Sistemas de CI que muestran resultados de pruebas |
+| `gitlab` | Informes de seguridad de GitLab (DAST) |
 
 ## Terminal (predeterminado)
 
@@ -24,9 +26,13 @@ El formato de terminal imprime un informe legible para personas, en cuatro parte
 - **Cabecera**: el objetivo, la versión de la herramienta y la fecha del escaneo.
 - **Resumen**: el número de hallazgos por nivel de riesgo, Critical / High / Medium / Low / Info.
 - **Errores / Cobertura**: cuántas comprobaciones se ejecutaron, se omitieron o fallaron.
-- **Hallazgos**: agrupados por nivel de riesgo, cada uno con su CWE, puntuación y vector CVSS 4.0, categoría OWASP, estado, etiquetas, evidencia, descripción y referencias.
+- **Hallazgos**: agrupados por nivel de riesgo, cada uno con su CWE, puntuación y vector CVSS 4.0, categoría OWASP, estado, etiquetas, evidencia, descripción, remediación y referencias.
 
 Solo se muestran los hallazgos vulnerables: añade `--show-all-findings` para ver el resultado de todas las comprobaciones. `--no-color` desactiva los colores y `--quiet` oculta el informe, por ejemplo cuando solo se necesita un archivo.
+
+### Hallazgos sin puntuación CVSS
+
+Algunos tipos de hallazgo no tienen puntuación CVSS, por ejemplo `authenticated-response-served-to-unauthenticated-request` o `cache-control-misconfiguration`. El informe de terminal los cuenta en `Total`, pero no los muestra, ni siquiera con `--show-all-findings`, y los informes Markdown y HTML tampoco los muestran. Léelos en el informe JSON, YAML, JSONL, SARIF, JUnit o GitLab. En JSON, su `severity` está vacía y, en una vulnerabilidad encontrada, `extra.severity` contiene la severidad que ha indicado la comprobación.
 
 ## JSON
 
@@ -37,9 +43,13 @@ cache-detective scan --url https://example.com/ \
   --output report.json
 ```
 
-El informe tiene un objeto `metadata` (título, herramienta, versión, fecha del escaneo, objetivo y número de hallazgos por severidad), un objeto `coverage` (`run`, `skipped`, `errored`) y una matriz `findings`. Cada hallazgo tiene `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` y `tags`. La clave `$schema` apunta al JSON Schema del informe.
+El informe tiene un objeto `metadata` (título, herramienta, versión, fecha del escaneo, objetivo y número de hallazgos por severidad), un objeto `coverage` (`run`, `skipped`, `errored`) y una matriz `findings`. Cada hallazgo tiene `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `remediation`, `references`, `status`, `tags` y `extra`, en la medida en que le correspondan. `extra.finding_id` indica el tipo de hallazgo. La clave `$schema` apunta al JSON Schema del informe.
 
-Los archivos y `--report-url` siempre reciben el resultado de todas las comprobaciones, independientemente de `--show-all-findings`. Una vulnerabilidad encontrada tiene el estado `active`, y una vulnerabilidad que el escaneo ha probado sin encontrarla tiene el estado `mitigated`.
+Los archivos y `--report-url` siempre reciben el resultado de todas las comprobaciones, independientemente de `--show-all-findings`. Una vulnerabilidad encontrada tiene el estado `active`, y una vulnerabilidad que el escaneo ha probado sin encontrarla tiene el estado `mitigated`. Una vulnerabilidad que ninguna comprobación ha probado, por ejemplo porque necesita `--aggressive`, no tiene ninguna entrada. Los recuentos por severidad de `metadata` incluyen las entradas `mitigated`: filtra por `status` para contar las vulnerabilidades.
+
+## Remediación
+
+Cada vulnerabilidad encontrada incluye un campo `remediation`: cómo corregir ese tipo de hallazgo, por ejemplo añadiendo una entrada a la clave de caché, enviando `Cache-Control: no-store, private` o corrigiendo `Vary`. Lo incluyen todos los formatos salvo SARIF, que no tiene un campo para ello.
 
 ## SARIF
 
@@ -72,13 +82,13 @@ cache-detective scan --url https://example.com/ \
 
 ## Códigos de salida e integración con CI/CD
 
-`cache-detective scan` termina con `1` cuando una comprobación no se puede ejecutar (error de red, tiempo de espera agotado, ...) y con `0` en los demás casos: los hallazgos se notifican, pero no cambian el código de salida. Para hacer fallar un paso de CI/CD ante hallazgos, evalúa los hallazgos activos del informe JSON:
+`cache-detective scan` termina con `1` cuando una comprobación no se puede ejecutar (error de red, tiempo de espera agotado, ...) y con `0` en los demás casos: los hallazgos se notifican, pero no cambian el código de salida. Para hacer fallar un paso de CI/CD ante hallazgos, evalúa los hallazgos activos del informe JSON, dejando fuera las notas `info`, como la falta de una cabecera de estado de la caché:
 
 ```bash
 cache-detective scan --url https://staging.example.com/ --output report.json --quiet
-jq -e '[.findings[] | select(.status == "active")] | length == 0' report.json
+jq -e '[.findings[] | select(.status == "active" and .severity != "info")] | length == 0' report.json
 ```
 
-Para fallar solo cuando cambie el comportamiento de la caché, compara dos escaneos con [`diff`](/es/docs/cache-detective/reference/cli/diff/), que termina con `1` cuando se han añadido hallazgos o ha cambiado su severidad.
+Para fallar solo cuando cambie el comportamiento de la caché, compara dos escaneos con [`diff`](/es/docs/cache-detective/reference/cli/diff/), que termina con `1` cuando un hallazgo aparece o sube de severidad hasta el nivel de `--fail-on` o por encima. Para exigir cabeceras de caché, usa [`assert`](/es/docs/cache-detective/reference/cli/assert/).
 
 Consulta los [códigos de salida](/es/docs/cache-detective/reference/cli/scan/#códigos-de-salida).

@@ -1,0 +1,53 @@
+---
+title: diff
+description: Compare deux analyses JSON de cache-detective pour détecter une dérive de la configuration du cache.
+sidebar:
+  order: 3
+---
+
+Compare deux analyses, chacune produite avec `scan --output-format json --output <file>`, et rapporte les résultats apparus, disparus ou dont la sévérité a changé entre les deux. Seuls les résultats qu'une analyse a observés sont comparés, et non les types de résultats qu'elle a testés sans les trouver.
+
+```sh
+cache-detective scan --url https://example.com/ --output-format json --output before.json
+# ... déployez un changement ...
+cache-detective scan --url https://example.com/ --output-format json --output after.json
+
+cache-detective diff before.json after.json
+```
+
+```text
+Target: https://example.com/ -> https://example.com/
+
+Added (1):
+  + [medium] Undeclared cache-key input: accept-language (https://example.com/)
+
+Removed (0):
+
+Changed severity (0):
+```
+
+## Utilisation
+
+```sh
+cache-detective diff <before.json> <after.json>
+```
+
+Les résultats sont appariés par leur `id` (ou `title` en son absence), leur `url` et leur `parameter`, des champs de la sortie JSON de reportx. `url` est la cible de l'analyse, et non la page sur laquelle le résultat a été observé : avec `--list`, `--sitemap`, `--har` ou `--crawl`, un même résultat présent sur plusieurs pages ne compte donc qu'une fois. Voir [Ce qui compte comme "le même résultat"](/fr/docs/cache-detective/guides/detect-cache-config-drift/#ce-qui-compte-comme-le-même-résultat).
+
+## Options
+
+| Option | Par défaut | Description |
+|---|---|---|
+| `--fail-on` | `info` | Se termine avec le code `1` quand un résultat apparaît ou voit sa sévérité augmenter à ce niveau ou au-dessus : `none`, `info`, `low`, `medium`, `high` ou `critical` |
+
+Un résultat sans score CVSS prend la sévérité indiquée par son contrôle.
+
+## Exemples
+
+```sh
+cache-detective diff before.json after.json --fail-on high
+```
+
+## Codes de sortie
+
+`diff` se termine avec le code `1` quand un résultat a été **ajouté** ou a vu sa **sévérité augmenter** au niveau de `--fail-on` ou au-dessus (`info` par défaut, soit n'importe quel résultat), et `0` sinon (y compris quand des résultats ont seulement disparu). Il se termine aussi avec le code `1` quand un rapport ne peut pas être lu ou que le niveau est inconnu. Cela en fait un garde-fou adapté à la CI contre la dérive de la configuration du cache : voir le [guide GitHub Actions](/fr/docs/cache-detective/github-actions/#détecter-une-dérive-de-la-configuration-du-cache-entre-les-déploiements).

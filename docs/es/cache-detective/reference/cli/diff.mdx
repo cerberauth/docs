@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Compara dos escaneos, generados cada uno con `scan --output-format json --output <file>`, e informa de los hallazgos que han aparecido, han desaparecido o han cambiado de severidad entre ambos.
+Compara dos escaneos, generados cada uno con `scan --output-format json --output <file>`, e informa de los hallazgos que han aparecido, han desaparecido o han cambiado de severidad entre ambos. Solo se comparan los hallazgos que un escaneo ha observado, no los tipos de hallazgo que ha probado sin encontrarlos.
 
 ```sh
 cache-detective scan --url https://example.com/ --output-format json --output before.json
@@ -19,7 +19,7 @@ cache-detective diff before.json after.json
 Target: https://example.com/ -> https://example.com/
 
 Added (1):
-  + [medium] Undeclared cache-key input: accept-language ()
+  + [medium] Undeclared cache-key input: accept-language (https://example.com/)
 
 Removed (0):
 
@@ -32,7 +32,7 @@ Changed severity (0):
 cache-detective diff <before.json> <after.json>
 ```
 
-Los hallazgos se emparejan por su `id` (o por `title` cuando falta), `url` y `parameter`, los mismos campos que incluye la salida JSON de reportx en cada hallazgo. Las comprobaciones de cache-detective aún no rellenan `url`/`parameter` (el `()` final de arriba), así que dos hallazgos con el mismo título de una misma comprobación sobre el mismo recurso se consideran idénticos; consulta las [limitaciones conocidas](https://github.com/cerberauth/cache-detective#known-limitations) en el README del proyecto.
+Los hallazgos se emparejan por su `id` (o por `title` cuando falta), `url` y `parameter`, campos de la salida JSON de reportx. `url` es el objetivo del escaneo, no la página en la que se observó el hallazgo, así que con `--list`, `--sitemap`, `--har` o `--crawl` el mismo hallazgo en varias páginas cuenta una sola vez. Consulta [Qué se considera "el mismo hallazgo"](/es/docs/cache-detective/guides/detect-cache-config-drift/#qué-se-considera-el-mismo-hallazgo).
 
 ## Opciones
 
@@ -40,10 +40,14 @@ Los hallazgos se emparejan por su `id` (o por `title` cuando falta), `url` y `pa
 |---|---|---|
 | `--fail-on` | `info` | Termina con `1` cuando un hallazgo aparece o sube de severidad hasta este nivel o por encima: `none`, `info`, `low`, `medium`, `high` o `critical` |
 
+Un hallazgo sin puntuación CVSS usa la severidad que ha indicado su comprobación.
+
+## Ejemplos
+
 ```sh
 cache-detective diff before.json after.json --fail-on high
 ```
 
 ## Códigos de salida
 
-`diff` termina con `1` cuando un hallazgo se ha **añadido** o **ha subido de severidad** hasta el nivel de `--fail-on` o por encima (`info` de forma predeterminada, es decir, cualquier hallazgo), y con `0` en los demás casos (incluido cuando solo se han eliminado hallazgos). Esto lo hace adecuado como barrera en CI contra las desviaciones en la configuración de caché; consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#detectar-desviaciones-en-la-configuración-de-caché-entre-despliegues).
+`diff` termina con `1` cuando un hallazgo se ha **añadido** o **ha subido de severidad** hasta el nivel de `--fail-on` o por encima (`info` de forma predeterminada, es decir, cualquier hallazgo), y con `0` en los demás casos (incluido cuando solo se han eliminado hallazgos). También termina con `1` cuando no se puede leer un informe o el nivel es desconocido. Esto lo hace adecuado como barrera en CI contra las desviaciones en la configuración de caché; consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#detectar-desviaciones-en-la-configuración-de-caché-entre-despliegues).

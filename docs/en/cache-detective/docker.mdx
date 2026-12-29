@@ -21,7 +21,7 @@ docker run --rm cerberauth/cache-detective scan --url https://example.com/
 
 ## Mounting a list file, sitemap output, or a .har import
 
-Commands that read a local file (`--list`, `--har`) need that file inside the container. Mount the containing directory as a volume and reference the in-container path:
+Commands that read a local file (`--list`, `--har`, the `--rules` file of `assert`, the two reports of `diff`) need that file inside the container. Mount the containing directory as a volume and reference the in-container path:
 
 ```sh
 docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
@@ -31,6 +31,18 @@ docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
 ```sh
 docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
   scan --har /data/session.har
+```
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  assert --rules /data/rules.yaml
+```
+
+The image runs as an unprivileged user. To write a report to the mounted directory, run the container as your own user:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  scan --url https://example.com/ --output /data/report.json
 ```
 
 ## Probing a live server
@@ -104,5 +116,7 @@ To run `cache-detective` in CI, see the [GitHub Actions guide](/docs/cache-detec
 
 ```yaml
 - name: Scan for cache misconfigurations
-  run: docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://staging.example.com/ --output-format json --output report.json
+  run: |
+    docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data ghcr.io/cerberauth/cache-detective \
+      scan --url https://staging.example.com/ --output /data/report.json
 ```

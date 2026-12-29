@@ -48,8 +48,8 @@ Cache Behavior Scan
 ────────────────────────────────────────────────────────────
 
   Target:     https://example.com/account
-  Tool:       cache-detective 0.3.0
-  Scan date:  2026-12-15T08:16:28Z
+  Tool:       cache-detective 0.3.1
+  Scan date:  2026-12-29T17:44:54Z
 
 SUMMARY
 ──────────────────────────────
@@ -58,39 +58,58 @@ SUMMARY
   MEDIUM       0
   LOW          0
   INFO         0
+──────────────────────────────
+  Total        1
 
 ERRORS / COVERAGE
 ──────────────────────────────
-  Coverage:  23 run, 0 skipped, 0 errored
+  Coverage:  9 run, 14 skipped, 0 errored
 
 HIGH FINDINGS (1)
 ────────────────────────────────────────────────────────────
   ■  Authenticated response marked cacheable
     URL:        https://example.com/account
     CWE:        CWE-524
-    CVSS 4.0:   8.1  CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N
-    OWASP:      A01:2021-Broken Access Control
+    CVSS 4.0:   8.8  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API1:2023
     Status:     active
-    Tags:       cacheability, security, rfc9111, passive
+    Tags:       caching
+    Evidence:   evidence=max-age=3600
 
     Description
       the request carried credentials (bearer token or cookie) and the
       response is cacheable but carries none of the RFC 9111 §3.5 opt-in
       directives (must-revalidate, public, s-maxage) — a shared cache/CDN in
       front of the origin may store and serve it to other users
+
+    Remediation
+      Send `Cache-Control: no-store, private` on every response that depends
+      on the Authorization header or a session cookie, or add `Vary:
+      Authorization, Cookie` so the cache never shares it across users.
+
+    References
+      https://www.cerberauth.com/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/authenticated-response-cacheable/
 ```
+
+The 14 skipped checks are the ones that only run with `--aggressive`: what they test is reported as not tested, not as clean.
 
 | Field | What it means |
 |--------|---------------|
 | **Title** | The issue found, grouped by risk level: Critical / High / Medium / Low / Info |
 | **URL** | The resource the finding is about |
 | **CWE** | The CWE weakness of the issue |
-| **CVSS** | Numeric score from 0.0 to 10.0, and its vector |
+| **CVSS** | CVSS 4.0 score from 0.0 to 10.0, and its vector |
 | **OWASP** | The OWASP Top 10 category |
 | **Description** | A short description of the finding |
+| **Remediation** | How to fix this type of finding |
+| **References** | The page of the vulnerability catalog about it |
 
 <Aside type="tip">
 The summary at the top counts the findings by risk level. Start there to quickly assess whether the cache configuration has critical issues.
+</Aside>
+
+<Aside type="caution">
+  Findings without a CVSS score are counted in `Total` but not listed in the terminal report. Read them in the [JSON report](/docs/cache-detective/reference/output-formats/#findings-without-a-cvss-score).
 </Aside>
 
 ## No findings?

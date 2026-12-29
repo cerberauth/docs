@@ -1,0 +1,69 @@
+---
+title: Tester l'empoisonnement et la tromperie de cache
+description: Lancez les contrôles agressifs de cache-detective contre une cible en production et interprétez les résultats.
+---
+
+import { Aside } from '@/components/docs';
+
+<Aside type="caution">
+  N'utilisez `--aggressive` que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite. Un résultat positif signifie que la sonde vient de démontrer qu'elle peut déposer du contenu dans un cache partagé que d'autres utilisateurs peuvent recevoir.
+</Aside>
+
+## Lancer les contrôles agressifs
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+Cette commande active les contrôles d'[empoisonnement de cache](/fr/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/unkeyed-input-cache-poisoning/) et de [tromperie de cache](/fr/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/) : recherche d'entrées hors clé (en-têtes, cookies, paramètres de requête) et de leur impact exploitable, fat GET et dissimulation de paramètre, tromperie de cache (confusion de chemin, délimiteurs, traversée de chemin depuis un répertoire statique), cartographie des délimiteurs et de la normalisation, empoisonnement par divergence d'analyse d'URL, collision et explosion de clés de cache, mise en cache des réponses d'erreur, response splitting par manipulation de la clé de cache et déni de service par empoisonnement de cache (CPDoS). [`cache-detective catalog checks`](/fr/docs/cache-detective/reference/cli/catalog/) les marque comme `intrusive`. Les autres contrôles (cacheabilité, état du cache en temps réel, identification du CDN, clé de cache et Vary, cohérence des réponses) s'exécutent avec ou sans `--aggressive`. Sans cette option, les contrôles intrusifs sont comptés comme ignorés et ce qu'ils testent est rapporté comme non testé.
+
+## Plafonner le volume de requêtes
+
+Chaque contrôle agressif envoie des requêtes supplémentaires à la cible. `--max-aggressive-requests` (par défaut `10`) est un plafond strict par ressource, appliqué même avec `--aggressive`. Le contrôle d'explosion de clés de cache en nécessite au moins `21` :
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --max-aggressive-requests 4
+```
+
+## Tester la tromperie de cache sur un point de terminaison authentifié
+
+La tromperie de cache est la plus dangereuse sur les points de terminaison qui servent du contenu propre à un utilisateur. Transmettez des identifiants pour que la sonde accède au point de terminaison comme le ferait un utilisateur connecté :
+
+```sh
+cache-detective scan --url https://staging.example.com/account --aggressive \
+  --bearer "$TOKEN"
+```
+
+Si la réponse est servie à l'identique (et de façon cacheable) sous une URL à chemin ambigu comme `/account.js` ou `/account/nonexistent.css`, vous verrez un résultat **Cache deception via path confusion** (sévérité High, CWE-524). Avec des identifiants, vérifiez aussi la présence de **Authenticated response marked cacheable** (voir l'[analyse de la cacheabilité](/fr/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/authenticated-response-cacheable/)) : ce contrôle s'exécute par défaut, sans `--aggressive`, car il s'agit d'une analyse passive de la réponse reçue par votre propre requête.
+
+## Explorer au-delà des en-têtes fournis
+
+La recherche d'entrées hors clé sonde aussi les cookies et les paramètres de requête avec leurs propres listes de mots par défaut, et `--unkeyed-wordlist` permet de compléter les trois avec des candidats propres à votre application :
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-wordlist wordlist.txt
+```
+
+Comme `--max-aggressive-requests` est partagé entre les trois surfaces (les en-têtes sont explorés avant les cookies, puis les paramètres de requête), augmentez-le quand vous explorez une grande liste de mots personnalisée : voir la [section de `scan` sur la liste de mots pour les entrées hors clé](/fr/docs/cache-detective/reference/cli/scan/#liste-de-mots-pour-les-entrées-hors-clé).
+
+## Isolation par cache-buster
+
+Les paires de requêtes empoisonnement/confirmation (recherche d'entrées hors clé, mise en cache des réponses d'erreur, response splitting, CPDoS) visent une URL ou un en-tête isolé par un cache-buster propre à chaque tentative, et non l'URL canonique de la ressource : confirmer un résultat ne laisse donc jamais l'entrée de cache réelle de la ressource empoisonnée pour les autres visiteurs. Si le cache d'une cible retire de sa clé les paramètres de requête (ou, plus rarement, les en-têtes non reconnus), changez de forme :
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --cache-buster-mode header
+```
+
+Voir les [options de cache-buster de `scan`](/fr/docs/cache-detective/reference/cli/scan/#isolation-par-cache-buster) pour `--cache-buster-param`/`--cache-buster-header`.
+
+## Interpréter un résultat
+
+```sh
+cache-detective scan --url https://staging.example.com/poison --aggressive --show-all-findings
+```
+
+Un résultat **Unkeyed header injection via X-Forwarded-Host** signifie qu'une valeur marqueur envoyée dans cet en-tête a été reflétée dans la réponse, et qu'une requête suivante tout à fait ordinaire a reçu la même réponse empoisonnée. C'est la preuve que l'en-tête ne fait pas partie de la clé de cache au niveau de votre CDN ou reverse proxy : tout attaquant qui peut atteindre le point de terminaison peut déposer du contenu arbitraire pour les autres visiteurs jusqu'à l'expiration ou la purge de l'entrée de cache. La section `Remediation` du résultat indique comment le corriger.
+
+## Intégration à la CI
+
+Voir le [guide GitHub Actions](/fr/docs/cache-detective/github-actions/#faire-échouer-le-build-sur-un-résultat-précis) pour bloquer un build sur un résultat précis du mode agressif.

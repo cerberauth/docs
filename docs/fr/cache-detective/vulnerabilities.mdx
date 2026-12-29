@@ -1,0 +1,14 @@
+---
+title: Vulnérabilités de cache
+description: Liste de toutes les vulnérabilités détectées par Cache Detective.
+sidebar:
+  order: 100
+---
+
+import { VulnerabilityTable } from '@/components/docs'
+
+Cache Detective détecte un large éventail de problèmes de caches HTTP et de CDN, des réponses authentifiées stockées par un cache partagé aux entrées hors clé, à l'empoisonnement de cache, à la tromperie de cache et au request smuggling. Chacun est documenté dans le [catalogue de vulnérabilités](/fr/docs/security-testing/vulnerabilities/) : ce que c'est, son impact, comment le détecter et comment le corriger. [`cache-detective catalog`](/fr/docs/cache-detective/reference/cli/catalog/) les liste hors ligne.
+
+<VulnerabilityTable tool="cache-detective" />
+
+Les vulnérabilités dont la page indique que Cache Detective n'a pas encore de contrôle automatisé sont listées par souci d'exhaustivité et doivent être testées manuellement.

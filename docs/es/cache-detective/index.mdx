@@ -11,7 +11,7 @@ import { Aside } from '@/components/docs'
 
 ## ¿Qué es Cache Detective?
 
-Cache Detective es una CLI de código abierto que analiza URL en funcionamiento para evaluar su capacidad de almacenamiento en caché HTTP, el estado de la caché en vivo, el comportamiento de la CDN y los problemas de seguridad relacionados con la caché. Informa de cada hallazgo con su nivel de riesgo, puntuación CVSS, CWE y categoría OWASP.
+Cache Detective es una CLI de código abierto que analiza URL en funcionamiento para evaluar su capacidad de almacenamiento en caché HTTP, el estado de la caché en vivo, el comportamiento de la CDN y los problemas de seguridad relacionados con la caché. Informa de cada hallazgo con su severidad y, cuando el tipo de hallazgo los tiene, su puntuación CVSS 4.0, CWE y categoría OWASP, además de cómo corregirlo.
 
 Cache Detective cubre toda la capa de caché situada delante de tu servicio:
 * **Capacidad de almacenamiento en caché**: analiza Cache-Control, Expires, Pragma y Vary, así como los valores predeterminados por estado y método de la RFC 9111, para determinar si una respuesta se puede almacenar en caché.
@@ -58,6 +58,26 @@ cache-detective scan --url [URL] --aggressive
 cache-detective diff before.json after.json
 ```
 
+`diff` termina con `1` cuando un hallazgo aparece o sube de severidad hasta el nivel de `--fail-on` o por encima. Consulta [Detectar desviaciones en la configuración de caché](/es/docs/cache-detective/guides/detect-cache-config-drift/).
+
+### Exigir cabeceras de caché
+
+`assert` comprueba las cabeceras de respuesta de las URL de un archivo de reglas, por ejemplo que los recursos estáticos sean `immutable` y que las páginas de inicio de sesión sean `no-store`:
+
+```bash
+cache-detective assert --rules rules.yaml
+```
+
+Consulta [`assert`](/es/docs/cache-detective/reference/cli/assert/).
+
+### Explorar las comprobaciones y los hallazgos
+
+```bash
+cache-detective catalog
+```
+
+`catalog` muestra las comprobaciones que ejecuta Cache Detective y los hallazgos que notifican, sin acceso a la red. Consulta [`catalog`](/es/docs/cache-detective/reference/cli/catalog/).
+
 ## Salida
 
 `cache-detective scan` imprime un informe con todos los hallazgos. A continuación se muestra un ejemplo resumido:
@@ -67,7 +87,7 @@ Cache Behavior Scan
 ────────────────────────────────────────────────────────────
 
   Target:     https://example.com/account
-  Tool:       cache-detective 0.3.0
+  Tool:       cache-detective 0.3.1
 
 SUMMARY
 ──────────────────────────────
@@ -76,13 +96,34 @@ SUMMARY
   MEDIUM       0
   LOW          0
   INFO         0
+──────────────────────────────
+  Total        1
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  9 run, 14 skipped, 0 errored
 
 HIGH FINDINGS (1)
 ────────────────────────────────────────────────────────────
   ■  Authenticated response marked cacheable
+    URL:        https://example.com/account
     CWE:        CWE-524
-    CVSS 4.0:   8.1  CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N
-    OWASP:      A01:2021-Broken Access Control
+    CVSS 4.0:   8.8  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API1:2023
+    Status:     active
+    Tags:       caching
+    Evidence:   evidence=max-age=3600
+
+    Description
+      the request carried credentials (bearer token or cookie) and the
+      response is cacheable but carries none of the RFC 9111 §3.5 opt-in
+      directives (must-revalidate, public, s-maxage) — a shared cache/CDN in
+      front of the origin may store and serve it to other users
+
+    Remediation
+      Send `Cache-Control: no-store, private` on every response that depends
+      on the Authorization header or a session cookie, or add `Vary:
+      Authorization, Cookie` so the cache never shares it across users.
 ```
 
 Consulta la referencia de [formatos de salida](/es/docs/cache-detective/reference/output-formats/) para conocer los campos del informe, los formatos JSON, SARIF y otros, y la integración con CI/CD.

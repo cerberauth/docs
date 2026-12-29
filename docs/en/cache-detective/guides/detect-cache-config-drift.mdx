@@ -27,20 +27,35 @@ cache-detective diff baseline.json after.json
 Target: https://example.com/ -> https://example.com/
 
 Added (1):
-  + [medium] Undeclared cache-key input: accept-language ()
+  + [medium] Undeclared cache-key input: accept-language (https://example.com/)
 
 Removed (1):
-  - [low] Cacheable response missing validators ()
+  - [low] Cacheable response missing validators (https://example.com/)
 
 Changed severity (0):
 ```
 
-`diff` exits `1` when findings were **added** or **changed severity**, and `0` when findings were only removed (or nothing changed) — so it can gate a build without failing on pure improvements.
+`diff` exits `1` when a finding **appears**, or **rises in severity**, at or above the `--fail-on` level, and `0` otherwise — so it can gate a build without failing on pure improvements. The default level is `info`: any new finding fails. To fail only on serious regressions:
+
+```sh
+cache-detective diff --fail-on high baseline.json after.json
+```
 
 ## Wiring it into CI
 
 Persist each scan's JSON as a build artifact and diff against the previous run's artifact — see the full example in the [GitHub Actions guide](/docs/cache-detective/github-actions/#detect-cache-config-drift-between-deploys).
 
+To require specific caching headers, without a baseline, use [`assert`](/docs/cache-detective/reference/cli/assert/).
+
 ## What counts as "the same finding"
 
-Findings are matched across the two scans by `id` (falling back to `title` when a check didn't set one), `url`, and `parameter`. cache-detective's checks don't currently populate `url`/`parameter` (hence the empty trailing `()` above), so two same-titled findings from one check against the *same resource* — e.g. cache deception firing for more than one probed path suffix — are indistinguishable to `diff` today. A finding whose *severity* changed between scans (e.g. a check gained real CVSS metadata, or the underlying condition got worse) shows up under "Changed severity" rather than as a separate added/removed pair.
+Only the findings a scan observed are compared: the finding types it tested and found clean are ignored. A finding without a CVSS score uses the severity its check reported.
+
+Findings are matched across the two scans by `id` (which holds the title of an observed finding, or else `title`), `url`, and `parameter`. A finding whose *severity* changed between scans shows up under "Changed severity" rather than as a separate added/removed pair.
+
+`url` is the target of the scan, not the page the finding was seen on:
+
+- Compare scans of the same target. With another `--url`, or another path of the `--list` file, every finding looks new.
+- With `--list`, `--sitemap`, `--har`, or `--crawl`, the same finding on several pages counts once: `diff` doesn't report it when it spreads to another page. To gate pages separately, scan and compare them one by one.
+
+Two same-titled findings on one page — e.g. cache deception firing for more than one probed path suffix — are also indistinguishable to `diff`.

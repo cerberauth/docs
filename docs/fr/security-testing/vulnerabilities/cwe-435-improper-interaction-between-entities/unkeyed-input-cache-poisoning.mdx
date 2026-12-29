@@ -44,7 +44,7 @@ Exploration guidée par liste de mots sur trois surfaces d'entrée, à la recher
 - **Cookies** : `debug`, `beta`, `preview`, `test`, `lang`, `language`, `locale`, `region`, `country`, `currency`, `theme`, `mobile`
 - **Paramètres de requête** : `debug`, `test`, `preview`, `callback`, `jsonp`, `redirect`, `return_url`, `next`, `utm_source`, `utm_campaign`, `ref`, `lang`, `locale`
 
-[`--unkeyed-wordlist`](/fr/docs/cache-detective/reference/cli/scan/#unkeyed-input-mining-wordlist) ajoute des candidats propres à l'application. `--max-aggressive-requests` est partagé entre les trois surfaces : explorer en profondeur une liste de mots peut donc nécessiter de le porter bien au-delà de `10`. Tous les constats sont Critical (CWE-444).
+[`--unkeyed-wordlist`](/fr/docs/cache-detective/reference/cli/scan/#liste-de-mots-pour-les-entrées-hors-clé) ajoute des candidats propres à l'application. `--max-aggressive-requests` est partagé entre les trois surfaces : explorer en profondeur une liste de mots peut donc nécessiter de le porter bien au-delà de `10`. Tous les constats sont Critical (CWE-444).
 
 ```bash
 cache-detective scan --url https://staging.example.com/ --aggressive

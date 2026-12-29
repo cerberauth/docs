@@ -5,7 +5,7 @@ sidebar:
   order: 3
 ---
 
-Compares two scans, each produced via `scan --output-format json --output <file>`, and reports findings that newly appeared, disappeared, or changed severity between the two.
+Compares two scans, each produced via `scan --output-format json --output <file>`, and reports findings that newly appeared, disappeared, or changed severity between the two. Only the findings a scan observed are compared, not the finding types it tested and found clean.
 
 ```sh
 cache-detective scan --url https://example.com/ --output-format json --output before.json
@@ -19,7 +19,7 @@ cache-detective diff before.json after.json
 Target: https://example.com/ -> https://example.com/
 
 Added (1):
-  + [medium] Undeclared cache-key input: accept-language ()
+  + [medium] Undeclared cache-key input: accept-language (https://example.com/)
 
 Removed (0):
 
@@ -32,7 +32,7 @@ Changed severity (0):
 cache-detective diff <before.json> <after.json>
 ```
 
-Findings are matched by their `id` (falling back to `title` when absent), `url`, and `parameter` — the same fields reportx's JSON output carries for every finding. cache-detective's checks don't currently populate `url`/`parameter` (the trailing `()` above), so two same-titled findings from one check against the same resource are treated as identical — see [Known limitations](https://github.com/cerberauth/cache-detective#known-limitations) in the project README.
+Findings are matched by their `id` (falling back to `title` when absent), `url`, and `parameter` — the fields of reportx's JSON output. `url` is the target of the scan, not the page the finding was seen on, so with `--list`, `--sitemap`, `--har`, or `--crawl` the same finding on several pages counts once. See [What counts as "the same finding"](/docs/cache-detective/guides/detect-cache-config-drift/#what-counts-as-the-same-finding).
 
 ## Flags
 
@@ -40,10 +40,14 @@ Findings are matched by their `id` (falling back to `title` when absent), `url`,
 |---|---|---|
 | `--fail-on` | `info` | Exit `1` when a finding appears or rises in severity at or above this level: `none`, `info`, `low`, `medium`, `high` or `critical` |
 
+A finding without a CVSS score uses the severity its check reported.
+
+## Examples
+
 ```sh
 cache-detective diff before.json after.json --fail-on high
 ```
 
 ## Exit codes
 
-`diff` exits `1` when a finding was **added** or **rose in severity** at or above the `--fail-on` level (`info` by default, so any finding), and `0` otherwise (including when findings were only removed). This makes it suitable as a CI gate for cache-config drift — see the [GitHub Actions guide](/docs/cache-detective/github-actions/#detect-cache-config-drift-between-deploys).
+`diff` exits `1` when a finding was **added** or **rose in severity** at or above the `--fail-on` level (`info` by default, so any finding), and `0` otherwise (including when findings were only removed). It also exits `1` when a report can't be read or the level is unknown. This makes it suitable as a CI gate for cache-config drift — see the [GitHub Actions guide](/docs/cache-detective/github-actions/#detect-cache-config-drift-between-deploys).
