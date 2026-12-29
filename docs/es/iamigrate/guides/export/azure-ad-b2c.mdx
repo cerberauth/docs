@@ -1,0 +1,177 @@
+---
+title: Exportar usuarios de Azure AD B2C
+description: Exporta a CMF los usuarios de un tenant de Azure AD B2C con iamigrate a través de Microsoft Graph, elige qué usuarios y atributos personalizados exportar y conoce qué se queda fuera.
+---
+
+import { Aside } from '@/components/docs';
+
+<Aside type="caution">
+  **`iamigrate export --source azure-ad-b2c` no puede exportar los hashes de las contraseñas.** Microsoft Graph nunca los devuelve y no hay ninguna otra forma admitida de sacarlos de un tenant B2C, así que todos los usuarios se exportan sin contraseña. Si migras solo con esta exportación, tus usuarios tendrán que restablecer su contraseña en el destino.
+
+  Si no quieres pedir a tus usuarios que la restablezcan, migra sus contraseñas a medida que inicien sesión. Consulta [Conservar las contraseñas de tus usuarios](#conservar-las-contraseñas-de-tus-usuarios).
+</Aside>
+
+Esta guía explica cómo exportar los usuarios de un tenant de Azure AD B2C al Canonical Migration Format (CMF), elegir qué usuarios y atributos exportar, comprobar el resultado y prepararlo para importarlo en otro proveedor.
+
+Azure AD B2C solo sirve como origen. Ya no se pueden crear tenants B2C nuevos y las políticas personalizadas de un tenant (Identity Experience Framework) no se pueden trasladar, así que iamigrate no tiene importación para él.
+
+## Cómo funciona la exportación desde Azure AD B2C
+
+`iamigrate export --source azure-ad-b2c` recorre página a página los usuarios del tenant con [Microsoft Graph](https://learn.microsoft.com/graph/api/user-list) (`GET /v1.0/users`), de 999 en 999, y convierte cada uno en un registro CMF. Las solicitudes limitadas (`429`) y las que fallan (`5xx`) se reintentan, esperando el tiempo que pida Graph.
+
+## Requisitos previos
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Un registro de aplicación en el tenant B2C con el permiso de Microsoft Graph de tipo **application** `User.Read.All`, con el consentimiento de administrador concedido. Sigue la guía de Microsoft [Manage Azure AD B2C with Microsoft Graph](https://learn.microsoft.com/azure/active-directory-b2c/microsoft-graph-get-started) y crea después un secreto de cliente para el registro.
+- Para exportar atributos personalizados, el nombre de cada uno (consulta el [paso 2](#2-elige-qué-exportar)).
+
+<Aside type="caution">
+  La exportación contiene datos personales. Escríbela en un lugar con acceso controlado y elimínala cuando termine la migración.
+</Aside>
+
+## 1. Apunta iamigrate al tenant
+
+```sh
+export AZURE_TENANT_ID=your-tenant.onmicrosoft.com   # the B2C tenant's domain or directory ID
+export AZURE_CLIENT_ID=...       # the app registration's Application (client) ID
+export AZURE_CLIENT_SECRET=...   # and its client secret
+```
+
+O usa un token de acceso de Microsoft Graph ya generado con `AZURE_ACCESS_TOKEN`. `--tenant`, `--client-id`, `--client-secret` y `--access-token` hacen lo mismo.
+
+## 2. Elige qué exportar
+
+De forma predeterminada se exportan todos los usuarios. Tres opciones restringen la exportación:
+
+| Opción | Efecto |
+| --- | --- |
+| `--filter "creationType eq 'LocalAccount'"` | Solo los usuarios que cumplan este [`$filter` de OData](https://learn.microsoft.com/graph/filter-query-parameter). Úsalo para dejar fuera a los administradores e invitados del tenant. |
+| `--extension-attributes extension_<app ID>_<name>,...` | Exporta además estos atributos personalizados a `user_metadata`. |
+| `--limit 100` | Como máximo ese número de usuarios. Úsalo para probar primero la exportación, y una importación de prueba, con una muestra pequeña. |
+
+Graph solo devuelve los atributos personalizados cuando se le piden, con un nombre de la forma `extension_<app ID>_<name>`, donde `<app ID>` es el client ID de la `b2c-extensions-app` del tenant sin guiones. Obtén los nombres exactos con `GET /v1.0/applications/{b2c-extensions-app object ID}/extensionProperties`. Cada atributo acaba en `user_metadata` con su propio nombre, sin el prefijo `extension_<app ID>_`. Un nombre que no tenga esta forma se rechaza antes de solicitar o escribir nada.
+
+<Aside>
+  Cada clave que haya en `user_metadata` o `app_metadata` figura en el `mapping.yaml` generado como paso manual, para que decidas adónde va en el destino.
+</Aside>
+
+## 3. Ejecuta la exportación
+
+```sh
+iamigrate export --source azure-ad-b2c --out ./export/
+```
+
+```
+iamigrate: Azure AD B2C doesn't return password hashes through Microsoft Graph: users are exported without a password, so they will have to reset it
+exported 1250 users -> export/users.cmf.jsonl.gz (3 skipped)
+```
+
+El comando escribe:
+
+```
+export/
+├── users.cmf.jsonl.gz   # one CMF user per exported account
+├── manifest.json        # record count, plus skipped accounts
+└── mapping.yaml         # scaffolded mapping, with no target set yet
+```
+
+La exportación es una foto fija. Los usuarios creados o modificados después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio.
+
+## 4. Revisa el manifiesto
+
+```sh
+cat export/manifest.json
+```
+
+`skipped_records` enumera todos los usuarios que no se han podido exportar, con el motivo. El comando termina con el estado `0` incluso en ese caso, así que revísalo. Se omite un usuario cuando no tiene correo, nombre de usuario ni número de teléfono, por ejemplo uno que se registró con una cuenta social que no compartía el correo.
+
+Como no hay contraseñas, no hay `hash_algorithm_counts`.
+
+## 5. Entiende qué se exporta
+
+El `password` de todos los registros CMF es `null` y no hay `mfa_factors`.
+
+| Propiedad de Graph | Campo de CMF |
+| --- | --- |
+| `id` (el object ID) | `source_id` |
+| Identidad de inicio de sesión `emailAddress`, después `mail` y después `otherMails` | `emails`, sin duplicados; el primero es el principal |
+| Identidad de inicio de sesión `userName` | `username` |
+| `mobilePhone` | `phones[0]`, marcado como principal |
+| `givenName`, `surname`, `displayName`, `preferredLanguage` | `profile.given_name`, `family_name`, `name`, `locale` |
+| `accountEnabled` | `blocked`, invertido |
+| Identidades de inicio de sesión de tipo `federated` | `app_metadata.federated_identities`, una lista de `{issuer, id}` |
+| Atributos personalizados que hayas pedido | `user_metadata` |
+
+Las direcciones de correo y los números de teléfono se exportan todos como **no verificados**, porque Graph no indica si lo estaban.
+
+### No se exporta
+
+- **Hashes de contraseñas.** Graph no los devuelve.
+- **Inscripciones de MFA.** Los usuarios tendrán que volver a registrarse.
+- **Vínculos de identidades federadas.** El emisor y el ID de cada identidad social o corporativa se conservan en `app_metadata.federated_identities`, pero nada las vincula a un proveedor de identidad en el destino. Configura allí ese proveedor y vuelve a vincular a los usuarios.
+- **Grupos, roles de directorio y asignaciones de roles de aplicación.**
+- **Políticas personalizadas** y flujos de usuario.
+- **Marcas de tiempo**, como la de creación y la del último inicio de sesión.
+
+## Conservar las contraseñas de tus usuarios
+
+Un tenant B2C no puede entregar sus hashes de contraseñas, así que una migración que conserve las contraseñas de los usuarios tiene que comprobar cada contraseña contra B2C en lugar de exportarla. Es una migración progresiva (lazy migration): la exportación anterior crea en el destino todos los usuarios como perfiles sin una contraseña utilizable, y la contraseña de cada usuario se verifica contra B2C la primera vez que inicia sesión en el destino. Cuando coincide, el destino la guarda y ese usuario nunca tiene que restablecer nada. Cuando se estabiliza la proporción de usuarios que han iniciado sesión, a los restantes se les pide restablecer la contraseña.
+
+El enfoque, incluido cómo tratar a los usuarios con MFA y cómo decidir cuándo parar, se describe en [Migrating from Azure AD B2C without password export](https://www.cerberauth.com/blog/migrating-from-azure-b2c-without-password-export/#a-reminder-about-azure-ad-b2c-deprecation). iamigrate no hace por sí mismo la comprobación de la contraseña: esa parte se ejecuta en el destino, así que depende de lo que admita el tuyo. Usa esta exportación para los perfiles.
+
+Si prefieres no hacer una migración progresiva, migra con esta exportación tal cual. Los usuarios se crean sin contraseña y tienen que restablecerla.
+
+## 6. Prepara la importación
+
+`mapping.yaml` se genera con `target: ""`. Define el destino antes de validar con él:
+
+```sh
+iamigrate map --target <target> --mapping ./export/mapping.yaml
+```
+
+Después comprueba la exportación contra las capacidades del destino. No se hace ninguna llamada de red:
+
+```sh
+iamigrate validate --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml --target <target>
+```
+
+A partir de ahí, sigue la guía de importación de tu destino:
+
+- [Importar usuarios en Auth0](/es/docs/iamigrate/guides/import/auth0/)
+- [Importar usuarios en Ory Kratos](/es/docs/iamigrate/guides/import/kratos/)
+- [Importar usuarios en Keycloak](/es/docs/iamigrate/guides/import/keycloak/)
+- [Importar usuarios en Firebase](/es/docs/iamigrate/guides/import/firebase/)
+
+## Resolución de problemas
+
+| Síntoma | Causa | Solución |
+| --- | --- | --- |
+| `--tenant (or AZURE_TENANT_ID) is required` | Credenciales de cliente sin tenant | Define `AZURE_TENANT_ID` o pasa `--tenant` |
+| `... is not a custom attribute name` | Un nombre de `--extension-attributes` no tiene la forma `extension_<app ID>_<name>` | Usa los nombres que lista Graph para la `b2c-extensions-app` |
+| `401` al solicitar el token | ID de cliente, secreto o tenant incorrectos, o secreto caducado | Compruébalos en el registro de la aplicación |
+| `403` al listar usuarios | La aplicación no tiene `User.Read.All` o no se ha concedido el consentimiento de administrador | Concede el permiso de aplicación y después el consentimiento |
+| `400` al listar usuarios | Un `--filter` no válido | Contrasta la expresión con la [sintaxis de filtros](https://learn.microsoft.com/graph/filter-query-parameter) de Graph |
+| `429` | Limitación de Graph | iamigrate reintenta solo. Si sigue fallando, espera y vuelve a ejecutarlo |
+
+## Otras herramientas para exportar desde Azure AD B2C
+
+Esto es lo que además puede exportar usuarios de un tenant, quién lo mantiene y hasta dónde llega.
+
+| Herramienta | La mantiene | Qué hace | Limitaciones |
+| --- | --- | --- | --- |
+| [Microsoft Graph PowerShell](https://learn.microsoft.com/powershell/microsoftgraph/overview) `Get-MgUser` | Microsoft (oficial) | Lista usuarios, que puedes canalizar a `Export-Csv` o a JSON. | `Get-MgUser` devuelve 100 usuarios salvo que pases `-All`. Eliges las propiedades, las adaptas tú al formato del destino y pides cada atributo personalizado por su nombre. Sin hashes de contraseñas. |
+| [Microsoft Graph API](https://learn.microsoft.com/graph/api/user-list) | Microsoft (oficial) | Los mismos datos desde tu propio código, paginando con `@odata.nextLink`. | Escribes tú la paginación, los reintentos y el archivo. Sin hashes de contraseñas. |
+| [Scripts de exportación e importación `B2C-devdiv`](https://github.com/cljung/B2C-devdiv/tree/main/9-export-import) | Comunidad | Exportan los usuarios de un tenant a JSON con Graph y los importan en otro tenant B2C. | Escritos para pasar de un tenant B2C a otro, y antiguos. |
+| [`AzureADExporter`](https://github.com/noblevarghese/azureadexporter) | Comunidad | Un módulo de PowerShell que exporta a archivos JSON la configuración de un tenant, y sus usuarios con `-Type "Users"`. | Es una copia de seguridad de los ajustes del tenant, no un formato de migración. |
+| [Guía de Skycloak](https://skycloak.io/blog/migrate-azure-ad-b2c-to-keycloak/) | Skycloak (tercero) | Explica una exportación con Graph y una importación en Keycloak, con un autenticador personalizado que comprueba las contraseñas contra B2C. | Escrita para ese único destino. |
+| [Base de datos personalizada de Auth0](https://auth0.com/docs/authenticate/database-connections/custom-db) | Auth0 (oficial) | Un script de inicio de sesión de base de datos personalizada que comprueba la contraseña contra B2C cuando los usuarios inician sesión. | Solo para Auth0. Necesita un flujo de usuario de B2C y cubre la contraseña, no la exportación del perfil. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Recorre Graph página a página con reintentos y escribe CMF, con `--filter`, `--extension-attributes` y `--limit`, y un `mapping.yaml` generado para las claves de metadatos. | No exporta hashes de contraseñas, MFA, grupos ni roles. Las direcciones de correo y los números de teléfono se marcan como no verificados. |
+
+Ninguna de ellas exporta las contraseñas, porque Graph no las devuelve. iamigrate aporta el formato canónico, de modo que el resultado puede pasar directamente a `validate` y a una importación en cualquier destino admitido, y después se puede ejecutar en ese destino la migración progresiva descrita arriba.
+
+## Ver también
+
+- [Referencia de `export`](/es/docs/iamigrate/reference/cli/export/)
+- [Referencia de `map`](/es/docs/iamigrate/reference/cli/map/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)
+- [Referencia de `set-passwords`](/es/docs/iamigrate/reference/cli/set-passwords/)

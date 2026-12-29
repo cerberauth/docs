@@ -1,0 +1,265 @@
+---
+title: Conectores
+description: Conectores de base de datos y de proxy para scimply.
+---
+
+Cada conector implementa `store.ResourceStore` y se puede pasar directamente a `server.WithStore`.
+
+## En memoria
+
+No requiere importar nada: forma parte del paquete principal `store`.
+
+```go
+import "github.com/cerberauth/scimply/store"
+
+store.NewMemoryStore()
+```
+
+Adecuado para desarrollo y pruebas. El estado se pierde cuando termina el proceso.
+
+## PostgreSQL
+
+```go
+import "github.com/cerberauth/scimply/connector/postgres"
+
+pgStore, err := postgres.New(
+    postgres.WithDSN("postgres://user:pass@localhost:5432/scimdb"),
+    postgres.WithAutoMigrate(true),  // creates tables on startup
+    postgres.WithTablePrefix("scim_"),
+    postgres.WithSchemaRegistry(reg),
+)
+if err != nil { log.Fatal(err) }
+defer pgStore.Close(context.Background())
+
+if err := pgStore.Init(context.Background()); err != nil { log.Fatal(err) }
+```
+
+Los recursos se guardan en una columna `data` de tipo JSONB. El traductor de filtros a SQL resuelve de forma nativa la mayoría de los operadores de la RFC 7644; los filtros complejos de ruta de valor recurren a la evaluación dentro del proceso.
+
+### Opciones
+
+| Opción | Descripción |
+|---|---|
+| `WithDSN(dsn string)` | Cadena de conexión de PostgreSQL |
+| `WithAutoMigrate(bool)` | Crea en `Init` las tablas si no existen (se omite en los tipos en modo columnas) |
+| `WithTablePrefix(prefix string)` | Prefijo de las tablas que gestiona scimply (predeterminado: `scim_`) |
+| `WithSchemaRegistry(reg)` | Registro que se usa para resolver los tipos de recurso |
+| `WithTableName(resourceType, table string)` | Apunta un tipo de recurso a una tabla concreta; sigue en modo JSON salvo que también se definan asignaciones de campos |
+| `WithFieldMapping(resourceType, scimAttr, column string)` | Asocia un atributo SCIM a una columna de la tabla principal; activa el modo columnas |
+| `WithTableFieldMapping(resourceType, scimAttr, table, column string)` | Asocia un atributo SCIM a una columna de una tabla unida |
+| `WithJoin(resourceType string, join JoinDef)` | Añade una definición de JOIN (obligatoria cuando alguna asignación apunta a una tabla que no es la principal) |
+| `WithResourceConfig(resourceType string, cfg ResourceTableConfig)` | Todo en uno: define a la vez la tabla, las asignaciones de campos y los joins |
+| `WithMaxConns(n int)` | Número máximo de conexiones del pool (predeterminado: 10) |
+| `WithMinConns(n int)` | Número mínimo de conexiones del pool (predeterminado: 2) |
+| `WithConnTimeout(d time.Duration)` | Tiempo de espera de conexiones inactivas (predeterminado: 30s) |
+| `WithMaxFilterScan(n int)` | Número máximo de filas que se exploran en el proceso cuando un filtro no se puede traducir a SQL; las exploraciones mayores fallan con `400 tooMany` (predeterminado: 10000) |
+
+`Pool() *pgxpool.Pool`: devuelve el pool de conexiones subyacente para consultas propias (disponible después de `Init`).
+
+### Modo columnas
+
+Cuando se define `FieldMappings` para un tipo de recurso, el conector pasa del almacenamiento como blob JSON al **modo columnas**: cada atributo SCIM se lee y se escribe como una columna individual. Las columnas pueden estar en tablas distintas; declara los joins con `JoinDef`.
+
+```go
+import (
+    sqlconn "github.com/cerberauth/scimply/connector/sql"
+    "github.com/cerberauth/scimply/connector/postgres"
+)
+
+postgres.WithResourceConfig("User", postgres.ResourceTableConfig{
+    Table: "accounts",
+    FieldMappings: map[string]sqlconn.ColumnRef{
+        "id":                {Column: "id"},
+        "userName":          {Column: "email"},
+        "active":            {Column: "is_active"},
+        "meta.created":      {Column: "created_at"},
+        "meta.lastModified": {Column: "updated_at"},
+        // Attribute in a joined table:
+        "name.givenName":  {Table: "profiles", Column: "first_name"},
+        "name.familyName": {Table: "profiles", Column: "last_name"},
+    },
+    Joins: []postgres.JoinDef{{
+        Table:      "profiles",
+        Condition:  "profiles.account_id = accounts.id",
+        JoinType:   "LEFT",
+        ForeignKey: "account_id", // used when writing to the joined table
+        DeleteJoin: true,          // DELETE profiles row before accounts row
+    }},
+})
+```
+
+Campos de `JoinDef`:
+
+| Campo | Descripción |
+|---|---|
+| `Table` | Nombre de la tabla que se une |
+| `Alias` | Alias SQL opcional |
+| `Condition` | Expresión `ON` en bruto |
+| `JoinType` | `"LEFT"` (predeterminado), `"INNER"`, `"RIGHT"` |
+| `ForeignKey` | Columna de la tabla unida que referencia el id de la tabla principal; obligatoria para las escrituras |
+| `DeleteJoin` | Si es true, se elimina de esta tabla antes de eliminar de la tabla principal |
+
+## MySQL / MariaDB
+
+```go
+import "github.com/cerberauth/scimply/connector/mysql"
+
+myStore, err := mysql.New(
+    mysql.WithDSN("user:pass@tcp(localhost:3306)/scimdb?parseTime=true"),
+    mysql.WithAutoMigrate(true),
+)
+```
+
+Usa `database/sql` con una estrategia de columna JSON. Sirve cualquier driver compatible con MySQL (por ejemplo, `go-sql-driver/mysql`).
+
+### Opciones
+
+| Opción | Descripción |
+|---|---|
+| `WithDSN(dsn string)` | DSN de MySQL/MariaDB |
+| `WithAutoMigrate(bool)` | Crea las tablas al arrancar |
+| `WithSchemaRegistry(reg)` | Registro que se usa para resolver los tipos de recurso |
+| `WithTableName(resourceType, table string)` | Apunta un tipo de recurso a una tabla concreta; sigue en modo JSON salvo que también se definan asignaciones de campos |
+| `WithFieldMapping(resourceType, scimAttr, column string)` | Asocia un atributo SCIM a una columna de la tabla principal; activa el modo columnas |
+| `WithTableFieldMapping(resourceType, scimAttr, table, column string)` | Asocia un atributo SCIM a una columna de una tabla unida |
+| `WithJoin(resourceType string, join JoinDef)` | Añade una definición de JOIN (obligatoria cuando alguna asignación apunta a una tabla que no es la principal) |
+| `WithResourceConfig(resourceType string, cfg ResourceTableConfig)` | Todo en uno: define a la vez la tabla, las asignaciones de campos y los joins |
+| `WithMaxConns(n int)` | Número máximo de conexiones abiertas (predeterminado: 10) |
+| `WithConnTimeout(d time.Duration)` | Tiempo de espera de conexiones inactivas (predeterminado: 30s) |
+| `WithMaxFilterScan(n int)` | Número máximo de filas que se exploran en el proceso cuando un filtro no se puede traducir a SQL; las exploraciones mayores fallan con `400 tooMany` (predeterminado: 10000) |
+
+`DB() *sql.DB`: devuelve el manejador de base de datos subyacente para consultas propias (disponible después de `Init`).
+
+### Modo columnas
+
+La misma semántica de doble modo que PostgreSQL: define `FieldMappings` en un `ResourceTableConfig` para pasar un tipo de recurso al modo columnas. Los tipos `JoinDef` y `ResourceTableConfig` son idénticos a los del conector postgres. `AutoMigrate` se omite en los tipos de recurso en modo columnas.
+
+```go
+import (
+    sqlconn "github.com/cerberauth/scimply/connector/sql"
+    "github.com/cerberauth/scimply/connector/mysql"
+)
+
+mysql.WithResourceConfig("User", mysql.ResourceTableConfig{
+    Table: "accounts",
+    FieldMappings: map[string]sqlconn.ColumnRef{
+        "id":                {Column: "id"},
+        "userName":          {Column: "email"},
+        "active":            {Column: "is_active"},
+        "meta.created":      {Column: "created_at"},
+        "meta.lastModified": {Column: "updated_at"},
+        "name.givenName":  {Table: "profiles", Column: "first_name"},
+        "name.familyName": {Table: "profiles", Column: "last_name"},
+    },
+    Joins: []mysql.JoinDef{{
+        Table:      "profiles",
+        Condition:  "profiles.account_id = accounts.id",
+        JoinType:   "LEFT",
+        ForeignKey: "account_id",
+        DeleteJoin: true,
+    }},
+})
+```
+
+Los upserts en tablas unidas usan `INSERT ... ON DUPLICATE KEY UPDATE`, que requiere una restricción única o de clave primaria en la columna de la clave foránea.
+
+## MongoDB
+
+```go
+import "github.com/cerberauth/scimply/connector/mongodb"
+
+mgStore, err := mongodb.New(
+    mongodb.WithURI("mongodb://localhost:27017"),
+    mongodb.WithDatabase("scimdb"),
+    mongodb.WithAutoMigrate(true),
+)
+```
+
+Los filtros se traducen a BSON. Los filtros de ruta de valor recurren a la evaluación dentro del proceso.
+
+Probado con el servidor MongoDB 8 y 9 usando el driver oficial de Go v2.
+
+### Opciones
+
+| Opción | Descripción |
+|---|---|
+| `WithURI(uri string)` | URI de conexión de MongoDB |
+| `WithDatabase(name string)` | Nombre de la base de datos |
+| `WithAutoMigrate(bool)` | Crea las colecciones y los índices al arrancar |
+| `WithSchemaRegistry(reg)` | Registro que se usa para resolver los tipos de recurso |
+| `WithCollectionPrefix(prefix string)` | Prefijo de las colecciones que gestiona scimply (predeterminado: `scim_`) |
+| `WithTimeout(d time.Duration)` | Tiempo de espera de las operaciones (predeterminado: 30s) |
+| `WithMaxFilterScan(n int)` | Número máximo de documentos que se exploran en el proceso cuando un filtro no se puede traducir a una consulta de MongoDB; las exploraciones mayores fallan con `400 tooMany` (predeterminado: 10000) |
+| `WithCollectionName(resourceType, collection string)` | Apunta un tipo de recurso a una colección concreta |
+| `WithTableName(resourceType, collection string)` | Alias de `WithCollectionName` |
+| `WithFieldMapping(resourceType, scimAttr, bsonPath string)` | Asocia un atributo SCIM a la ruta de un campo BSON; activa el modo de asignación de campos |
+| `WithLookup(resourceType string, lookup LookupConfig)` | Añade una etapa de agregación `$lookup` entre colecciones |
+| `WithResourceConfig(resourceType string, cfg ResourceCollectionConfig)` | Todo en uno: define a la vez la colección, las asignaciones de campos y los lookups |
+
+`Database() *mongo.Database`: devuelve el manejador de base de datos subyacente para consultas propias (disponible después de `Init`).
+
+### Modo de asignación de campos
+
+Cuando se define `FieldMappings` para un tipo de recurso, el conector lee y escribe campos BSON individuales en lugar de usar directamente los nombres de los atributos SCIM. Las búsquedas entre colecciones usan la etapa de agregación `$lookup` de MongoDB.
+
+```go
+import "github.com/cerberauth/scimply/connector/mongodb"
+
+mongodb.WithResourceConfig("User", mongodb.ResourceCollectionConfig{
+    Collection: "users",
+    FieldMappings: map[string]string{
+        "id":       "_id",
+        "userName": "email",
+        "active":   "account.active",
+    },
+    // Cross-collection lookup for 1:1 profile documents:
+    Lookups: []mongodb.LookupConfig{{
+        From:         "profiles",
+        LocalField:   "_id",
+        ForeignField: "userId",
+        As:           "profile",
+        FieldMappings: map[string]string{
+            "name.givenName":  "profile.firstName",
+            "name.familyName": "profile.lastName",
+        },
+    }},
+})
+```
+
+Campos de `LookupConfig`:
+
+| Campo | Descripción |
+|---|---|
+| `From` | Nombre de la colección de origen |
+| `LocalField` | Campo del documento actual que se usa para la coincidencia |
+| `ForeignField` | Campo de la colección de origen que se usa para la coincidencia |
+| `As` | Nombre del campo de salida en el resultado de la agregación |
+| `FieldMappings` | Ruta del atributo SCIM → ruta `"As.fieldname"` en el documento unido |
+
+`AutoMigrate` (creación de índices) se omite en los tipos de recurso con `FieldMappings` definido.
+
+## Proxy SCIM a SCIM
+
+Reenvía todas las operaciones SCIM a un servidor SCIM 2.0 upstream. Es útil para añadir delante de un endpoint SCIM existente una capa de autenticación, registros o normalización de esquemas.
+
+```go
+import scimclient "github.com/cerberauth/scimply/connector/scim"
+
+upstream, err := scimclient.New(
+    scimclient.WithBaseURL("https://api.example.com/scim/v2"),
+    scimclient.WithBearerToken("upstream-token"),
+)
+if err != nil { log.Fatal(err) }
+
+// upstream implements store.ResourceStore
+srv, _ := server.New(server.WithStore(upstream), ...)
+```
+
+Reintenta con backoff exponencial ante un HTTP 429 (limitación de tasa).
+
+### Opciones
+
+| Opción | Descripción |
+|---|---|
+| `WithBaseURL(url string)` | URL base del servidor SCIM upstream |
+| `WithBearerToken(token string)` | Bearer token que se envía al servidor upstream |

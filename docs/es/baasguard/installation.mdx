@@ -1,0 +1,144 @@
+---
+title: Instalación
+description: Instala BaaSGuard en Linux, macOS o Windows, o ejecútalo con Docker.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+BaaSGuard es un único binario para Linux, macOS y Windows, publicado también como imagen de Docker. Elige el método de instalación que mejor se adapte a tu entorno y después [verifica la instalación](#verificar-la-instalación).
+
+<Aside type="caution">
+  BaaSGuard aún no ha publicado ninguna versión. Hasta la primera, instálalo con [Go](#go) o [desde el código fuente](#desde-el-código-fuente): los paquetes, archivos e imágenes de Docker que se indican abajo se publicarán con ella.
+</Aside>
+
+## Linux
+
+### Debian y Ubuntu
+
+Descarga el paquete `.deb` de la última [versión de BaaSGuard](https://github.com/cerberauth/baasguard/releases/latest) e instálalo con `dpkg`:
+
+```bash
+sudo dpkg -i baasguard_*_amd64.deb
+```
+
+### Fedora, RHEL y openSUSE
+
+Descarga el paquete `.rpm` de la última [versión de BaaSGuard](https://github.com/cerberauth/baasguard/releases/latest) e instálalo con `rpm`:
+
+```bash
+sudo rpm -i baasguard-*.x86_64.rpm
+```
+
+### Alpine
+
+Descarga el paquete `.apk` de la última [versión de BaaSGuard](https://github.com/cerberauth/baasguard/releases/latest) e instálalo con `apk`:
+
+```bash
+sudo apk add --allow-untrusted baasguard_*_x86_64.apk
+```
+
+### Arch Linux
+
+Descarga el paquete `.pkg.tar.zst` de la última [versión de BaaSGuard](https://github.com/cerberauth/baasguard/releases/latest) e instálalo con `pacman`:
+
+```bash
+sudo pacman -U baasguard-*-x86_64.pkg.tar.zst
+```
+
+### Otras distribuciones
+
+Descarga el archivo `baasguard_Linux_<arch>.tar.gz` de la última [versión de BaaSGuard](https://github.com/cerberauth/baasguard/releases/latest), extráelo y mueve el binario `baasguard` a un directorio de tu `PATH`:
+
+```bash
+tar -xzf baasguard_Linux_x86_64.tar.gz baasguard
+sudo mv baasguard /usr/local/bin/
+```
+
+## macOS
+
+### Homebrew
+
+```bash
+brew install cerberauth/tap/baasguard
+```
+
+## Windows
+
+### Scoop
+
+```bash
+scoop bucket add cerberauth https://github.com/cerberauth/scoop-bucket
+scoop install cerberauth/baasguard
+```
+
+### Otros
+
+Descarga el archivo `baasguard_Windows_<arch>.zip` de la última [versión de BaaSGuard](https://github.com/cerberauth/baasguard/releases/latest), extráelo y ejecuta `baasguard.exe` desde la línea de comandos.
+
+## Docker
+
+BaaSGuard se publica en [Docker Hub](https://hub.docker.com/r/cerberauth/baasguard) y en GHCR:
+
+```bash
+docker run --rm cerberauth/baasguard scan --project-id [PROJECT_ID] --api-key [API_KEY]
+```
+
+Consulta la [guía de Docker](/es/docs/baasguard/docker/) para ver el montaje de volúmenes, las redes y Compose.
+
+## Go
+
+```bash
+go install github.com/cerberauth/baasguard@latest
+```
+
+Requiere Go 1.27 o posterior.
+
+## Desde el código fuente
+
+<Steps>
+
+1. Clona el repositorio:
+
+   ```bash
+   git clone https://github.com/cerberauth/baasguard.git
+   cd baasguard
+   ```
+
+2. Compila el binario:
+
+   ```bash
+   go build -o baasguard .
+   ```
+
+3. Muévelo a tu `PATH`:
+
+   ```bash
+   sudo mv baasguard /usr/local/bin/
+   ```
+
+</Steps>
+
+## Verificar la instalación
+
+```bash
+baasguard --version
+```
+
+## GitHub Actions
+
+Para escanear un proyecto de Firebase en un pipeline de CI/CD, usa la [GitHub Action de BaaSGuard](/es/docs/baasguard/github-actions/): [`cerberauth/baasguard-action`](https://github.com/cerberauth/baasguard-action) instala y ejecuta `baasguard` sin configuración adicional.
+
+## Actualización
+
+Mantén BaaSGuard actualizado para tener las últimas comprobaciones y correcciones de errores.
+
+| Método | Comando |
+|---|---|
+| Homebrew | `brew upgrade cerberauth/tap/baasguard` |
+| Scoop | `scoop update baasguard` |
+| Docker | `docker pull cerberauth/baasguard` |
+| Go | `go install github.com/cerberauth/baasguard@latest` |
+
+Para los paquetes y archivos de Linux, descarga la última versión e instálala con el mismo comando indicado arriba.

@@ -1,0 +1,94 @@
+---
+title: "Auth0"
+description: "Conecta AUMS a Auth0."
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+¿Buscas Taco? Consulta [Auth0 para Taco](/es/docs/taco/providers/auth0/).
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                                    |
+| ----------------------- | ------------------------------------------------- |
+| Gestión de usuarios     | ✅ Completa                                       |
+| Organizaciones          | ✅ Organizaciones nativas de Auth0                |
+| Registros de auditoría  | ✅ Completos (filtro por usuario, tipo y fecha)   |
+
+## Configuración
+
+<Steps>
+
+1. Crea tu tenant de Auth0 o inicia sesión en él:
+
+   Ve a [manage.auth0.com](https://manage.auth0.com) y crea un tenant si no tienes ninguno.
+
+2. Crea una aplicación Machine-to-Machine:
+
+   En el panel de Auth0: **Applications → Applications → Create Application**. Elige **Machine to Machine Applications** y ponle un nombre (por ejemplo, `AUMS Management`).
+
+3. Autoriza la Management API:
+
+   Después de crearla, selecciona la Management API y concede los siguientes scopes:
+
+   **Usuarios:**
+   - `read:users`
+   - `update:users`
+   - `create:users`
+   - `delete:users`
+   - `read:user_idp_tokens`
+   - `read:connections`: indica al formulario Create User, a la importación CSV y a `POST /users` qué identificadores admite la conexión (correo, nombre de usuario, número de teléfono). Sin él, los usuarios se crean por correo. También lista las conexiones entre las que elegir las [bases de datos de usuarios](/es/docs/aums/features/organizations/#bases-de-datos-de-usuarios) de una organización (plan Business).
+
+   **Organizaciones** (solo planes Team y Business):
+   - `read:organizations`
+   - `create:organizations`
+   - `update:organizations`
+   - `delete:organizations`
+   - `read:organization_members`
+   - `create:organization_members`
+   - `delete:organization_members`
+   - `read:organization_invitations`
+   - `create:organization_invitations`
+   - `delete:organization_invitations`
+
+   **Logs** (para acceder a los registros de auditoría):
+   - `read:logs`
+   - `read:logs_users`
+
+4. Copia las credenciales:
+
+   En la pestaña **Settings** de la aplicación, anota:
+   - **Domain** (por ejemplo, `your-tenant.auth0.com`)
+   - **Client ID**
+   - **Client Secret**
+
+5. Define las variables de entorno:
+
+   ```bash
+   PROVIDER=auth0
+   AUTH0_DOMAIN=your-tenant.auth0.com
+   AUTH0_CLIENT_ID=your-client-id
+   AUTH0_CLIENT_SECRET=your-client-secret
+   ```
+
+</Steps>
+
+<Aside type="tip">
+  Si piensas usar la gestión de organizaciones en los planes Team o Business,
+  activa **Organizations** en tu tenant de Auth0 en **Organizations →
+  Settings**.
+</Aside>
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de AUMS con SSO de Auth0, crea una **Regular Web Application** en Auth0 y define:
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://your-tenant.auth0.com
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a **Allowed Callback URLs** de la aplicación de Auth0.

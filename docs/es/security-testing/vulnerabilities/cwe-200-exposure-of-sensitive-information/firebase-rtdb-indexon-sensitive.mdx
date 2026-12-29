@@ -1,0 +1,52 @@
+---
+title: "Firebase Realtime Database: .indexOn revela campos sensibles consultables"
+description: "Una consulta orderBy sobre un campo de apariencia sensible devuelve 200 en lugar de un 400 'Index not defined', lo que implica que el campo está indexado y se puede consultar. Indicio provisional de un .indexOn revelador."
+vulnerability:
+  finding: "rtdb-indexon-sensitive"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.indexon_sensitive"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","information-disclosure"]
+---
+Una consulta orderBy sobre un campo de apariencia sensible devuelve 200 en lugar de un 400 'Index not defined', lo que implica que el campo está indexado y se puede consultar. Indicio provisional de un .indexOn revelador.
+
+## Ejemplo
+
+Una consulta con `orderBy` sobre un campo responde 200 solo cuando existe un índice. Eso indica al atacante qué campos están pensados para consultarse:
+
+```txt
+// rules
+"users": { ".indexOn": ["email", "phone"], ".read": "auth != null" }
+
+$ curl ".../users.json?orderBy=%22email%22&equalTo=%22alice@example.com%22"
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Realtime Database:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Un índice sobre un campo sensible permite buscar por él. Un atacante puede localizar cuentas por correo o número de teléfono, y usarlo como oráculo para comprobar si una persona tiene cuenta.
+
+## ¿Cómo remediarla?
+
+Indexa solo los campos que necesiten los clientes y restringe quién puede consultar el nodo. Traslada las búsquedas sobre campos sensibles a una función que compruebe quién llama.
+
+```json
+"users": { ".indexOn": ["displayName"], ".read": "auth != null" }
+```

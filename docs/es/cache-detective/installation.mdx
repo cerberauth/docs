@@ -1,0 +1,147 @@
+---
+title: Instalación
+description: Instala Cache Detective en Linux, macOS o Windows, o ejecútalo con Docker.
+sidebar:
+  order: 3
+---
+
+import { Steps } from '@/components/docs'
+
+Cache Detective es un único binario para Linux, macOS y Windows, publicado también como imagen de Docker. Elige el método de instalación que mejor se adapte a tu entorno y después [verifica la instalación](#verificar-la-instalación).
+
+## Linux
+
+### Debian y Ubuntu
+
+Descarga el paquete `.deb` de la última [versión de Cache Detective](https://github.com/cerberauth/cache-detective/releases/latest) e instálalo con `dpkg`:
+
+```bash
+sudo dpkg -i cache-detective_*_amd64.deb
+```
+
+### Fedora, RHEL y openSUSE
+
+Descarga el paquete `.rpm` de la última [versión de Cache Detective](https://github.com/cerberauth/cache-detective/releases/latest) e instálalo con `rpm`:
+
+```bash
+sudo rpm -i cache-detective-*.x86_64.rpm
+```
+
+### Alpine
+
+Descarga el paquete `.apk` de la última [versión de Cache Detective](https://github.com/cerberauth/cache-detective/releases/latest) e instálalo con `apk`:
+
+```bash
+sudo apk add --allow-untrusted cache-detective_*_x86_64.apk
+```
+
+### Arch Linux
+
+Instala el paquete [`cache-detective-bin`](https://aur.archlinux.org/packages/cache-detective-bin) desde el AUR, por ejemplo con `yay`:
+
+```bash
+yay -S cache-detective-bin
+```
+
+### Otras distribuciones
+
+Descarga el archivo `cache-detective_Linux_<arch>.tar.gz` de la última [versión de Cache Detective](https://github.com/cerberauth/cache-detective/releases/latest), extráelo y mueve el binario `cache-detective` a un directorio de tu `PATH`:
+
+```bash
+tar -xzf cache-detective_Linux_x86_64.tar.gz cache-detective
+sudo mv cache-detective /usr/local/bin/
+```
+
+## macOS
+
+### Homebrew
+
+```bash
+brew install cerberauth/tap/cache-detective
+```
+
+## Windows
+
+### Chocolatey
+
+```bash
+choco install cache-detective
+```
+
+### Scoop
+
+```bash
+scoop bucket add cerberauth https://github.com/cerberauth/scoop-bucket
+scoop install cerberauth/cache-detective
+```
+
+### Otros
+
+Descarga el archivo `cache-detective_Windows_<arch>.zip` de la última [versión de Cache Detective](https://github.com/cerberauth/cache-detective/releases/latest), extráelo y ejecuta `cache-detective.exe` desde la línea de comandos.
+
+## Docker
+
+Cache Detective se publica en [Docker Hub](https://hub.docker.com/r/cerberauth/cache-detective) y en GHCR:
+
+```bash
+docker run --rm cerberauth/cache-detective scan --url [URL]
+```
+
+Consulta la [guía de Docker](/es/docs/cache-detective/docker/) para ver el montaje de volúmenes, las redes y Compose.
+
+## Go
+
+```bash
+go install github.com/cerberauth/cache-detective@latest
+```
+
+Requiere Go 1.27 o posterior.
+
+## Desde el código fuente
+
+<Steps>
+
+1. Clona el repositorio:
+
+   ```bash
+   git clone https://github.com/cerberauth/cache-detective.git
+   cd cache-detective
+   ```
+
+2. Compila el binario:
+
+   ```bash
+   go build -o cache-detective .
+   ```
+
+3. Muévelo a tu `PATH`:
+
+   ```bash
+   sudo mv cache-detective /usr/local/bin/
+   ```
+
+</Steps>
+
+## Verificar la instalación
+
+```bash
+cache-detective --version
+```
+
+## GitHub Actions
+
+Para analizar el comportamiento de la caché en un pipeline de CI/CD, consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/).
+
+## Actualización
+
+Mantén Cache Detective actualizado para tener las últimas comprobaciones y correcciones de errores.
+
+| Método | Comando |
+|---|---|
+| Homebrew | `brew upgrade cerberauth/tap/cache-detective` |
+| Chocolatey | `choco upgrade cache-detective` |
+| Scoop | `scoop update cache-detective` |
+| Docker | `docker pull cerberauth/cache-detective` |
+| Go | `go install github.com/cerberauth/cache-detective@latest` |
+
+Para los paquetes y archivos de Linux, descarga la última versión e instálala con el mismo comando indicado arriba.

@@ -1,0 +1,47 @@
+---
+title: Marca blanca
+description: Personaliza el panel de AUMS con tu propio logotipo, colores y dominio. Solo en el plan Business.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="caution">
+  La marca blanca es una funcionalidad del **plan Business**. No está disponible
+  en los planes Lite ni Team.
+</Aside>
+
+La marca blanca permite sustituir el aspecto predeterminado de AUMS por tu propia identidad visual. Puedes personalizar la marca a nivel de instancia y sustituirla en cada organización.
+
+## Marca a nivel de instancia
+
+Configura la marca global en **Settings → Branding**:
+
+| Ajuste        | Descripción                                                               |
+| ------------- | ------------------------------------------------------------------------- |
+| Logo          | Sube una imagen de logotipo. Se muestra en la cabecera y en la página de inicio de sesión. |
+| Primary color | Color de acento que se usa en botones, enlaces y elementos destacados.    |
+| Custom domain | Sirve AUMS desde tu propio dominio (por ejemplo, `admin.example.com`).    |
+| Favicon       | Icono personalizado de la pestaña del navegador.                          |
+
+## Marca a nivel de organización
+
+En el plan Business, cada organización puede tener su propia marca, que sustituye a los valores de la instancia. Se configura en **Organizations → [Org] → Branding**:
+
+| Ajuste        | Descripción                          |
+| ------------- | ------------------------------------ |
+| Logo          | Logotipo propio de la organización   |
+| Primary color | Color de acento propio de la organización |
+
+La marca de la organización se aplica cuando un usuario está en la vista del panel de esa organización.
+
+## Dominio personalizado
+
+Para servir AUMS desde un dominio personalizado:
+
+1. Define `BASE_URL` con tu dominio personalizado (por ejemplo, `https://admin.example.com`).
+2. Apunta un registro DNS `CNAME` al nombre de host de tu despliegue de AUMS.
+3. Asegúrate de que tu plataforma de despliegue gestione la terminación TLS del dominio personalizado.
+
+En Vercel, añade el dominio en el panel de Vercel. En Cloudflare Workers, añade una ruta de dominio personalizado. En despliegues en la nube (AWS/GCP/Azure), configura el balanceador de carga con el certificado TLS de tu dominio.

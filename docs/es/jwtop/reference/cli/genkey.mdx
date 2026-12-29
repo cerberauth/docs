@@ -1,0 +1,94 @@
+---
+title: genkey
+description: Genera material de clave de firma criptográficamente seguro para un algoritmo JWT.
+---
+
+Genera una clave de firma o un secreto para un algoritmo JWT. Tú eliges el algoritmo,
+el tamaño y la codificación; JWTop rechaza los parámetros que producirían una clave débil.
+
+`genkey` también está disponible como `generate-key`.
+
+## Uso
+
+```sh
+jwtop genkey --alg <alg> [options]
+```
+
+## Opciones
+
+| Opción | Descripción |
+|---|---|
+| `--alg` | Algoritmo de destino **(obligatorio)**. Uno de `HS256`, `HS384`, `HS512`, `RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`, `ES512`, `EdDSA` |
+| `--rsa-bits` | Tamaño del módulo RSA en bits. Solo para algoritmos RSA. Predeterminado `2048`, mínimo `2048` |
+| `--secret-bytes` | Longitud del secreto HMAC en bytes. Solo para algoritmos HMAC. De forma predeterminada coincide con el tamaño de salida del MAC (32 / 48 / 64 para HS256 / HS384 / HS512); los valores menores se rechazan |
+| `--secret-format` | Codificación del secreto HMAC: `base64url`, `base64`, `hex`, `raw` (predeterminado `base64url`) |
+| `--out` | Escribe el material de clave en esta ruta en lugar de stdout. Con algoritmos asimétricos, la clave pública se escribe en `<out>.pub` |
+| `--force` | Sobrescribe los archivos existentes en la ruta de `--out` |
+| `--public-only` | Emite solo la clave pública. Solo para algoritmos asimétricos |
+
+## Valores de seguridad predeterminados
+
+- **Solo CSPRNG.** Cada byte procede de `crypto/rand` de Go.
+- **RSA ≥ 2048 bits.** Es el mínimo de [NIST SP 800-57](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final) y de la [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518). Elige `3072` o `4096` para un margen de seguridad más amplio.
+- **Secreto HMAC ≥ tamaño de salida del MAC.** Un secreto más corto que la salida del hash debilita la construcción, así que `--secret-bytes` no puede bajar de 32 / 48 / 64.
+- **Curva ECDSA ligada al algoritmo.** `ES256` → P-256, `ES384` → P-384, `ES512` → P-521.
+- **Codificación PEM.** Las claves privadas son PKCS#8 (`PRIVATE KEY`) y las públicas PKIX (`PUBLIC KEY`).
+- **Permisos de archivo.** Las claves privadas y los secretos se escriben con `0600`, las claves públicas con `0644`. Los archivos existentes nunca se sobrescriben sin `--force`.
+
+## Salida
+
+Sin `--out`, el material de clave se imprime en stdout:
+
+- **HMAC**: el secreto codificado en una sola línea.
+- **Asimétrico**: el PEM de la clave privada seguido del PEM de la clave pública (o solo la clave pública con `--public-only`).
+
+Con `--out`, se escriben los archivos y se imprime en stderr una línea de confirmación.
+
+## Ejemplos
+
+**Secreto HS256 en stdout (base64url)**
+
+```sh
+jwtop genkey --alg HS256
+```
+
+**Secreto HS512 de 64 bytes en hexadecimal**
+
+```sh
+jwtop genkey --alg HS512 --secret-bytes 64 --secret-format hex
+```
+
+**Par de claves RSA de 3072 bits en archivos**
+
+```sh
+jwtop genkey --alg RS256 --rsa-bits 3072 --out private.pem
+# writes private.pem (0600) and private.pem.pub (0644)
+```
+
+**Par de claves ECDSA P-256 y emisión de un token con él**
+
+```sh
+jwtop genkey --alg ES256 --out es256
+jwtop create --alg ES256 --key es256 --sub user123 --exp 1h
+```
+
+**Solo la clave pública, para un verificador**
+
+```sh
+jwtop genkey --alg RS256 --public-only
+```
+
+## Uso en tuberías
+
+Envía un secreto HMAC generado directamente a otro comando:
+
+```sh
+jwtop genkey --alg HS256 --secret-format raw > secret.key
+jwtop create --alg HS256 --secret "$(cat secret.key)" --sub user123
+```
+
+## Cómo manejar las claves generadas
+
+La clave privada o el secreto que se imprimen son una credencial. Guárdalos en un gestor de secretos,
+mantenlos fuera del control de versiones y rótalos periódicamente. En arquitecturas con varios
+servicios, distribuye solo la clave pública y publica un endpoint JWKS.

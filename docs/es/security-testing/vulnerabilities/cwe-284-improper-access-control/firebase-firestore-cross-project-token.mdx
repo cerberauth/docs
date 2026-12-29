@@ -1,0 +1,51 @@
+---
+title: "Firebase Firestore: auth != null demasiado amplio"
+description: "Firestore acepta un token que no se emitió para demostrar propiedad (un token de otro proyecto, o de cualquier usuario autenticado o anónimo), la señal típica de reglas demasiado amplias que solo comprueban auth != null en lugar de la propiedad."
+vulnerability:
+  finding: "firestore-cross-project-token"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.firestore.cross_project_token"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","access-control"]
+---
+Firestore acepta un token que no se emitió para demostrar propiedad (un token de otro proyecto, o de cualquier usuario autenticado o anónimo), la señal típica de reglas demasiado amplias que solo comprueban auth != null en lugar de la propiedad.
+
+## Ejemplo
+
+Una regla que solo comprueba `auth != null` acepta cualquier ID token de Firebase válido, incluido uno emitido por otro proyecto o por una sesión anónima:
+
+```txt
+match /documents/{id} {
+  allow read, write: if request.auth != null;
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --foreign-token <token>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+La condición demuestra que alguien ha iniciado sesión, no quién es ni que pertenezca a tu app. Cualquier atacante puede crear una cuenta y llegar a todos los datos que cubre la regla.
+
+## ¿Cómo remediarla?
+
+Vincula el acceso a la identidad y el rol de quien llama: comprobaciones de propietario, claims personalizados o documentos de pertenencia.
+
+```txt
+allow read: if request.auth != null
+            && request.auth.token.sign_in_provider != 'anonymous'
+            && resource.data.ownerId == request.auth.uid;
+```

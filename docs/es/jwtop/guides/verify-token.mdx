@@ -1,0 +1,56 @@
+---
+title: Verificar un token
+description: Valida la firma de un JWT con un secreto HMAC, un archivo de clave PEM o un endpoint JWKS.
+---
+
+Usa `jwtop verify` para confirmar que la firma de un token es válida y que sus claims estándar (`exp`, `nbf`, `iss`, etc.) superan la validación. El comando termina con `0` si tiene éxito y con `1` si falla.
+
+## Secreto HMAC (HS256 / HS384 / HS512)
+
+```sh
+jwtop verify $TOKEN --secret mysecret
+```
+
+## Archivo de clave RSA o EC (RS256, ES256, …)
+
+Indica la ruta o la URL de un archivo de clave pública codificada en PEM (o de una clave privada: la parte pública se extrae automáticamente):
+
+```sh
+jwtop verify $TOKEN --key /path/to/public.pem
+jwtop verify $TOKEN --key https://example.com/public.pem
+```
+
+Genera un par de claves de prueba:
+
+```sh
+# RSA
+openssl genrsa -out private.pem 2048
+openssl rsa -in private.pem -pubout -out public.pem
+
+# EC (P-256)
+openssl ecparam -name prime256v1 -genkey -noout -out private.pem
+openssl ec -in private.pem -pubout -out public.pem
+```
+
+## Endpoint JWKS
+
+Cuando el emisor publica un JWKS (por ejemplo, un proveedor OAuth 2.0 / OIDC), pasa la URL del endpoint:
+
+```sh
+jwtop verify $TOKEN --jwks https://example.com/.well-known/jwks.json
+```
+
+La clave correspondiente se elige según el campo `kid` de la cabecera. Si no hay `kid`, la selección recurre al campo `alg`.
+
+## Uso en scripts
+
+Como `jwtop verify` termina con `1` cuando el token no es válido, se integra de forma natural en scripts de shell:
+
+```sh
+if jwtop verify $TOKEN --secret "$SECRET"; then
+  echo "Token accepted"
+else
+  echo "Token rejected" >&2
+  exit 1
+fi
+```

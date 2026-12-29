@@ -1,0 +1,106 @@
+---
+title: Cloudflare Workers
+description: Despliega StubIdP como un servidor OIDC distribuido globalmente en Cloudflare Workers con almacenamiento persistente en D1.
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@/components/docs'
+
+Despliega StubIdP como un Worker de Cloudflare para tener un servidor OIDC distribuido globalmente, sin mantenimiento y con almacenamiento persistente en D1.
+
+<Aside type="note">
+  En Cloudflare Workers, los endpoints OIDC se montan en la raíz (`/`).
+
+URL de descubrimiento: `https://<worker>.workers.dev/.well-known/openid-configuration`
+
+</Aside>
+
+## Despliegue
+
+<Tabs>
+  <TabItem label="Despliegue en un clic">
+
+Haz clic en el botón siguiente. Cloudflare hará un fork del repositorio, creará una base de datos D1 y desplegará el Worker automáticamente.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cerberauth/stubidp)
+
+Después del despliegue, sustituye las credenciales de cliente predeterminadas en el panel de Cloudflare, en **Workers & Pages → stubidp → Settings → Variables**:
+
+| Variable                           | Descripción |
+| ---------------------------------- | ----------- |
+| `STUBIDP_CLIENT_ID`                | ID de cliente OAuth 2.0 |
+| `STUBIDP_CLIENT_SECRET`            | Secreto de cliente OAuth 2.0 |
+| `STUBIDP_REDIRECT_URI`             | URI de redirección permitida |
+| `STUBIDP_POST_LOGOUT_REDIRECT_URI` | _(Opcional)_ URI de redirección permitida tras cerrar sesión |
+| `STUBIDP_ISSUER`                   | _(Opcional)_ Sustituye la URL del emisor; si se omite, se detecta automáticamente a partir de la URL de la solicitud |
+
+  </TabItem>
+  <TabItem label="GitHub Actions">
+
+Haz un fork del repositorio y añade los siguientes secretos y variables en **Settings → Secrets and variables → Actions**:
+
+| Nombre                  | Tipo     | Descripción |
+| ----------------------- | -------- | ----------- |
+| `CLOUDFLARE_API_TOKEN`  | Secret   | Token de API con los permisos _Workers Scripts: Edit_ y _D1: Edit_ |
+| `CLOUDFLARE_ACCOUNT_ID` | Secret   | El ID de tu cuenta de Cloudflare |
+| `STUBIDP_ISSUER`        | Variable | _(Opcional)_ URL del emisor alternativa |
+
+Cada push a `main` (o una ejecución manual):
+
+1. Creará la base de datos D1 `stubidp-db` si aún no existe.
+2. Aplicará las migraciones pendientes.
+3. Desplegará el Worker.
+
+  </TabItem>
+  <TabItem label="CLI manual">
+
+<Steps>
+
+1. Crea la base de datos D1 y anota el `database_id` devuelto:
+
+   ```bash
+   npx wrangler d1 create stubidp-db
+   ```
+
+2. Actualiza `wrangler.json` con el `database_id` real y aplica las migraciones:
+
+   ```bash
+   npx wrangler d1 migrations apply stubidp-db --remote
+   ```
+
+3. Despliega el Worker:
+
+   ```bash
+   npm run worker:deploy
+   ```
+
+</Steps>
+
+  </TabItem>
+</Tabs>
+
+## Clave de firma persistente
+
+Sin una clave configurada, StubIdP genera una aleatoria, y en Workers eso ocurre cada vez que arranca un isolate. Después de un reinicio o un nuevo despliegue, los tokens emitidos antes dejan de validarse y `/session/end` falla con `could not validate id_token_hint`. Genera una clave una sola vez y guárdala como secreto:
+
+```bash
+npm run jwks:generate -- --out jwks.json
+npx wrangler secret put STUBIDP_JWKS < jwks.json
+```
+
+El archivo contiene una clave privada, así que no lo subas al repositorio. Los usuarios tienen que volver a iniciar sesión cuando cambia la clave.
+
+## Registros caducados
+
+Un cron trigger de `wrangler.json` se ejecuta cada hora y elimina de D1 las sesiones, interacciones, códigos y tokens caducados.
+
+## Desarrollo local
+
+```bash
+cp .dev.vars .dev.vars.local   # optional: override vars locally
+npm run worker:migrate:local
+npm run worker:dev             # runs at http://localhost:8787
+```
+
+URL de descubrimiento en desarrollo local: `http://localhost:8787/.well-known/openid-configuration`

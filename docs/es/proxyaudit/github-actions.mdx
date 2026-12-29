@@ -1,0 +1,99 @@
+---
+title: GitHub Actions
+description: Ejecuta ProxyAudit en GitHub Actions para detectar configuraciones incorrectas en proxies inversos y gateways de API antes de que lleguen a producción.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs';
+
+Ejecuta `proxyaudit` en tus workflows de GitHub Actions para detectar configuraciones incorrectas en proxies inversos y gateways de API antes de que lleguen a producción.
+
+Todavía no existe la action `cerberauth/proxyaudit-action`: instala la CLI en un paso del workflow, con `go install` o con la imagen de Docker.
+
+## Usar la CLI directamente
+
+```yaml
+- name: Install proxyaudit
+  run: go install github.com/cerberauth/proxyaudit@latest
+
+- name: Scan proxy configuration
+  run: proxyaudit scan https://staging.example.com
+```
+
+O usa la imagen de Docker para no necesitar Go:
+
+```yaml
+- name: Scan proxy configuration
+  run: docker run --rm ghcr.io/cerberauth/proxyaudit scan https://staging.example.com
+```
+
+`proxyaudit scan` termina con `1` cuando hay hallazgos y con `2` si se produce un error de ejecución o de conexión, de modo que un código distinto de cero hace fallar el paso sin necesidad de más scripts.
+
+### Ejemplo: escanear en una pull request
+
+```yaml
+name: Proxy security scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proxyaudit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan for proxy misconfigurations
+        run: docker run --rm ghcr.io/cerberauth/proxyaudit scan ${{ vars.STAGING_URL }}
+```
+
+### Ejemplo: subir SARIF a code scanning
+
+```yaml
+- name: Install proxyaudit
+  run: go install github.com/cerberauth/proxyaudit@latest
+
+- name: Scan proxy configuration
+  continue-on-error: true
+  run: proxyaudit scan ${{ vars.STAGING_URL }} --output proxyaudit.sarif --output-format sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: proxyaudit.sarif
+```
+
+<Aside type="caution">
+  Ejecuta `proxyaudit scan` únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar. Guarda las URL de los objetivos en [secretos cifrados](https://docs.github.com/en/actions/security-guides/encrypted-secrets) o en [variables](https://docs.github.com/en/actions/learn-github-actions/variables), y no en archivos de workflow en texto plano, cuando no deban ser públicas.
+</Aside>
+
+## Casos de uso habituales
+
+### Subir el informe como artefacto de compilación
+
+Usa `--output`/`--output-format` para escribir además de la salida en terminal un informe legible por máquinas (JSON de forma predeterminada) y súbelo como artefacto de compilación:
+
+```yaml
+- name: Scan proxy configuration
+  run: proxyaudit scan ${{ vars.STAGING_URL }} --output report.json
+
+- name: Upload report
+  if: always()
+  uses: actions/upload-artifact@v4
+  with:
+    name: proxyaudit-report
+    path: report.json
+```
+
+### Enviar el informe a un endpoint
+
+`--report-url` envía el informe directamente a un endpoint HTTP (por ejemplo, un panel o un webhook de gestión de tickets) en lugar de a un archivo, o además de a él:
+
+```yaml
+- name: Scan and report
+  run: |
+    proxyaudit scan ${{ vars.STAGING_URL }} \
+      --report-url ${{ secrets.REPORT_ENDPOINT }} \
+      --report-header "Authorization=Bearer ${{ secrets.REPORT_TOKEN }}"
+```

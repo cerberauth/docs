@@ -1,0 +1,50 @@
+---
+title: "El banner del servidor revela el software o la versión"
+description: "Las cabeceras de respuesta Server o X-Powered-By revelan el software, y a veces la versión, que sirve la API."
+vulnerability:
+  finding: "server-banner-disclosure"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.server_signature"],"proxyaudit":["proxy.headers.server_banner"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N"}
+  tags: ["security-headers","information-disclosure"]
+---
+Cabeceras como `Server` y `X-Powered-By` anuncian el servidor web, el framework y a veces la versión exacta que hay detrás de la API.
+
+## Ejemplo
+
+Las cabeceras de respuesta anuncian el software y su versión:
+
+```http
+HTTP/1.1 200 OK
+Server: Apache/2.4.49 (Ubuntu)
+X-Powered-By: PHP/7.4.3
+```
+
+## ¿Cuál es el impacto?
+
+El banner permite a un atacante elegir exploits para las vulnerabilidades conocidas de esa versión. VulnAPI lo notifica como Informativo (Server Signature Leak) y ProxyAudit lo puntúa con 6.9.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+El escaneo `misconfiguration.http_headers` notifica `Server Signature Leak`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Con ProxyAudit
+
+Comprueba las cabeceras de respuesta `Server` y `X-Powered-By` en busca de la divulgación del software y, peor, de su versión.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Elimina o generaliza la cabecera `Server` en el proxy, y quita `X-Powered-By` por completo.

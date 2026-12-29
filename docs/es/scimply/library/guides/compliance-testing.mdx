@@ -1,0 +1,55 @@
+---
+title: Pruebas de conformidad
+description: Ejecuta la batería de conformidad de scimply contra cualquier servidor SCIM 2.0.
+---
+
+El paquete `compliance` proporciona una batería de pruebas de caja negra que valida el comportamiento definido en la RFC 7644. Puedes ejecutarla contra cualquier servidor SCIM, incluidos los que no están construidos con scimply.
+
+## Ejecutarla contra tu propio servidor
+
+```go
+import (
+    "testing"
+
+    "github.com/cerberauth/scimply/compliance"
+)
+
+func TestSCIMCompliance(t *testing.T) {
+    // Start your server however you normally do in tests.
+    srv := startMyServer(t)
+
+    compliance.RunSuite(t, compliance.SuiteConfig{
+        BaseURL:    srv.URL + "/scim/v2",
+        AuthHeader: "Bearer test-token",
+    })
+}
+```
+
+`compliance.RunSuite` llama a `t.Run` en cada caso de prueba, así que los fallos se notifican uno a uno.
+
+## Ejecutarla contra un servidor externo
+
+Apunta `BaseURL` a cualquier endpoint SCIM accesible:
+
+```go
+func TestExternalServer(t *testing.T) {
+    compliance.RunSuite(t, compliance.SuiteConfig{
+        BaseURL:    "https://staging.example.com/scim/v2",
+        AuthHeader: "Bearer " + os.Getenv("SCIM_TOKEN"),
+    })
+}
+```
+
+## Qué cubre la batería
+
+- Endpoints de descubrimiento: `ServiceProviderConfig`, `ResourceTypes`, `Schemas`
+- Creación, lectura, sustitución y eliminación de User y Group
+- Listado con filtro, ordenación y paginación
+- PATCH add / replace / remove
+- Operaciones bulk
+- Respuestas de error: 404, 409, 422 (filtro no válido)
+- Compatibilidad con ETag
+
+## Seleccionar pruebas
+
+Se pueden omitir casos de prueba concretos envolviendo `RunSuite` en una subprueba y usando el filtrado estándar de pruebas de Go (`-run`).

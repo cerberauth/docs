@@ -1,0 +1,66 @@
+---
+title: Instalación
+description: 'Instala Taco: elige un proveedor y un plan, configura el entorno y ejecuta el contenedor.'
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Instala Taco en cinco pasos: elige el servidor de autorización que ya utilizas, elige un plan, define unas pocas variables de entorno y ejecuta el contenedor.
+
+## 1. Elige un proveedor
+
+Taco admite siete backends de aprovisionamiento. Elige el que ya utilices:
+
+- Ory Hydra (servidor OAuth2/OIDC autoalojado)
+- Auth0
+- Azure Entra ID (registros de aplicaciones)
+- Okta (integraciones de aplicaciones)
+- Keycloak (clientes de realm)
+- AWS Cognito (app clients de un user pool)
+- Cualquier servidor de autorización compatible con RFC 7592 (Spring Authorization Server, etc.)
+
+Consulta la sección de [proveedores](/es/docs/taco/providers/) para ver las instrucciones de configuración de cada uno.
+
+## 2. Elige un plan
+
+Define `PLAN_TIER` como `lite`, `team` o `business`. Consulta la [comparación de planes](/es/docs/taco/#planes) para ver las diferencias de funcionalidades.
+
+## 3. Configura las variables de entorno
+
+Como mínimo, define:
+
+```bash
+BASE_URL=https://taco.example.com
+PLAN_TIER=lite
+AUTH_SECRET=$(openssl rand -base64 32)
+DATABASE_URL=pgsql://user:pass@host:5432/taco
+
+EMAIL_FROM="Taco <noreply@example.com>"
+EMAIL_SERVER=smtps://user:pass@smtp.example.com
+
+PROVIDER=ory
+# ... provider-specific vars
+```
+
+Referencia completa: [Configuración](/es/docs/taco/reference/configuration/).
+
+## 4. Ejecuta el contenedor
+
+```bash
+docker run -d \
+  --env-file .env \
+  -p 3000:3000 \
+  ghcr.io/cerberauth/taco:lite-latest
+```
+
+## 5. Accede al panel
+
+Abre `BASE_URL` en tu navegador. Si no hay SSO configurado, se te pedirá que inicies sesión con correo y contraseña. Crea la primera cuenta de administrador en la primera ejecución.
+
+<Aside type="tip">
+  ¿Lo ejecutas en local? Usa `docker-compose.hydra.yml` para levantar una
+  instancia local de Ory Hydra y Postgres con un solo comando: `docker compose -f
+  docker-compose.dev.yml -f docker-compose.hydra.yml up`.
+</Aside>

@@ -1,0 +1,76 @@
+---
+title: prepare
+description: Reescribe un archivo CSV o JSON, con cualesquiera nombres de columna, formatos de hash de contraseñas y estructura, en las columnas que lee la exportación de archivos planos.
+---
+
+Lee un archivo CSV o JSON cuyas columnas se llamen como las llamara su sistema de origen y escribe un archivo nuevo con la convención de columnas que lee [`export --source flatfile`](/es/docs/iamigrate/reference/cli/export/). Un `mapping.yaml` describe cómo se corresponden las columnas de un archivo con la convención, así que el mismo comando sirve para cualquier estructura: escribe un mapping por origen.
+
+La entrada nunca se modifica. Si prefieres saltarte el archivo intermedio, `export --source flatfile --mapping` aplica el mismo mapping mientras exporta; un archivo preparado se exporta exactamente igual que el original con su mapping.
+
+## Uso
+
+```sh
+iamigrate prepare --in users.csv --mapping mapping.yaml --out users-prepared.csv
+iamigrate export --source flatfile --in users-prepared.csv --out ./export/
+
+# JSON in, CSV out
+iamigrate prepare --in users.json --format json --mapping mapping.yaml --out users-prepared.csv --out-format csv
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Archivo CSV o JSON que se lee (obligatoria) |
+| `--format` | Formato de entrada: `csv` \| `json` (predeterminado `csv`) |
+| `--mapping` | `mapping.yaml` que describe cómo se corresponden las columnas del archivo con los campos de CMF (obligatoria) |
+| `--out` | Archivo que se escribe; debe ser distinto de `--in` (obligatoria). Se crea con permisos `0600`, ya que puede contener hashes de contraseñas |
+| `--out-format` | Formato de salida: `csv` \| `json` (predeterminado: el formato de entrada) |
+
+Los registros que `export` omitiría se escriben de todos modos y se enumeran en una advertencia: sin `source_id`, o con un hash de contraseña que no se puede leer (algoritmo incorrecto para su tamaño, codificación errónea, un salt sin codificación...). Corrige el mapping o los datos y vuelve a ejecutar `prepare`; no hace falta esperar a la exportación ni a la importación para descubrirlo.
+
+## El archivo de mapping
+
+```yaml
+records_path: data.users        # JSON only: where the array of users is, when the root is an object
+fields:
+  - {source: UserID, cmf: source_id, transform: trim}
+  - {source: Mail, cmf: email, transform: "trim|lowercase"}
+  - {source: Active, cmf: blocked, transform: not}
+  - {cmf: password_algorithm, default: bcrypt}
+  - {source: Plan, cmf: app_metadata.plan}
+```
+
+Cada entrada lee la columna `source`, aplica su `transform` y escribe el resultado en su campo `cmf`.
+
+| Clave | Descripción |
+| --- | --- |
+| `source` | Columna del archivo de entrada. En JSON, los valores anidados se indican con puntos y las posiciones de las matrices desde 0: `profile.name.first`, `contacts.0.value` |
+| `cmf` | Uno de `source_id`, `email`, `email_verified`, `username`, `given_name`, `family_name`, `locale`, `blocked`, o una de las [columnas de contraseña](#columnas-de-contraseñas), o `app_metadata.<key>` / `user_metadata.<key>` para colocar un valor en un objeto de metadatos (obligatorio) |
+| `pattern` | Una expresión regular ([sintaxis de Go](https://pkg.go.dev/regexp/syntax)) con un grupo de captura. El valor pasa a ser el primer grupo, o nada cuando la expresión no coincide. Extrae un campo de un valor que empaqueta varios, como `sha1$salt$hash` |
+| `values` | Traduce valores del origen, por ejemplo `{"1": md5, "2": sha1}` para códigos de esquema. Los valores no incluidos se conservan |
+| `transform` | Una o varias de `trim`, `lowercase`, `uppercase`, `bool`, `not`, unidas con `\|` y aplicadas de izquierda a derecha. `bool` convierte `true`/`false`, `yes`/`no`, `y`/`n`, `on`/`off`, `t`/`f`, `1`/`0` (con cualquier combinación de mayúsculas) en `true`/`false`; `not` hace lo mismo y lo invierte, para una columna `active` o `enabled` del origen que corresponde a `blocked` de CMF |
+| `default` | Valor que se usa cuando el origen falta o está vacío (después de `pattern` y `values`); sin `source`, una constante. Las transformaciones también se le aplican |
+
+Las entradas necesitan `source`, `default` o ambos. Un valor pasa por `pattern`, después `values`, después `default` y por último `transform`.
+
+## Columnas de contraseñas
+
+Un hash de contraseña se describe con varias columnas. Para un hash que se describe a sí mismo (bcrypt, `$argon2id$...`, `$pbkdf2-sha256$...`, `{SSHA}...` de LDAP) solo hace falta `password`: se reconoce a partir de la cadena. Un **digest en bruto** (md5, sha1, sha256, sha512) no se puede reconocer, así que indica qué es:
+
+| Columna | Significado |
+| --- | --- |
+| `password` | El propio hash |
+| `password_algorithm` | `md5`, `sha1`, `sha256`, `sha512`, `md4`, `bcrypt`, `scrypt`, `pbkdf2`, `argon2`, `ldap`. Escrito como quieras, incluidos `SHA-256` o `Sha_256`; cualquier otra cosa detiene la ejecución. Obligatorio para un digest en bruto |
+| `password_encoding` | `hex` o `base64` (alfabeto estándar o seguro para URL, con o sin relleno). Opcional: sin ella, se detecta hexadecimal o base64 estándar con relleno a partir de los caracteres |
+| `password_salt` | El salt, cuando se guarda aparte del hash |
+| `password_salt_encoding` | `hex`, `base64` o `utf8` (el salt es el propio texto). Obligatorio con un salt: no se puede adivinar |
+| `password_salt_position` | `prefix` si el salt va antes de la contraseña al calcular el hash, `suffix` si va después (predeterminado `suffix`) |
+
+El tamaño de un digest en bruto se contrasta con su algoritmo (md5 son 16 bytes, sha1 20, sha256 32, sha512 64), así que un hash etiquetado con el algoritmo equivocado aparece en `prepare` y no como inicios de sesión que nunca funcionan. Consulta [Preparar hashes de contraseñas desde un archivo plano](/es/docs/iamigrate/guides/prepare-password-hashes/) para ver ejemplos desarrollados.
+
+- **Alternativas.** Cuando varias entradas escriben el mismo campo `cmf`, gana la primera que tenga un valor: asocia `id` a `source_id` y después `mail` a `source_id`, para usar el correo en los usuarios sin ID.
+- **Columnas que no mapeas.** Una columna que no sea el `source` de ninguna entrada se conserva tal cual, así que un mapping solo tiene que cubrir lo que difiere de la convención. Una columna que la exportación de archivos planos no reconozca acaba en `app_metadata` y se señala como paso manual. Una columna que *sí* sea un `source` solo está disponible en los campos `cmf` a los que se asocia; para conservarla además con su propio nombre, añade una entrada para ello.
+- **Booleanos.** Lo que se escriba en `blocked` o `email_verified` debe ser un booleano reconocible: un valor como `maybe` detiene el comando indicando el número de registro, en lugar de convertirse en `false`. Sin `email_verified`, los correos se exportan como verificados.
+- **JSON.** Los objetos y matrices anidados se aplanan como se ha descrito; los valores `null` se omiten. La raíz es una matriz de usuarios o un objeto con `records_path` apuntando a esa matriz.
+- **CSV.** La marca de orden de bytes UTF-8 que escriben las exportaciones de hojas de cálculo se ignora.

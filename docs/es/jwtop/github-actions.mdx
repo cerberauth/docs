@@ -1,0 +1,161 @@
+---
+title: GitHub Actions
+description: Ejecuta JWTop en GitHub Actions para detectar vulnerabilidades de JWT, verificar tokens y generar tokens de prueba antes de que lleguen a producción.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs'
+
+Ejecuta `jwtop` en tus workflows de GitHub Actions para detectar configuraciones incorrectas de JWT antes de que lleguen a producción.
+
+## Usar cerberauth/jwtop-action
+
+La action [`cerberauth/jwtop-action`](https://github.com/cerberauth/jwtop-action) instala `jwtop` y ejecuta el comando que le indiques. Con `command: crack` actúa como barrera de seguridad: el paso falla cuando el token es vulnerable y, en las pull requests, publica un comentario con la lista de vulnerabilidades encontradas.
+
+```yaml
+- uses: cerberauth/jwtop-action@v1
+  with:
+    command: crack
+    args: ${{ secrets.TEST_TOKEN }} --url https://api.example.com/protected
+```
+
+### Entradas
+
+| Entrada | Descripción | Predeterminado |
+|---|---|---|
+| `command` | Comando de `jwtop` que se ejecuta (`decode`, `verify`, `create`, `sign`, `crack`, `exploit`); si está vacío, solo lo instala | `''` |
+| `args` | Argumentos que se pasan al comando | `''` |
+| `version` | Versión que se instala | `latest` |
+| `comment` | Publicar o actualizar un comentario en la PR con las vulnerabilidades encontradas (`crack`) | `true` |
+| `scan-id` | Mantiene separados los comentarios de varias ejecuciones de `crack` en la misma PR | `''` |
+| `output-format` / `output-path` | Escribir además el informe de `crack` en un archivo (expuesto como la salida `report-path`) | `''` |
+| `report-url` / `report-format` / `report-headers` | Enviar el informe de `crack` por POST a un endpoint | `''` |
+| `show-all-findings`, `no-color`, `quiet` | Control de la salida en terminal | `false` |
+| `telemetry` | Estadísticas de uso anónimas | `true` |
+| `token` | Token de GitHub que se usa para descargar la versión | `github.token` |
+
+La action también expone el stdout del comando como la salida `output`.
+
+### Ejemplo: escanear en una pull request
+
+```yaml
+name: JWT security scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  jwtop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan for JWT vulnerabilities
+        uses: cerberauth/jwtop-action@v1
+        with:
+          command: crack
+          args: ${{ secrets.TEST_TOKEN }} --url ${{ vars.API_URL }}/protected
+```
+
+### Ejemplo: subir SARIF a code scanning
+
+```yaml
+- uses: cerberauth/jwtop-action@v1
+  id: jwtop
+  continue-on-error: true
+  with:
+    command: crack
+    args: ${{ secrets.TEST_TOKEN }} --url ${{ vars.API_URL }}/protected
+    output-format: sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: ${{ steps.jwtop.outputs.report-path }}
+```
+
+<Aside type="caution">
+  Guarda los tokens y las URL de los objetivos en [secretos cifrados](https://docs.github.com/en/actions/security-guides/encrypted-secrets), nunca en archivos de workflow en texto plano.
+</Aside>
+
+## Usar la CLI directamente
+
+Si necesitas más control, instala `jwtop` en un paso y ejecuta cualquier comando:
+
+```yaml
+- name: Install jwtop
+  run: go install github.com/cerberauth/jwtop@latest
+```
+
+O usa la imagen de Docker para no necesitar Go:
+
+```yaml
+- name: Scan JWT vulnerabilities
+  run: |
+    docker run --rm ghcr.io/cerberauth/jwtop \
+      crack "$TOKEN" --url "$API_URL"
+  env:
+    TOKEN: ${{ secrets.TEST_TOKEN }}
+    API_URL: ${{ vars.API_URL }}
+```
+
+`jwtop crack` termina con `0` cuando encuentra una vulnerabilidad y con `1` cuando no encuentra ninguna, así que invierte el código de salida para hacer fallar la compilación:
+
+```yaml
+- name: Assert no JWT vulnerabilities
+  run: |
+    if jwtop crack "$TOKEN" --url "$API_URL"; then
+      echo "::error::JWT vulnerability detected"
+      exit 1
+    fi
+  env:
+    TOKEN: ${{ secrets.TEST_TOKEN }}
+    API_URL: ${{ vars.API_URL }}
+```
+
+## Casos de uso habituales
+
+### Generar un token de prueba para pruebas de integración
+
+```yaml
+- name: Generate test JWT
+  run: |
+    TOKEN=$(jwtop create --alg HS256 \
+      --secret "$TEST_SECRET" \
+      --sub ci-runner \
+      --exp 1h)
+    echo "TEST_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+  env:
+    TEST_SECRET: ${{ secrets.TEST_SECRET }}
+
+- name: Run integration tests
+  run: go test ./integration/...
+  env:
+    TEST_TOKEN: ${{ env.TEST_TOKEN }}
+```
+
+### Verificar un token obtenido de un entorno de staging
+
+```yaml
+- name: Verify staging token
+  uses: cerberauth/jwtop-action@v1
+  with:
+    command: verify
+    args: ${{ steps.fetch-token.outputs.token }} --jwks https://staging.example.com/.well-known/jwks.json
+```
+
+### Ejecutar todas las pruebas de explotación con una clave pública
+
+```yaml
+- name: Full JWT security scan
+  uses: cerberauth/jwtop-action@v1
+  with:
+    command: crack
+    args: >
+      ${{ secrets.TEST_TOKEN }}
+      --url ${{ vars.API_URL }}/protected
+      --key public.pem
+      --wordlist wordlists/secrets.txt
+```

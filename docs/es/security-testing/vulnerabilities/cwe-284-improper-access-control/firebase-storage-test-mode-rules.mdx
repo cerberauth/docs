@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Storage: reglas de modo de prueba todavía activas"
+description: "Que un listado o una subida sin autenticación tengan éxito es la señal práctica de reglas de Storage de modo de prueba olvidadas (if request.time < ...). Provisional en cuanto al texto de la regla; se deduce de la comprobación de lectura y escritura públicas en Storage."
+vulnerability:
+  finding: "storage-test-mode-rules"
+  severity: "Critical"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.test_mode_rules"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","insecure-defaults"]
+---
+Que un listado o una subida sin autenticación tengan éxito es la señal práctica de reglas de Storage de modo de prueba olvidadas (if request.time &lt; ...). Provisional en cuanto al texto de la regla; se deduce de la comprobación de lectura y escritura públicas en Storage.
+
+## Ejemplo
+
+Las reglas generadas en modo de prueba abren el bucket hasta una fecha. Cuando esa fecha se retrasa o se olvida, el bucket sigue abierto:
+
+```txt
+match /{allPaths=**} {
+  allow read, write: if request.time < timestamp.date(2030, 1, 1);
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Storage for Firebase:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+El mismo impacto que las reglas de lectura y escritura públicas: cualquiera puede listar, descargar, subir y sobrescribir archivos.
+
+## ¿Cómo remediarla?
+
+Sustituye la regla basada en la fecha por reglas explícitas por ruta antes del lanzamiento, y bloquea en la revisión de código las reglas abiertas basadas en fechas.
+
+```txt
+match /{allPaths=**} {
+  allow read, write: if false;
+}
+```

@@ -1,0 +1,59 @@
+---
+title: "Firebase Realtime Database: la trampa de la cascada"
+description: "Un nodo hijo profundo se puede leer igual que su padre, lo que indica que ninguna regla hija sustituye a una regla padre permisiva — la trampa de la cascada de reglas de RTDB."
+vulnerability:
+  finding: "rtdb-cascade-trap"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.cascade_trap"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","access-control"]
+---
+Un nodo hijo profundo se puede leer igual que su padre, lo que indica que ninguna regla hija sustituye a una regla padre permisiva — la trampa de la cascada de reglas de RTDB.
+
+## Ejemplo
+
+Una regla padre permisiva no se puede endurecer desde un hijo. La regla hija de abajo nunca se consulta:
+
+```json
+{
+  "rules": {
+    "profiles": {
+      ".read": true,                                    // grants every child
+      "$uid": { "private": { ".read": "auth.uid === $uid" } }   // no effect
+    }
+  }
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Realtime Database:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los desarrolladores creen que un nodo anidado está protegido cuando no lo está, y los datos privados siguen siendo legibles para cualquiera con acceso al padre.
+
+## ¿Cómo remediarla?
+
+Baja el permiso: da a cada nodo la regla más restringida que necesite, y nunca pongas `.read` o `.write` en un padre cuyos hijos tengan audiencias distintas.
+
+```json
+"profiles": {
+  "$uid": {
+    "public": { ".read": "auth != null" },
+    "private": { ".read": "auth.uid === $uid" }
+  }
+}
+```

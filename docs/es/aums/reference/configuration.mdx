@@ -1,0 +1,126 @@
+---
+title: Configuración
+description: Referencia completa de las variables de entorno de AUMS, agrupadas por categoría.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Toda la configuración se hace con variables de entorno. Esta página cubre AUMS, incluidos los ajustes de los proveedores Auth0, Firebase, AWS Cognito y SCIM. Los demás proveedores se documentan en su propia página dentro de [Proveedores](/es/docs/aums/providers/).
+
+## Núcleo
+
+| Variable                         | Obligatoria | Predeterminado       | Descripción |
+| -------------------------------- | ----------- | -------------------- | ----------- |
+| `BASE_URL`                       | ✅          | —                    | URL pública de la instancia (por ejemplo, `https://admin.example.com`) |
+| `BETTER_AUTH_SECRET`             | ✅          | —                    | Secreto aleatorio de 32 bytes para firmar las sesiones. Genéralo con `npm run auth:secret` |
+| `PROVIDER_CONFIG_ENCRYPTION_KEY` | —           | `BETTER_AUTH_SECRET` | Clave que cifra en reposo los ajustes secretos de los proveedores. Si la cambias (o cambias la alternativa), los secretos guardados dejan de poder leerse: vuelve a introducirlos en los ajustes |
+
+<Aside type="caution">
+  `PLAN_TIER` debe coincidir con la imagen de Docker que estés usando. El plan
+  queda fijado en la imagen al compilarla.
+</Aside>
+
+## Base de datos
+
+| Variable                | Obligatoria | Predeterminado | Descripción |
+| ----------------------- | ----------- | ------------ | ----------- |
+| `DATABASE_URL`          | ✅          | —            | Cadena de conexión de PostgreSQL (por ejemplo, `postgresql://user:pass@host:5432/aums`) |
+| `DATABASE_DIALECT`      | —           | `postgresql` | Dialecto de la base de datos. Solo se admite `postgresql` |
+| `DATABASE_CLIENT`       | —           | `postgresql` | Cliente de base de datos. Solo se admite `postgresql` |
+| `DATABASE_AUTO_MIGRATE` | —           | `true`       | Ejecuta las migraciones automáticamente al arrancar |
+
+## Correo
+
+| Variable       | Obligatoria | Predeterminado | Descripción |
+| -------------- | ----------- | -------------- | ----------- |
+| `EMAIL_FROM`   | ✅          | —              | Dirección del remitente (por ejemplo, `AUMS <noreply@example.com>`) |
+| `EMAIL_SERVER` | ✅          | —              | Cadena de conexión SMTP (por ejemplo, `smtps://user:pass@smtp.example.com`) |
+
+## Inicio de sesión OIDC / SSO (opcional)
+
+Protege el panel con tu propio proveedor OpenID Connect. Funciona con cualquier proveedor de identidad que cumpla el estándar.
+
+| Variable                               | Obligatoria | Predeterminado         | Descripción |
+| -------------------------------------- | ----------- | ---------------------- | ----------- |
+| `AUTH_CLIENT_OPENID_CONFIGURATION_URL` | —           | —                      | URL de descubrimiento OIDC (por ejemplo, `https://oauth.example.com`) |
+| `AUTH_CLIENT_ID`                       | —           | —                      | ID de cliente OIDC |
+| `AUTH_CLIENT_SECRET`                   | —           | —                      | Secreto de cliente OIDC |
+| `AUTH_CLIENT_SCOPE`                    | —           | `openid profile email` | Scopes OIDC separados por espacios |
+
+## Tareas programadas
+
+| Variable       | Obligatoria | Predeterminado | Descripción |
+| -------------- | ----------- | -------------- | ----------- |
+| `CRON_ENABLED` | —           | `true`         | El servidor ejecuta él mismo sus tareas programadas (entrega de webhooks cada minuto, retención y caducidad cada día a las 03:17 UTC), y una vez al arrancar salvo que se hayan ejecutado en el último minuto o en las últimas 24 horas. `false` las detiene en ese proceso, por ejemplo en una réplica que no deba ejecutarlas |
+
+## Webhooks
+
+| Variable                          | Obligatoria | Predeterminado | Descripción |
+| --------------------------------- | ----------- | -------------- | ----------- |
+| `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` | —           | `false`        | Permite [webhooks](/es/docs/aums/features/webhooks/) a URL `http` y a direcciones de redes privadas. Solo para instancias autoalojadas con administradores de confianza |
+
+## Autenticación de la API pública
+
+AUMS expone una API REST pública en `/api/v1` ([referencia](/es/docs/aums/api/)). Es un servidor de recursos con bearer token: valida los tokens emitidos por un servidor de autorización externo y nunca emite los suyos. La API está disponible en el plan Business.
+
+| Variable                               | Obligatoria    | Predeterminado | Descripción |
+| -------------------------------------- | -------------- | -------------- | ----------- |
+| `API_AUTH_MODE`                        | ✅             | —              | `jwt` u `opaque` |
+| `API_AUTH_ISSUER`                      | ✅             | —              | URL del emisor del servidor de autorización |
+| `API_AUTH_AUDIENCE`                    | ✅             | —              | Claim `aud` esperado en los tokens de acceso entrantes (modo `jwt`) |
+| `API_AUTH_JWKS_URI`                    | con `jwt`      | —              | Endpoint JWKS que se usa para verificar las firmas de los tokens |
+| `API_AUTH_INTROSPECTION_URL`           | con `opaque`   | —              | Endpoint de introspección de la RFC 7662 |
+| `API_AUTH_INTROSPECTION_CLIENT_ID`     | con `opaque`   | —              | ID de cliente con el que el producto se autentica en el endpoint de introspección |
+| `API_AUTH_INTROSPECTION_CLIENT_SECRET` | con `opaque`   | —              | Secreto de cliente para el endpoint de introspección |
+| `API_AUTH_SCOPE_CLAIM`                 | —              | `scope`        | Claim (JWT) o campo de la introspección que se lee como lista de scopes separados por espacios |
+| `API_AUTH_ALLOW_INSECURE_REQUESTS`     | —              | `false`        | **Solo para desarrollo**: permite que las URL de `API_AUTH_ISSUER`, JWKS e introspección sean `http://` en lugar de `https://`. No depende de `NODE_ENV` (que `next start` fuerza a `production`): hay que definirla explícitamente. |
+
+## Acciones de administración y control de acceso
+
+| Variable                     | Obligatoria | Predeterminado | Descripción |
+| ---------------------------- | ----------- | -------------- | ----------- |
+| `REQUIRE_DELETE_APPROVAL`    | —           | `false`        | Plan Business: las eliminaciones de usuarios requieren la [aprobación](/es/docs/aums/features/approvals/) de un segundo administrador |
+| `TENANT_ISOLATION`           | —           | —              | `strict`: una organización sin ningún tenant vinculado no da a sus roles de organización acceso a los usuarios (consulta [administración delegada](/es/docs/aums/features/delegated-administration/)). Sin definir, se mantiene el comportamiento anterior |
+| `ADMIN_AUDIT_RETENTION_DAYS` | —           | —              | Elimina cada día a las 03:17 UTC las acciones de administración con más de este número de días. Sin definir, se conservan para siempre. Ejecútalo una vez a mano con `npm run audit:prune` |
+| `ASSIGNABLE_ROLES`           | —           | —              | Roles o grupos que los administradores pueden ver y conceder, en todas las organizaciones. Nombres o ids separados por comas; una entrada terminada en `*` coincide con un prefijo de nombre. Sin definir, se permiten todos los roles. Las organizaciones pueden restringirlo en los ajustes del proveedor |
+
+## Ajustes de los proveedores
+
+### Auth0
+
+| Variable                   | Obligatoria | Descripción |
+| -------------------------- | ----------- | ----------- |
+| `AUTH0_DOMAIN`             | ✅          | Dominio del tenant de Auth0 (por ejemplo, `your-tenant.auth0.com`) |
+| `AUTH0_CLIENT_ID`          | ✅          | ID de cliente de la aplicación M2M de la Management API |
+| `AUTH0_CLIENT_SECRET`      | ✅          | Secreto de cliente de la aplicación M2M de la Management API |
+| `AUTH0_DEFAULT_CONNECTION` | —           | Conexión de base de datos con la que se crean usuarios cuando una organización no tiene ninguna configurada. No limita qué usuarios se listan: consulta las [bases de datos de usuarios](/es/docs/aums/features/organizations/#bases-de-datos-de-usuarios) |
+
+### Firebase
+
+| Variable                | Obligatoria | Descripción |
+| ----------------------- | ----------- | ----------- |
+| `FIREBASE_PROJECT_ID`   | ✅          | ID del proyecto de GCP / Firebase |
+| `FIREBASE_PRIVATE_KEY`  | ✅          | Clave privada de la cuenta de servicio (PEM, con los saltos de línea como `\n`) |
+| `FIREBASE_CLIENT_EMAIL` | ✅          | Dirección de correo de la cuenta de servicio |
+
+### AWS Cognito
+
+| Variable                | Obligatoria | Descripción |
+| ----------------------- | ----------- | ----------- |
+| `COGNITO_REGION`        | ✅          | Región de AWS (por ejemplo, `us-east-1`) |
+| `COGNITO_USER_POOL_ID`  | ✅          | ID del user pool (por ejemplo, `us-east-1_xxxxxxxxx`) |
+| `AWS_ACCESS_KEY_ID`     | ✅          | ID de la clave de acceso de AWS |
+| `AWS_SECRET_ACCESS_KEY` | ✅          | Clave de acceso secreta de AWS |
+
+### SCIM
+
+| Variable               | Obligatoria | Predeterminado | Descripción |
+| ---------------------- | ----------- | -------------- | ----------- |
+| `SCIM_BASE_URL`        | ✅          | —              | URL base del proveedor de servicios SCIM 2.0 (por ejemplo, `https://idp.example.com/scim/v2`) |
+| `SCIM_BEARER_TOKEN`    | ✅          | —              | Bearer token autorizado en el proveedor de servicios SCIM |
+| `SCIM_GROUPS_ENABLED`  | —           | `true`         | Defínela como `false` si el proveedor de servicios no expone `/Groups` |
+| `SCIM_GROUPS_AS_ROLES` | —           | `false`        | Con `SCIM_GROUPS_ENABLED=false`: usa los `/Groups` como roles asignados a los usuarios en lugar de como organizaciones |
+
+Consulta la [guía del proveedor SCIM](/es/docs/aums/providers/scim/) para ver los detalles, incluido cómo levantar [cerberauth/scimply](https://github.com/cerberauth/scimply) como servidor de pruebas local. Las variables de los demás proveedores se documentan en cada [página de proveedor](/es/docs/aums/providers/).

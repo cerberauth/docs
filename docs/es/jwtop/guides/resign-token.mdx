@@ -1,0 +1,50 @@
+---
+title: Volver a firmar un token
+description: Cambia el algoritmo o la clave de firma de un JWT existente conservando sus claims.
+---
+
+`jwtop sign` toma un JWT existente, conserva sus claims y vuelve a firmarlo con otro algoritmo o clave. No hace falta que el token original tenga una firma válida: se analiza sin verificarlo.
+
+## Cambiar el secreto HMAC
+
+Útil al rotar secretos, cuando quieres producir un token que se verifique con la clave nueva:
+
+```sh
+jwtop sign $TOKEN --alg HS256 --secret newsecret
+```
+
+## Cambiar de HMAC a asimétrico (HS256 → RS256)
+
+```sh
+jwtop sign $TOKEN --alg RS256 --key /path/to/private.pem
+```
+
+## Cambiar de asimétrico a HMAC (RS256 → HS256)
+
+```sh
+jwtop sign $TOKEN --alg HS256 --secret mysecret
+```
+
+## Pasar a un algoritmo más robusto
+
+```sh
+# From RS256 to RS512
+jwtop sign $TOKEN --alg RS512 --key /path/to/private.pem
+
+# From HS256 to ES256
+openssl ecparam -name prime256v1 -genkey -noout -out ec-private.pem
+jwtop sign $TOKEN --alg ES256 --key ec-private.pem
+```
+
+## Ciclo completo: volver a firmar y verificar
+
+```sh
+RESIGNED=$(jwtop sign $TOKEN --alg HS256 --secret newsecret)
+jwtop verify $RESIGNED --secret newsecret
+```
+
+## Notas
+
+- Todos los claims originales (`sub`, `iss`, `exp`, claims personalizados) se conservan sin cambios.
+- El campo `alg` de la cabecera se actualiza para que coincida con el nuevo algoritmo.
+- Para eliminar la firma en lugar de cambiarla, consulta [Eliminar la firma de un token](/es/docs/jwtop/guides/strip-signature/).

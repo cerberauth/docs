@@ -1,0 +1,50 @@
+---
+title: "Firebase Firestore: email_verified no exigido"
+description: "Una cuenta recién creada y sin verificar puede leer o escribir datos que deberían exigir un correo verificado, lo que indica que las reglas no comprueban request.auth.token.email_verified."
+vulnerability:
+  finding: "firestore-email-verified"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-285: Improper Authorization","href":"https://cwe.mitre.org/data/definitions/285.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.firestore.email_verified_not_enforced"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore"]
+---
+Una cuenta recién creada y sin verificar puede leer o escribir datos que deberían exigir un correo verificado, lo que indica que las reglas no comprueban request.auth.token.email_verified.
+
+## Ejemplo
+
+Un atacante se registra con una dirección de correo que no es suya y las reglas dejan pasar la cuenta igualmente:
+
+```txt
+allow write: if request.auth != null;   // email_verified is never checked
+
+// Sign up as ceo@victim-company.com without confirming the address, then write
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Las reglas o la lógica de negocio que confían en el claim de correo (por ejemplo, por dominio de empresa) pueden explotarse para suplantar a una persona o unirse a un tenant registrándose con la dirección de otro.
+
+## ¿Cómo remediarla?
+
+Exige `request.auth.token.email_verified == true` allí donde una dirección de correo conceda acceso.
+
+```txt
+allow write: if request.auth != null
+              && request.auth.token.email_verified == true;
+```

@@ -1,0 +1,55 @@
+---
+title: "Firebase Firestore: validación solo de existencia (confusión de tipos)"
+description: "Escribe documentos cuyos campos tienen tipos inesperados (un map o un array donde se espera un escalar, el propietario como un array que contiene el uid). Las reglas que solo comprueban que un campo existe, y no su tipo, aceptan escrituras que deberían fallar la validación."
+vulnerability:
+  finding: "firestore-type-confusion"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-843: Access of Resource Using Incompatible Type ('Type Confusion')","href":"https://cwe.mitre.org/data/definitions/843.html"}]
+  capec: [{"text":"CAPEC-586: Object Injection","href":"https://capec.mitre.org/data/definitions/586.html"}]
+  checks: {"baasguard":["firebase.firestore.type_confusion"]}
+  cvss: {"score":"5.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","input-validation"]
+---
+Escribe documentos cuyos campos tienen tipos inesperados (un map o un array donde se espera un escalar, el propietario como un array que contiene el uid). Las reglas que solo comprueban que un campo existe, y no su tipo, aceptan escrituras que deberían fallar la validación.
+
+## Ejemplo
+
+La regla solo comprueba que `ownerId` existe. Escribir un array que contenga el uid de quien llama satisface las comprobaciones `in` posteriores:
+
+```txt
+allow create: if request.resource.data.ownerId != null;   // no type check
+
+await setDoc(doc(db, 'items', 'x'), { ownerId: ['victim-uid', myUid] })
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los tipos inesperados superan la validación, lo que permite a los atacantes dar forma a los documentos para que otras reglas, consultas y código de servidor se comporten mal: propiedad falsificada, consultas rotas o fallos en las funciones.
+
+## ¿Cómo remediarla?
+
+Valida en la regla el tipo y la forma de cada campo, no solo su presencia.
+
+```txt
+allow create: if request.resource.data.ownerId is string
+              && request.resource.data.ownerId == request.auth.uid
+              && request.resource.data.keys().hasOnly(['ownerId', 'title']);
+```

@@ -1,0 +1,26 @@
+---
+title: Código abierto
+description: Proyectos de código abierto más pequeños de CerberAuth para la seguridad de identidades y API.
+sidebar:
+  order: 0
+---
+
+import { CardGrid, LinkCard } from '@/components/docs'
+
+<CardGrid>
+  <LinkCard
+    title="Baffao"
+    description="Una implementación en Rust de los patrones de backend de la RFC 10017 (OAuth 2.0 para aplicaciones basadas en navegador): BFF, backend mediador de tokens y solo sesión."
+    href="/es/docs/baffao/"
+  />
+  <LinkCard
+    title="openapi-oathkeeper"
+    description="Genera reglas de Ory Oathkeeper a partir de archivos OpenAPI 3.0."
+    href="/es/docs/openapi-oathkeeper/"
+  />
+  <LinkCard
+    title="Pashly"
+    description="Genera contraseñas, calcula sus hashes con los parámetros de Auth0, Okta, Keycloak, Django y otros, y verifícalas contra un hash. Creado para migraciones de identidades."
+    href="/es/docs/pashly/"
+  />
+</CardGrid>

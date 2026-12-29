@@ -1,0 +1,41 @@
+---
+title: "Falta la cabecera Permissions-Policy"
+description: "La respuesta no define una cabecera Permissions-Policy que restrinja las funciones potentes del navegador."
+vulnerability:
+  finding: "missing-permissions-policy"
+  severity: "Info"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
+  checks: {"proxyaudit":["proxy.headers.permissions_policy"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+La cabecera `Permissions-Policy` permite a un sitio desactivar funciones del navegador como la cámara, el micrófono y la geolocalización, para sí mismo y para los marcos que incrusta.
+
+## Ejemplo
+
+Sin una política, una página, o un marco de terceros incrustado, puede solicitar todas las funciones potentes:
+
+```http
+HTTP/2 200
+# missing: permissions-policy: camera=(), microphone=(), geolocation=(), payment=()
+```
+
+## ¿Cuál es el impacto?
+
+Sin ella, el contenido inyectado o incrustado puede solicitar funciones que la aplicación nunca usa. El hallazgo es informativo.
+
+## ¿Cómo detectarla?
+
+### Con ProxyAudit
+
+Comprueba la presencia de una cabecera `Permissions-Policy`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Añade una `Permissions-Policy` que desactive las funciones potentes del navegador que la aplicación no use (cámara, micrófono, geolocalización, etc.).

@@ -1,0 +1,45 @@
+---
+title: "Respuesta no cacheable servida desde la caché"
+description: "Una respuesta que no debería ser cacheable se sirve desde una caché, normalmente porque la configuración de la CDN se ha desviado de las cabeceras del origen."
+vulnerability:
+  finding: "non-cacheable-response-served-from-cache"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"cache-detective":["cache.live_state"]}
+  tags: ["caching"]
+---
+La respuesta se declara no cacheable, o tiene un estado como `500` o `503` sin semántica de caché por defecto según [RFC 9110 sección 15.1](https://www.rfc-editor.org/rfc/rfc9110#section-15.1) y sin `Cache-Control` ni `Expires`, y sin embargo al menos una muestra es un `HIT` de caché.
+
+## Ejemplo
+
+El origen marca la respuesta como no cacheable y aun así la CDN la sirve desde la caché:
+
+```http
+# origin
+Cache-Control: no-store
+
+# through the CDN
+HTTP/2 200
+x-cache: HIT
+age: 842
+```
+
+## ¿Cuál es el impacto?
+
+La CDN anula la intención del origen. Se puede compartir contenido privado, y un fallo transitorio del origen puede repetirse después de que este se recupere, porque la caché se inventa una duración heurística.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+La comprobación del estado de la caché en vivo envía `--requests` muestras (por defecto `3`) por recurso y clasifica cada respuesta según las cabeceras de estado de caché de las CDN conocidas, recurriendo en su defecto a heurísticas de `Age` y de tiempos. El caso contrario, una respuesta que se declara cacheable pero nunca se cachea, se notifica como severidad Baja.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## ¿Cómo remediarla?
+
+Alinea la configuración de la CDN con las cabeceras `Cache-Control` del origen, y configura la CDN para que no cachee estados no cacheables o para que respete las directivas del origen.

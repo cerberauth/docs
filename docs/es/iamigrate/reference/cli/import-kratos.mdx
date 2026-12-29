@@ -1,0 +1,40 @@
+---
+title: import kratos
+description: Crea identidades de Ory Kratos a partir de un archivo CMF con la Admin API.
+---
+
+import { Aside } from '@/components/docs';
+
+Lee en flujo un archivo CMF y crea una identidad por usuario con `POST /admin/identities` contra la instancia de Kratos de `--admin-url`. Kratos no tiene un trabajo de importación masiva como el de Auth0, así que las identidades se crean de una en una; una identidad que falla queda registrada en `import-report.json` sin detener la ejecución.
+
+Kratos genera el ID de cada identidad, así que `target_ids` de CMF no puede elegirlo (`validate` rechaza uno). `target_ids` del informe asocia el `source_id` de cada usuario importado con el ID de identidad que le dio Kratos, para `diff --report` y para tus propios registros.
+
+Con un `--mapping`, la importación aplica sus `target_fields`, rutas de `metadata`, `conflict` y [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) de importación. Los usuarios omitidos a propósito, por un hook `import.user` o por `conflict: {on_duplicate: skip}`, figuran en `skipped` del informe y no en `failed`. Una identidad que ya existe falla, salvo que `--upsert` o `conflict: {on_duplicate: upsert}` del mapping la sustituyan, que `merge` se combine con ella o que un handler [`import.conflict`](/es/docs/iamigrate/reference/hooks/strategies/#importconflict) decida en cada caso; las actualizadas figuran en `upserted` o `merged`.
+
+Para ver un recorrido paso a paso, incluidos los requisitos del esquema de identidad y la verificación de los inicios de sesión, consulta [Importar usuarios en Ory Kratos](/es/docs/iamigrate/guides/import/kratos/).
+
+## Uso
+
+```sh
+export KRATOS_ADMIN_URL=http://127.0.0.1:4434
+
+iamigrate import kratos --in users.cmf.jsonl.gz --schema-id default
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--schema-id` | ID del esquema de identidad de Kratos con el que se crean las identidades (predeterminado `default`) |
+| `--admin-url` | URL base de la Admin API de Kratos (o `$KRATOS_ADMIN_URL`) |
+| `--upsert` | Sustituye las identidades que ya existen por las entrantes en lugar de hacerlas fallar (consulta [`conflict`](/es/docs/iamigrate/reference/mapping/#conflict) para saber qué hacen esto y `merge`) |
+| `--report` | Ruta de salida de `import-report.json` (predeterminada: junto a `--in`) |
+| `--mapping` | Ruta de `mapping.yaml`: sus `target_fields`, `metadata`, `conflict`, `transforms` y estrategias de importación (opcional; consulta [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)) |
+| `--hooks` | Ruta de `hooks.yaml`: los [hooks](/es/docs/iamigrate/reference/hooks/) que dispara este comando (opcional) |
+
+El primer correo de cada usuario CMF pasa a ser el trait `email` y, si existen, `username` pasa a ser el trait `username` y el primer número de teléfono el trait `phone`; cualquier otro trait del esquema de identidad procede de `user_metadata`. `app_metadata` va a `metadata_admin`, `user_metadata` a `metadata_public` y `blocked: true` corresponde al estado `inactive` de Kratos.
+
+<Aside type="caution">
+  Solo se traducen los hashes de contraseñas `bcrypt` y `argon2id`. Un usuario con cualquier otro algoritmo no se crea y se notifica en `failed` con `TRANSLATION_ERROR`. Los factores `sms`, `email`, `push` y `webauthn` se descartan y el usuario figura en `requires_reenrollment`. Los factores `totp` y `recovery_codes` se envían a Kratos, pero Kratos v1.3.1 los rechaza, así que esos usuarios fallan. Ejecuta antes `iamigrate validate --target kratos` para detectar los hashes no admitidos antes de importar.
+</Aside>

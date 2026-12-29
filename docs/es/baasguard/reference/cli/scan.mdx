@@ -1,0 +1,111 @@
+---
+title: scan
+description: Escanea los backends en funcionamiento de un proyecto de Firebase en busca de configuraciones de seguridad incorrectas.
+---
+
+import { Aside } from '@/components/docs';
+
+Sondea por HTTPS los backends en funcionamiento de un proyecto de Firebase, como lo haría un atacante que tuviera su configuración web pública, e informa de cada configuración incorrecta encontrada. Las comprobaciones cuyo backend no está configurado se omiten.
+
+<Aside type="caution">
+  Úsalo únicamente contra proyectos que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+## Uso
+
+```sh
+# Full scan from the public web config
+baasguard scan --project-id <project-id> --api-key <api-key> --app-id <app-id> [flags]
+
+# A single backend
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+baasguard scan --storage-bucket <project-id>.appspot.com
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+## Opciones de objetivo
+
+Se requiere al menos una de `--project-id`, `--database-url`, `--storage-bucket`, `--api-key` o `--hosting-url`.
+
+| Opción | Descripción |
+|---|---|
+| `--project-id` | ID del proyecto de Firebase/GCP |
+| `--api-key` | Clave de API web de Firebase (pública) |
+| `--app-id` | ID de la aplicación de Firebase (Remote Config, App Check) |
+| `--auth-domain` | Dominio de autenticación de Firebase |
+| `--messaging-sender-id` | ID de remitente de Firebase Messaging / número de proyecto (descubrimiento de Cloud Functions de 2.ª generación, Remote Config) |
+| `--database-url` | URL de Realtime Database |
+| `--storage-bucket` | Bucket de Cloud Storage, por ejemplo `my-app.appspot.com` |
+| `--hosting-url` | Origen de Firebase Hosting (repetible) |
+| `--region` | Región de Cloud Functions (repetible, predeterminado `us-central1`) |
+
+## Opciones de escaneo
+
+| Opción | Descripción |
+|---|---|
+| `--aggressive` | Activa las comprobaciones agresivas: pruebas limitadas de inyección, traversal, confusión de tipos y subida de archivos |
+| `--no-cleanup` | Conserva los datos canario que escribe BaaSGuard en lugar de eliminarlos |
+| `--rate-limit` | Pausa mínima entre solicitudes de prueba, por ejemplo `200ms` |
+| `--severity-threshold` | Termina con el código `1` cuando la puntuación CVSS de una vulnerabilidad es al menos este valor (predeterminado `1`) |
+| `--wordlist` | Archivo con nombres adicionales de colecciones, objetos o funciones, uno por línea |
+| `--allow-account-creation` | Permite crear (y eliminar) cuentas de prueba |
+| `--allow-sms` | Permite un único código de verificación por SMS a un número propiedad del operador |
+| `--closed-signup` | Marca el objetivo como solo por invitación o para administradores, de modo que el autorregistro abierto sea un hallazgo |
+| `--foreign-token` | Un ID token de un proyecto sin relación, para la comprobación de tokens entre proyectos |
+| `--expected-domain` | Dominio alojado esperado de Google Sign-In |
+| `--custom-token` | Un custom token de Firebase en el que buscar claims con privilegios excesivos |
+| `--collaborator-url` | URL de un colaborador fuera de banda para la comprobación de SSRF |
+
+## Opciones de identidad
+
+Las comprobaciones autenticadas necesitan al menos una identidad con pocos privilegios; las comprobaciones entre usuarios necesitan dos.
+
+| Opción | Descripción |
+|---|---|
+| `--anon` | Genera una identidad anónima con la que sondear (necesita `--api-key`) |
+| `--id-token` | Un ID token de Firebase con pocos privilegios, como `token` o `uid:token` (repetible) |
+| `--account` | Una cuenta controlada como `email:password` (repetible) |
+
+## Sustitución de los hosts de los backends
+
+Apunta un backend a otro host, como [Firebase Local Emulator Suite](https://firebase.google.com/docs/emulator-suite) o un servidor de pruebas. De forma predeterminada, cada uno usa el host de producción de Google.
+
+| Opción | Descripción |
+|---|---|
+| `--firestore-host` | Host REST de Cloud Firestore (predeterminado `https://firestore.googleapis.com`) |
+| `--auth-host` | Host REST de Identity Toolkit (Firebase Auth) (predeterminado `https://identitytoolkit.googleapis.com`) |
+| `--securetoken-host` | Host REST de Secure Token (predeterminado `https://securetoken.googleapis.com`) |
+| `--storage-host` | Host REST de Cloud Storage for Firebase (predeterminado `https://firebasestorage.googleapis.com`) |
+| `--remoteconfig-host` | Host REST de Remote Config (predeterminado `https://firebaseremoteconfig.googleapis.com`) |
+| `--functions-host` | URL base que sirve las Cloud Functions como `<base>/<name>`, en lugar de los hosts `cloudfunctions.net` y `run.app` |
+
+Realtime Database y Hosting ya se indican con `--database-url` y `--hosting-url`.
+
+## Opciones del informe
+
+| Opción | Descripción |
+|---|---|
+| `--format` | Formato de visualización en la terminal (predeterminado `terminal`) |
+| `--no-color` | Desactiva los colores ANSI en la salida de la terminal |
+| `--quiet` | No muestra el informe en la terminal |
+| `--output` | Ruta de un archivo en el que escribir además el informe |
+| `--output-format` | Formato para `--output` (predeterminado `json`) |
+| `--show-all-findings` | Muestra en stdout todos los hallazgos, no solo los vulnerables |
+| `--report-url` | Endpoint HTTP al que se envía el informe por POST |
+| `--report-header` | Cabeceras HTTP adicionales para el envío del informe (`key=value`) |
+| `--report-format` | Formato para `--report-url` (predeterminado `json`) |
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | El escaneo terminó sin ninguna vulnerabilidad igual o superior a `--severity-threshold` |
+| `1` | Al menos una vulnerabilidad alcanzó `--severity-threshold`, o el escaneo falló |
+
+Las comprobaciones informativas no tienen puntuación CVSS y nunca hacen fallar un escaneo. Sube el umbral para que CI solo se bloquee con hallazgos graves, por ejemplo `--severity-threshold 7` para High y Critical.
+
+## Seguridad de las pruebas
+
+- Las pruebas de escritura solo tocan rutas canario bajo el prefijo `__baasguard_canary` y eliminan lo que crean, salvo que se indique `--no-cleanup`.
+- Las evidencias se censuran: los secretos y datos personales encontrados en las respuestas se enmascaran antes de llegar al informe.
+- Las pruebas intrusivas están desactivadas salvo que se indique `--aggressive`, y cada ramificación de solicitudes está limitada.

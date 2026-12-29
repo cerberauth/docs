@@ -32,6 +32,7 @@ shot() {
   for svg in "$@"; do
     local name; name="$(basename "${svg%.svg}")"
     [[ "$svg" == docs/fr/* ]] && name="fr-$name"
+    [[ "$svg" == docs/es/* ]] && name="es-$name"
     "$CHROME_PATH" --headless --no-sandbox --disable-gpu --hide-scrollbars \
       --window-size=1400,1000 --screenshot="$OUT/$name.png" "file://$PWD/$svg" 2>/dev/null
     echo "screenshot  $OUT/$name.png"
@@ -75,13 +76,16 @@ cmd_diagrams() {
   step "render diagrams/$tool"; CHROME_PATH="$CHROME_PATH" run node scripts/render-diagrams.mjs "$tool"
   step "screenshots"
   local svgs=()
-  for src in diagrams/"$tool"/*.{mmd,excalidraw} diagrams/"$tool"/fr/*.{mmd,excalidraw}; do
+  for src in diagrams/"$tool"/*.{mmd,excalidraw} diagrams/"$tool"/{fr,es}/*.{mmd,excalidraw}; do
     [ -e "$src" ] || continue
     local base; base="$(basename "${src%.*}")"
-    if [[ "$src" == */fr/* ]]; then svgs+=("docs/fr/$tool/$base.svg"); else svgs+=("docs/en/$tool/$base.svg"); fi
+    local locale=en
+    [[ "$src" == */fr/* ]] && locale=fr
+    [[ "$src" == */es/* ]] && locale=es
+    svgs+=("docs/$locale/$tool/$base.svg")
   done
   shot "${svgs[@]}"
-  step "changed SVGs"; git status --short -- "docs/en/$tool" "docs/fr/$tool"
+  step "changed SVGs"; git status --short -- "docs/en/$tool" "docs/fr/$tool" "docs/es/$tool"
 }
 
 case "${1:-}" in

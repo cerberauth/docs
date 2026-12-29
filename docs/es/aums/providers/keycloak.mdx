@@ -1,0 +1,146 @@
+---
+title: "Keycloak"
+description: "Conecta AUMS a Keycloak."
+sidebar:
+  order: 4
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+¿Buscas Taco? Consulta [Keycloak para Taco](/es/docs/taco/providers/keycloak/).
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                                                         |
+| ----------------------- | ---------------------------------------------------------------------- |
+| Gestión de usuarios     | ✅ Completa                                                            |
+| Organizaciones          | ✅ Nativas (requiere Keycloak 26.6+ con Organizations activado)        |
+| Registros de auditoría  | ✅ Básicos (requiere Events activado en el realm)                      |
+
+## Configuración
+
+<Steps>
+
+1. **Crea o elige un realm**
+
+   En la [consola de administración de Keycloak](https://www.keycloak.org/docs/latest/server_admin/), crea un realm dedicado a los usuarios de tu aplicación (por ejemplo, `my-app`) o usa uno existente.
+
+   Anota el nombre del realm: lo necesitarás como `KEYCLOAK_REALM`.
+
+2. **Crea un cliente con cuenta de servicio**
+
+   En tu realm: **Clients → Create client**.
+   - **Client type**: OpenID Connect
+   - **Client ID**: `aums-management` (o el nombre que prefieras)
+   - **Client authentication**: On (confidential)
+   - **Service accounts roles**: Enabled
+   - **Standard flow / Direct access grants**: Off (no hacen falta)
+
+3. **Concede los permisos de administración del realm**
+
+   Ve al cliente → pestaña **Service accounts roles** → **Assign role**.
+
+   Filtra por el cliente **realm-management** y asigna:
+   - `manage-users`: crear, actualizar, eliminar y desactivar usuarios
+   - `view-users`: listar y leer usuarios
+   - `query-users`: necesario para la búsqueda
+
+   Para acceder a los registros de auditoría, asigna además:
+   - `view-events`: leer los eventos del realm
+
+   Para la gestión de organizaciones, asigna además:
+   - `manage-organizations`: crear, actualizar y eliminar organizaciones y gestionar sus miembros
+
+4. **Copia el secreto del cliente**
+
+   Ve al cliente → pestaña **Credentials**. Copia el **Client secret**.
+
+5. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=keycloak
+   KEYCLOAK_BASE_URL=https://keycloak.example.com
+   KEYCLOAK_REALM=my-app
+   KEYCLOAK_CLIENT_ID=aums-management
+   KEYCLOAK_CLIENT_SECRET=your-client-secret
+   ```
+
+</Steps>
+
+<Aside type="tip">
+  `KEYCLOAK_BASE_URL` es la URL raíz de tu servidor Keycloak, sin barra final
+  (por ejemplo, `https://auth.example.com`). AUMS acota automáticamente todas
+  las solicitudes al realm configurado.
+</Aside>
+
+## Organizaciones
+
+Las organizaciones de Keycloak (introducidas en Keycloak 26.0, estables en 26.6+) se admiten de forma nativa. AUMS traslada las organizaciones de Keycloak a su propio modelo de organización:
+
+| Campo de AUMS | Campo de Keycloak |
+| ------------- | ----------------- |
+| `id`          | `id`              |
+| `name`        | `alias`           |
+| `displayName` | `name`            |
+| `description` | `description`     |
+
+<Aside type="caution">
+  Antes de AUMS 0.3.0, `name` se enviaba al `name` de Keycloak y `displayName` a
+  su `alias`. Las organizaciones creadas por versiones anteriores muestran su
+  alias como nombre en AUMS y su nombre de Keycloak como nombre visible. No
+  cambia nada en Keycloak; si lo necesitas, renómbralas en la consola de
+  administración de Keycloak.
+</Aside>
+
+**Requisitos previos:**
+
+1. Keycloak **26.6.0 o posterior**.
+2. La funcionalidad Organizations activada en tu realm: **Realm settings → General → Organizations → On**.
+3. La cuenta de servicio tiene el rol `manage-organizations` (consulta el paso 3 de la configuración).
+
+<Aside type="note">
+  En Keycloak, los roles de los miembros de una organización se gestionan a
+  nivel de realm, no de organización. Los miembros que se listan en AUMS no
+  muestran roles con ámbito de organización; usa la consola de administración de
+  Keycloak para asignar roles de realm.
+</Aside>
+
+Las **invitaciones** se envían por correo con el flujo de invitación integrado de Keycloak. Asegúrate de que tu realm tenga configurado un proveedor de correo que funcione (**Realm settings → Email**) antes de usar las invitaciones.
+
+## Acciones de soporte, atributos y roles
+
+AUMS lista las sesiones de un usuario y las cierra, restablece sus segundos factores (OTP, WebAuthn, códigos de recuperación), desvincula identidades federadas, edita sus **atributos** y asigna **roles de realm**. No se ofrecen los roles que Keycloak da a todo el mundo (`default-roles-*`, `offline_access`, `uma_authorization`).
+
+- Los **correos** (restablecimiento de contraseña, verificación) usan la configuración de correo del realm (Realm settings, Email): configura antes un servidor SMTP o el envío fallará.
+- Los **atributos** solo se conservan si el perfil de usuario del realm permite los no declarados: activa **Unmanaged attributes** (Realm settings, General). Sin ello, Keycloak acepta el cambio y descarta los atributos; AUMS informa de ello en lugar de dar un éxito.
+- La cuenta de servicio necesita los roles de realm-management para usuarios, roles de realm y, en el caso de las organizaciones, organizaciones.
+- Las organizaciones sin dominio requieren Keycloak 26.1 o posterior.
+
+## Registros de auditoría
+
+Los registros de auditoría de Keycloak se leen del almacén **Events** del realm. Los eventos deben activarse en la configuración del realm:
+
+1. Ve a la pestaña **Realm settings → Events**.
+2. Activa **Save events**.
+3. Opcionalmente, amplía **Expiration** para conservar los eventos más tiempo (predeterminado: 1 día).
+4. Selecciona en **Saved event types** los tipos de evento que quieras registrar.
+
+Una vez activado, AUMS muestra los eventos de los usuarios (inicios de sesión, fallos, restablecimientos de contraseña, etc.) en la página Audit Logs, con filtros por usuario, tipo de evento y rango de fechas.
+
+<Aside type="note">
+  Los eventos de administración (usuarios creados, actualizados o eliminados por
+  un administrador) se registran por separado en Keycloak y AUMS no los muestra
+  por ahora. Solo se muestran los eventos iniciados por los usuarios.
+</Aside>
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de AUMS con SSO de Keycloak, crea en Keycloak un cliente **OpenID Connect** aparte (flujo estándar, sin cuenta de servicio):
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://keycloak.example.com/realms/my-app
+AUTH_CLIENT_ID=aums-dashboard
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a **Valid redirect URIs** del cliente.

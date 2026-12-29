@@ -1,0 +1,67 @@
+---
+title: Algoritmos admitidos
+description: Lista completa de los algoritmos de firma JWT que admite JWTop.
+---
+
+JWTop admite todas las familias de algoritmos definidas en la [RFC 7518](https://www.rfc-editor.org/rfc/rfc7518).
+
+## Tabla de algoritmos
+
+| Familia | Algoritmos | Tipo de clave |
+|---|---|---|
+| HMAC | `HS256`, `HS384`, `HS512` | Secreto compartido (`[]byte`) |
+| RSA PKCS#1 v1.5 | `RS256`, `RS384`, `RS512` | Clave RSA privada/pública |
+| RSA-PSS | `PS256`, `PS384`, `PS512` | Clave RSA privada/pública |
+| ECDSA | `ES256`, `ES384`, `ES512` | Clave EC privada/pública |
+| EdDSA | `EdDSA` | Clave Ed25519 privada/pública |
+| None | `none` | No requiere clave |
+
+`EdDSA` (Ed25519) se define en la [RFC 8037](https://www.rfc-editor.org/rfc/rfc8037). Lo admiten `create`, `sign`, `verify` y `genkey`.
+
+## Guía para elegir algoritmo
+
+**Elige HMAC (HS256 / HS384 / HS512)** cuando:
+- El mismo servicio emite y verifica los tokens.
+- La sencillez y el rendimiento son prioritarios.
+- El secreto se puede guardar de forma segura en ambos lados.
+
+**Elige RSA o EC (RS256, ES256, …)** cuando:
+- Varios servicios necesitan verificar tokens sin tener acceso a la clave de firma.
+- Publicas un endpoint JWKS para el descubrimiento de claves.
+- Necesitas rotar claves sin compartir secretos.
+
+**ES256 frente a RS256**: las claves ECDSA son más pequeñas y las operaciones más rápidas con niveles de seguridad equivalentes. Prefiere ES256 en los despliegues nuevos.
+
+**PS256 frente a RS256**: RSA-PSS (`PS*`) resiste mejor ciertos ataques teóricos que PKCS#1 v1.5 (`RS*`). En la práctica, ambos son aceptables.
+
+## Generar claves
+
+El comando integrado [`genkey`](/es/docs/jwtop/reference/cli/genkey/) genera material criptográfico
+imponiendo parámetros de robustez mínima:
+
+```sh
+jwtop genkey --alg HS256                        # HMAC secret (base64url)
+jwtop genkey --alg RS256 --rsa-bits 3072 --out private.pem
+jwtop genkey --alg ES256 --out es256
+jwtop genkey --alg EdDSA --out ed25519
+```
+
+O usa herramientas estándar para generar pares de claves PEM:
+
+```sh
+# RSA 2048-bit
+openssl genrsa -out private.pem 2048
+openssl rsa -in private.pem -pubout -out public.pem
+
+# EC P-256 (for ES256)
+openssl ecparam -name prime256v1 -genkey -noout -out private.pem
+openssl ec -in private.pem -pubout -out public.pem
+
+# EC P-384 (for ES384)
+openssl ecparam -name secp384r1 -genkey -noout -out private.pem
+openssl ec -in private.pem -pubout -out public.pem
+
+# Ed25519 (for EdDSA)
+openssl genpkey -algorithm ed25519 -out private.pem
+openssl pkey -in private.pem -pubout -out public.pem
+```

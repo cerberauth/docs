@@ -1,0 +1,129 @@
+---
+title: SCIM
+description: Configura AUMS para gestionar usuarios en cualquier proveedor de servicios SCIM 2.0 que cumpla las RFC 7643/7644.
+sidebar:
+  order: 9
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+El proveedor SCIM es un cliente genérico para cualquier sistema de identidad que
+exponga una API de administración [SCIM 2.0](https://scim.cloud/) estándar
+(Okta, Azure AD, un IdP desarrollado en casa, etc.), en lugar de una API de
+administración propia del fabricante. Si tu proveedor no es una de las
+integraciones específicas de AUMS pero habla SCIM, usa este proveedor para
+gestionarlo.
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                                                  |
+| ----------------------- | --------------------------------------------------------------- |
+| Gestión de usuarios     | ✅ Completa (SCIM `/Users`)                                     |
+| Organizaciones          | ⚠️ Solo grupos, requiere el endpoint SCIM `/Groups`             |
+| Registros de auditoría  | ❌ No admitidos (SCIM no tiene un recurso de registro de auditoría) |
+
+<Aside type="caution">
+  SCIM (RFC 7642/7643/7644) no define un recurso de registro de auditoría ni de
+  invitación. La gestión de miembros de una organización funciona mediante la
+  pertenencia a grupos; las invitaciones no están disponibles con este
+  proveedor.
+</Aside>
+
+## Configuración
+
+<Steps>
+
+1. **Obtén las credenciales SCIM de tu proveedor de identidad**
+
+   La mayoría de los proveedores de servicios SCIM entregan una URL base (por
+   ejemplo, `https://idp.example.com/scim/v2`) y un bearer token con permisos de
+   aprovisionamiento. Créalo en la consola de administración de tu IdP (busca
+   "SCIM provisioning" o "SCIM API token").
+
+   ¿Quieres probar en local o desarrollar contra tu propio servidor SCIM?
+   Ejecuta [cerberauth/scimply](https://github.com/cerberauth/scimply), una
+   biblioteca de servidor SCIM 2.0 para Go que cumple las RFC 7642/7643/7644 y
+   tiene un backend en memoria: levanta en pocas líneas una API `/Users` y
+   `/Groups` conforme a la especificación, para que puedas desarrollar y probar
+   el proveedor SCIM de AUMS sin un IdP real.
+
+2. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=scim
+   SCIM_BASE_URL=https://idp.example.com/scim/v2
+   SCIM_BEARER_TOKEN=your-scim-bearer-token
+   ```
+
+   **Opcionales:**
+
+   ```bash
+   SCIM_GROUPS_ENABLED=true   # set to false if the service provider does not expose /Groups (default: true)
+   SCIM_GROUPS_AS_ROLES=false  # with SCIM_GROUPS_ENABLED=false: use the groups as roles instead of organizations
+   ```
+
+</Steps>
+
+<Aside type="note">
+  `SCIM_BASE_URL` debe apuntar a la raíz de la API SCIM 2.0: el proveedor le
+  añade `/Users` y `/Groups`. Las solicitudes se envían con la cabecera
+  `Authorization: Bearer <SCIM_BEARER_TOKEN>` y el tipo de contenido
+  `application/scim+json`, según la RFC 7644 §2.
+</Aside>
+
+## Organizaciones
+
+AUMS hace corresponder las organizaciones con el recurso Group del núcleo de
+SCIM (`urn:ietf:params:scim:schemas:core:2.0:Group`):
+
+| Operación de AUMS       | Llamada a la API SCIM                        |
+| ----------------------- | -------------------------------------------- |
+| Listar organizaciones   | `GET /Groups`                                |
+| Crear organización      | `POST /Groups`                               |
+| Actualizar organización | `PATCH /Groups/{id}` (`displayName`)         |
+| Eliminar organización   | `DELETE /Groups/{id}`                        |
+| Listar miembros         | `GET /Groups/{id}` (`members`)               |
+| Añadir miembro          | `PATCH /Groups/{id}` (`add` en `members`)    |
+| Quitar miembro          | `PATCH /Groups/{id}` (`remove` en `members`) |
+
+Define `SCIM_GROUPS_ENABLED=false` si tu proveedor de servicios no implementa
+`/Groups`: AUMS indicará que las organizaciones no están admitidas en lugar de
+fallar al hacer la solicitud.
+
+<Aside type="note">
+  Este proveedor no admite invitaciones a organizaciones: SCIM no tiene un
+  recurso de invitación. Añade los miembros directamente cuando ya existan como
+  usuarios SCIM.
+</Aside>
+
+## Notas sobre la gestión de usuarios
+
+- **Identificador**: AUMS usa el `userName` de SCIM como dirección de correo
+  cuando no hay un correo principal definido; en caso contrario, usa la entrada
+  principal (o la primera) de `emails`.
+- **Estado activo**: bloquear a un usuario pone `active` en `false` en el
+  recurso SCIM.
+- **Verificación del correo**: el esquema User del núcleo de SCIM no tiene un
+  atributo de verificación del correo, así que los usuarios siempre figuran como
+  verificados.
+- **Nombre visible**: se lee de `name.formatted` y, si falta, de
+  `name.givenName` + `name.familyName`. AUMS escribe `givenName` /
+  `familyName` al crear y actualizar.
+- **Contraseña**: se envía como el atributo SCIM `password` (de solo escritura)
+  al crear y actualizar, cuando se proporciona.
+- **Paginación**: las listas usan los parámetros de consulta `startIndex` /
+  `count` de SCIM y el campo `totalResults` de la respuesta.
+
+## Inicio de sesión OIDC (opcional)
+
+Si tu proveedor de servicios SCIM está detrás de un IdP compatible con OIDC,
+puedes proteger con él el panel de AUMS con independencia de la conexión SCIM:
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://idp.example.com/.well-known/openid-configuration
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a los URI de redirección permitidos de
+tu cliente OIDC.

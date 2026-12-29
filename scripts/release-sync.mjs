@@ -73,24 +73,29 @@ const gh = (path) =>
 
 // The pages (relative to `docs/<locale>/`) changed after `since` in the
 // folders of a tool. Merge commits are skipped, their changes are in the
-// commits they merge.
+// commits they merge. A new translation of a page does not document a release,
+// so an added file only counts in `en`.
 function changedPages(folders, since) {
-  const paths = folders.flatMap((folder) => [
-    `docs/en/${folder}`,
-    `docs/fr/${folder}`,
-  ])
-  const files = git(
-    'log',
-    '--no-merges',
-    `--since=${since}`,
-    '--format=',
-    '--name-only',
-    '--',
-    ...paths,
-  )
+  const changed = (locale, ...filter) =>
+    git(
+      'log',
+      '--no-merges',
+      `--since=${since}`,
+      '--format=',
+      '--name-only',
+      ...filter,
+      '--',
+      ...folders.map((folder) => `docs/${locale}/${folder}`),
+    )
+  const files = [
+    changed('en'),
+    changed('fr', '--diff-filter=a'),
+    changed('es', '--diff-filter=a'),
+  ]
+    .join('\n')
     .split('\n')
     .filter(Boolean)
-    .map((file) => file.replace(/^docs\/(en|fr)\//, ''))
+    .map((file) => file.replace(/^docs\/(en|fr|es)\//, ''))
   return [...new Set(files)].sort()
 }
 
@@ -304,7 +309,7 @@ if (option('--body')[0]) {
     '',
     'For each release, in `releases/<tool>.yml`:',
     '',
-    '- document the change in `docs/en/` and `docs/fr/`, then set `status: documented`, list the pages in `docs` and the pull request in `pr`;',
+    '- document the change in `docs/en/`, `docs/fr/` and `docs/es/`, then set `status: documented`, list the pages in `docs` and the pull request in `pr`;',
     '- or set `status: not-needed` and say why in `reason`.',
     '',
     'The repository of a private tool is not disclosed here: its releases show as "a release". Run `npm run releases` locally to see which ones.',

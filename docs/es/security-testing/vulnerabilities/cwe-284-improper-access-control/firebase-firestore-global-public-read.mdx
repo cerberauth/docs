@@ -1,0 +1,60 @@
+---
+title: "Firebase Firestore: lectura pública global"
+description: "Prueba si las colecciones de Cloud Firestore se pueden leer sin autenticación, exponiendo los datos almacenados a cualquiera."
+vulnerability:
+  finding: "firestore-global-public-read"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.global_public_read"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","public-access"]
+---
+Prueba si las colecciones de Cloud Firestore se pueden leer sin autenticación, exponiendo los datos almacenados a cualquiera.
+
+## Ejemplo
+
+Estas reglas permiten a cualquiera leer todos los documentos, y la API REST responde sin token:
+
+```txt
+// firestore.rules
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read: if true;
+    }
+  }
+}
+
+$ curl "https://firestore.googleapis.com/v1/projects/<project-id>/databases/(default)/documents/users?pageSize=5"
+{ "documents": [ { "name": ".../users/u1", "fields": { "email": { "stringValue": "alice@example.com" } } } ] }
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquiera que conozca el ID del proyecto, que va incluido en todas las apps cliente, puede descargar los datos almacenados: datos personales, registros internos, tokens. El acceso de lectura público es además el primer paso hacia la toma de cuentas y el phishing dirigido.
+
+## ¿Cómo remediarla?
+
+Deniega por defecto y concede el acceso por colección al propietario de los datos con sesión iniciada.
+
+```txt
+match /users/{userId} {
+  allow read: if request.auth != null && request.auth.uid == userId;
+}
+```

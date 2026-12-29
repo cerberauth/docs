@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Functions: función HTTP sin autenticación"
+description: "Una función HTTP onRequest ejecuta la lógica de la aplicación para quien llama sin autenticar (200, no 401/403/404), así que cualquiera puede alcanzarla."
+vulnerability:
+  finding: "functions-http-no-auth"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-306: Missing Authentication for Critical Function","href":"https://cwe.mitre.org/data/definitions/306.html"}]
+  capec: [{"text":"CAPEC-12: Choosing Message Identifier","href":"https://capec.mitre.org/data/definitions/12.html"}]
+  checks: {"baasguard":["firebase.functions.http_no_auth"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","access-control"]
+---
+Una función HTTP onRequest ejecuta la lógica de la aplicación para quien llama sin autenticar (200, no 401/403/404), así que cualquiera puede alcanzarla.
+
+## Ejemplo
+
+Una función `onRequest` hace su trabajo para cualquiera que encuentre su URL:
+
+```bash
+$ curl "https://us-central1-<project-id>.cloudfunctions.net/exportUsers"
+[ {"email":"alice@example.com"}, ... ]
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+A diferencia de las callable, las funciones HTTP no verifican ningún token por sí mismas. Nada protege los endpoints de administración, las exportaciones o los webhooks que se saltan la comprobación.
+
+## ¿Cómo remediarla?
+
+Verifica un ID token, o una firma en el caso de los webhooks, en todas las peticiones, y haz privadas las funciones (sin invocador público) cuando solo las llamen otros servicios.
+
+```js
+exports.exportUsers = onRequest(async (req, res) => {
+  const token = req.get('Authorization')?.replace('Bearer ', '')
+  try { await getAuth().verifyIdToken(token) } catch { return res.status(401).send('Unauthorized') }
+  res.json(await listUsers())
+})
+```

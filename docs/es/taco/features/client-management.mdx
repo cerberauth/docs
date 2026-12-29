@@ -1,0 +1,61 @@
+---
+title: Gestión de clientes
+description: Crea, actualiza, clona y elimina clientes OAuth2/OIDC y SAML. Gestiona servidores de recursos y sus scopes.
+sidebar:
+  order: 2
+---
+
+import { Aside } from '@/components/docs'
+
+La funcionalidad central de Taco: una interfaz unificada sobre la API de clientes (aplicaciones) de tu proveedor.
+
+## Lista de clientes
+
+La página de clientes (`/clients`) lista todos los clientes OAuth2/OIDC y SAML que conoce el proveedor configurado, con filtros y paginación.
+
+## Detalle de un cliente
+
+La página de detalle de un cliente (`/clients/[id]`) permite editar:
+
+- Información básica: nombre, descripción y logotipo
+- Tipos de concesión y método de autenticación en el endpoint de token
+- URI de redirección, scopes y audiencia
+- Campos propios de SAML (URL de ACS, entity ID, algoritmo de firma) cuando el proveedor los admite
+- Metadatos personalizados
+
+## Clonar un cliente
+
+En la página de detalle de un cliente, haz clic en **Clone**. Taco copia toda la configuración en un cliente nuevo y permite renombrarlo y ajustar campos antes de guardar; es útil para crear parejas de staging y producción de una misma aplicación.
+
+## Ciclo de vida de los secretos
+
+Taco registra cuándo creó o rotó el secreto de un cliente y lee la caducidad que comunica el proveedor cuando puede (`passwordCredentials.endDateTime` en Entra ID, `client_secret_expires_at` en RFC 7592). Con ello te indica qué secretos requieren atención:
+
+- la página del cliente avisa cuando el secreto caduca en menos de 14 días o ya ha caducado;
+- el panel cuenta los secretos que están a punto de caducar o han caducado (se actualiza con la agregación diaria);
+- la política de la plataforma admite `maxSecretAgeDays`: un secreto con más antigüedad, contada desde su última rotación, se considera a punto de caducar y después caducado;
+- el cron de agregación diaria emite los eventos de [webhook](/es/docs/taco/features/webhooks/) `client.secret_expiring` y `client.secret_expired`, una vez por cliente y por secreto (al rotar el secreto se vuelve a empezar).
+
+Un secreto que Taco no ha visto crear ni rotar no tiene antigüedad: solo se le aplica la caducidad que comunique el proveedor.
+
+## Servidores de recursos
+
+La página de servidores de recursos (`/resource-servers`) gestiona las API (audiencias) a las que los clientes pueden pedir acceso, y sus scopes disponibles.
+
+<Aside type="note">
+  No todos los proveedores exponen una API nativa de servidores de recursos.
+  Cuando no es así (Ory Hydra, RFC 7592), Taco obtiene la lista de servidores de
+  recursos a partir de las audiencias y scopes que ya usan los clientes
+  existentes; esa lista es de solo lectura.
+</Aside>
+
+## Matriz de compatibilidad por proveedor
+
+| Funcionalidad                   | Ory Hydra | Auth0 | Azure Entra ID | Okta | Keycloak | AWS Cognito | RFC 7592              |
+| ------------------------------- | --------- | ----- | -------------- | ---- | -------- | -------------- | --------------------- |
+| Clientes OAuth2/OIDC            | ✅        | ✅    | ✅             | ✅   | ✅       | ✅             | ✅                    |
+| Clientes SAML                   | ❌        | ✅    | ✅             | ✅   | ✅       | ❌             | ❌                    |
+| Servidores de recursos nativos  | ❌        | ✅    | ❌             | ❌   | ❌       | ✅             | ❌                    |
+| Clonación de clientes           | ✅        | ✅    | ✅             | ✅   | ✅       | ✅             | ⚠️ Según el proveedor |
+
+Consulta la sección de [proveedores](/es/docs/taco/providers/hydra/) para ver la configuración y las notas propias de cada proveedor.

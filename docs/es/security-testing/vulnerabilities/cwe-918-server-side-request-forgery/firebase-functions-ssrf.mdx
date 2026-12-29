@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Functions: SSRF mediante la descarga de una URL aportada por el usuario"
+description: "Una función que descarga una URL aportada por el usuario puede apuntarse a un colaborador controlado por el atacante (o a los metadatos de la nube), lo que provoca peticiones desde el servidor. Solo en modo agresivo; sondea únicamente un host fuera de banda aportado por el operador."
+vulnerability:
+  finding: "functions-ssrf"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-918: Server-Side Request Forgery (SSRF)","href":"https://cwe.mitre.org/data/definitions/918.html"}]
+  capec: [{"text":"CAPEC-664: Server Side Request Forgery","href":"https://capec.mitre.org/data/definitions/664.html"}]
+  checks: {"baasguard":["firebase.functions.ssrf"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","ssrf"]
+---
+Una función que descarga una URL aportada por el usuario puede apuntarse a un colaborador controlado por el atacante (o a los metadatos de la nube), lo que provoca peticiones desde el servidor. Solo en modo agresivo; sondea únicamente un host fuera de banda aportado por el operador.
+
+## Ejemplo
+
+Una función descarga cualquier URL que indique quien llama, incluido el servidor de metadatos:
+
+```bash
+curl -X POST ".../fetchPreview" -H "Content-Type: application/json" \
+  -d '{"data":{"url":"http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"}}'
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive --collaborator-url <url>
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+El atacante llega a servicios internos y roba el token de acceso de la cuenta de servicio, que da acceso a los recursos de Google Cloud del proyecto.
+
+## ¿Cómo remediarla?
+
+Define una lista de hosts a los que puede llamar la función, resuelve el nombre y rechaza las direcciones privadas, de loopback y de enlace local, desactiva las redirecciones y ejecuta la función con una cuenta de servicio de mínimo privilegio.
+
+```js
+const url = new URL(input)
+if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname)) throw new HttpsError('invalid-argument', 'host not allowed')
+const res = await fetch(url, { redirect: 'error' })
+```

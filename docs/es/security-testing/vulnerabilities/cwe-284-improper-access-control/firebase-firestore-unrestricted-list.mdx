@@ -1,0 +1,52 @@
+---
+title: "Firebase Firestore: listado sin restricciones"
+description: "Prueba si una colección de Firestore se puede listar en bloque sin autenticación, lo que permite extraer el conjunto de datos completo."
+vulnerability:
+  finding: "firestore-unrestricted-list"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.firestore.unrestricted_list"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","firestore","public-access"]
+---
+Prueba si una colección de Firestore se puede listar en bloque sin autenticación, lo que permite extraer el conjunto de datos completo.
+
+## Ejemplo
+
+`allow read` incluye `list`, así que una petición devuelve toda la colección, página a página:
+
+```bash
+curl "https://firestore.googleapis.com/v1/projects/<project-id>/databases/(default)/documents/orders?pageSize=300"
+# → nextPageToken lets the caller walk the entire collection
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Firestore:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Un atacante extrae el conjunto de datos completo en unas pocas peticiones en lugar de tener que adivinar los ID de documento, lo que convierte una regla débil por documento en una fuga masiva de datos.
+
+## ¿Cómo remediarla?
+
+Divide `read` en `get` y `list`. Permite `get` donde se necesite y permite `list` solo para consultas limitadas a los datos propios de quien llama.
+
+```txt
+match /orders/{orderId} {
+  allow get: if resource.data.userId == request.auth.uid;
+  allow list: if request.auth != null
+              && resource.data.userId == request.auth.uid;
+}
+```

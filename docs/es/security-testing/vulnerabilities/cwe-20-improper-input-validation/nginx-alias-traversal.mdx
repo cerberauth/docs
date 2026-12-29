@@ -1,0 +1,50 @@
+---
+title: "Traversal mediante alias de Nginx por falta de barra (off-by-slash)"
+description: "Un location de nginx sin barra final combinado con una directiva alias permite a un atacante salir del directorio del alias."
+vulnerability:
+  finding: "nginx-alias-traversal"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.nginx_alias_traversal"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["path-traversal"]
+---
+Un location de nginx sin barra final combinado con una directiva alias permite a un atacante salir del directorio del alias.
+
+## Ejemplo
+
+El `location` no tiene barra final y el `alias` sí, así que la ruta que sigue a `/static` se añade sin separador:
+
+```txt
+location /static {
+    alias /srv/app/static/;
+}
+
+$ curl http://example.com/static../secrets.env
+# resolves to /srv/app/static/../secrets.env
+```
+
+## ¿Cuál es el impacto?
+
+Los archivos fuera del directorio del alias quedan legibles, lo que puede exponer código fuente, configuración y secretos guardados junto a los archivos estáticos.
+
+## ¿Cómo detectarla?
+
+Se omite en los objetivos cuya huella en la cabecera `Server` no sea de nginx. Para una lista fija de prefijos habituales de location con alias (`/files`, `/static`, `/assets`, `/media`, `/public`, `/uploads`, `/download`), solicita `<prefix>/index.html` y, si devuelve `200`, solicita también `<prefix>index.html` — el mismo nombre de archivo añadido directamente al prefijo sin el separador `/`. Un contenido idéntico en ambos significa que el `location` que coincide con ese prefijo no tiene barra final, así que nginx elimina solo el prefijo literal y añade el resto de la ruta de la petición tal cual al directorio del `alias` — a partir de ahí, un atacante puede sustituir el nombre de archivo por un traversal `../` para escapar por completo del directorio (el clásico hallazgo [`alias_traversal` de Gixy](https://github.com/yandex/gixy/blob/master/docs/en/plugins/aliastraversal.md)).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Añade una barra final al `location` (p. ej. `location /files/ { alias ...; }`), o usa `root` en lugar de `alias` cuando la ruta del location y la del sistema de archivos deban coincidir.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/nginx-alias-traversal/) para ver el impacto y cómo la detecta cada herramienta.
+
+## Referencias
+
+- [alias_traversal de Gixy](https://github.com/yandex/gixy/blob/master/docs/en/plugins/aliastraversal.md)

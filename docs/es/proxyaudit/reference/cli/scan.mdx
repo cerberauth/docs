@@ -1,0 +1,70 @@
+---
+title: scan
+description: Escanea un proxy inverso o un gateway de API en busca de configuraciones de seguridad incorrectas.
+---
+
+import { Aside } from '@/components/docs';
+
+Ejecuta todas las comprobaciones contra la URL objetivo: TLS y transporte, cabeceras HTTP de seguridad, límites de confianza de la IP del cliente y de las cabeceras, divulgación de información a través de interfaces de administración expuestas, omisión del control de acceso y de rutas, request smuggling, SSRF, limitación de tasa, comportamiento de la caché y filtrado del WAF.
+
+<Aside type="caution">
+  Úsalo únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+## Uso
+
+```sh
+proxyaudit scan <url> [flags]
+```
+
+## Opciones
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--aggressive` | `false` | Activa las comprobaciones que colocan contenido en una caché compartida para confirmar el envenenamiento y el engaño de caché (`caching.cache_poisoning`, `caching.cache_deception`) |
+| `--engine <engine>` | | Indica el motor del proxy frontal: `nginx`, `traefik`, `envoy`, `caddy` o `haproxy`. Tiene prioridad sobre la detección automática |
+| `--format <format>` | `terminal` | Formato de visualización en la terminal |
+| `--no-color` | `false` | Desactiva los colores ANSI en la salida de la terminal |
+| `--quiet` | `false` | No muestra el informe en la terminal |
+| `--output <path>` | | Ruta de un archivo en el que escribir además el informe |
+| `--output-format <format>` | `json` | Formato para `--output` |
+| `--show-all-findings` | `false` | Muestra en stdout todos los hallazgos, no solo los vulnerables. Las demás salidas (`--output`, `--report-url`) siempre incluyen todos los hallazgos |
+| `--report-url <url>` | | Endpoint HTTP al que se envía el informe por POST |
+| `--report-header <key=value>` | | Cabeceras HTTP adicionales para el envío del informe (repetible) |
+| `--report-format <format>` | `json` | Formato para `--report-url` |
+
+Formatos admitidos: `terminal`, `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`. Consulta los [formatos de salida](/es/docs/proxyaudit/reference/output-formats/).
+
+También acepta las [opciones globales](/es/docs/proxyaudit/reference/cli/#opciones-globales).
+
+## Ejemplos
+
+**Escanear un proxy**
+```sh
+proxyaudit scan https://proxy.example.com
+```
+
+**Indicar el motor y escribir un informe JSON**
+```sh
+proxyaudit scan https://proxy.example.com --engine traefik --output report.json
+```
+
+**Imprimir solo JSON**
+```sh
+proxyaudit scan https://proxy.example.com --format json
+```
+
+**Ejecutar las comprobaciones de envenenamiento y engaño de caché**
+```sh
+proxyaudit scan https://staging.example.com --aggressive
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | Sin hallazgos |
+| `1` | Hay hallazgos |
+| `2` | Error de ejecución o de conexión (objetivo inaccesible, fallo del handshake TLS, error al generar el informe) |
+
+Esto permite usar `proxyaudit scan` directamente como barrera en CI: un código distinto de cero hace fallar el paso.

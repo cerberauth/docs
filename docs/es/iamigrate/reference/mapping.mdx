@@ -1,0 +1,181 @@
+---
+title: mapping.yaml
+description: Todas las secciones de mapping.yaml, desde el renombrado de campos hasta las estrategias de ID y los hooks.
+---
+
+`mapping.yaml` describe cómo se mueven los campos entre un origen, CMF y un destino, y qué [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) se aplican. [`export`](/es/docs/iamigrate/reference/cli/export/) genera uno de partida y [`map`](/es/docs/iamigrate/reference/cli/map/) define su destino; los demás comandos lo leen con `--mapping`. Todas las secciones son opcionales salvo `target` cuando se indica.
+
+```yaml
+target: auth0
+connection_id: con_1a2b3c
+
+# Source side: flat-file columns -> CMF (export --source flatfile, or sql: the query's columns)
+records_path: data.users
+fields:
+  - {source: id, cmf: source_id}
+  - {source: mail, cmf: email, transform: "trim|lowercase"}
+  - {source: active, cmf: blocked, transform: not}
+# ... and the flat files of organizations, roles and memberships
+organizations:
+  fields: [{source: id, cmf: source_id}, {source: slug, cmf: name}]
+memberships:
+  fields: [{source: member, cmf: user_id}, {source: org_id, cmf: organization}, {source: role_key, cmf: role}]
+
+# Custom transforms, usable in any transform pipeline
+transforms:
+  normalize_phone: {handler: audit}
+
+# IDs the target is to give the users
+ids:
+  target: {strategy: uuidv5, namespace: 6ba7b811-9dad-11d1-80b4-00c04fd430c8}
+
+# Target side: CMF -> target fields, on import
+target_fields:
+  - {cmf: profile.locale, target: user_metadata.locale, transform: lowercase}
+metadata:
+  - {key: internal_notes, from: user_metadata, destination: app_metadata.notes}
+conflict: {on_duplicate: skip}
+
+# Decisions handed to handlers
+strategies:
+  import.payload: {handler: audit}
+  verify.lookup: {strategy: target_id}
+```
+
+Los handlers se declaran en `hooks.yaml` y se seleccionan aquí por nombre; un mapeo no puede contener una URL ni un secreto. Consulta [Hooks](/es/docs/iamigrate/reference/hooks/).
+
+## `target`, `connection_id`
+
+El conector de destino para el que es el mapeo (`auth0`, `kratos`, `keycloak`, `firebase`, `cognito`), requerido por `validate --mapping` y por `ids.target`, y la conexión de base de datos de Auth0 en la que importar (`--connection-id` tiene prioridad sobre ella).
+
+## `fields`, `records_path`
+
+Cómo las columnas propias de un archivo plano se convierten en campos CMF, en `export --source flatfile` (y [`prepare`](/es/docs/iamigrate/reference/cli/prepare/)). Consulta [`export`](/es/docs/iamigrate/reference/cli/export/) para la convención de columnas y [`prepare`](/es/docs/iamigrate/reference/cli/prepare/) para todas las opciones de un campo: `source`, `cmf`, `pattern`, `values`, `transform` y `default`. `records_path` es la ruta con puntos hasta el array de usuarios en un archivo JSON cuya raíz es un objeto.
+
+Un `transform` es una cadena de transformaciones unidas con `|`, que se ejecutan de izquierda a derecha: las integradas `trim`, `lowercase`, `uppercase`, `bool` (true/false, yes/no, 1/0, on/off... a `true` o `false`) y `not` (`bool`, invertido), y las personalizadas definidas en `transforms`. Un valor vacío sigue vacío.
+
+## `organizations`, `roles`, `memberships`
+
+Cómo se convierten a CMF los archivos que se pasan a `export --source flatfile` con `--organizations`, `--roles` y `--memberships`, cada uno con su propio `records_path` y `fields`, que funcionan como los de los usuarios. Un archivo cuyas columnas ya tienen los nombres siguientes no necesita ninguna sección.
+
+```yaml
+organizations:
+  records_path: data
+  fields:
+    - {source: id, cmf: source_id}
+    - {source: slug, cmf: name, transform: lowercase}
+    - {source: title, cmf: display_name}
+roles:
+  fields:
+    - {source: key, cmf: source_id}
+    - {source: label, cmf: name}
+memberships:
+  fields:
+    - {source: member, cmf: user_id}
+    - {source: org_id, cmf: organization}
+    - {source: role_key, cmf: role}
+```
+
+| Archivo | Campos CMF |
+| --- | --- |
+| organizations | `source_id` (obligatorio), `name` (por defecto: el ID de origen), `display_name`, `metadata.<key>`; cualquier otra columna se conserva como metadatos |
+| roles | `source_id` (obligatorio), `name` (por defecto: el ID de origen), `description` |
+| memberships | `user_id` (el `source_id` de un usuario), `organization` y `role` (el `source_id` de una organización y de un rol): una fila por usuario, organización y rol |
+
+Una fila de pertenencia con organización y sin rol convierte al usuario en miembro sin rol; una con rol y sin organización asigna un rol global. Las organizaciones y los roles van a `organizations.cmf.jsonl` y `roles.cmf.jsonl`, junto al archivo de usuarios; las pertenencias se unen a los usuarios. Una fila que nombra un usuario que la exportación no tiene aparece entre los registros omitidos del manifiesto.
+
+## `transforms`
+
+Transformaciones personalizadas, cada una delegada en un handler: en la exportación como estrategia [`map.field`](/es/docs/iamigrate/reference/hooks/strategies/), en la importación como `map.target_field`. Un nombre no puede ser el de una integrada.
+
+```yaml
+transforms:
+  normalize_phone: {handler: audit, on_failure: fail}
+```
+
+## `ids`
+
+`ids.target` decide el ID de usuario que recibe cada usuario en el destino: `preserve` (el ID de origen, por defecto), `prefix`, `template`, `uuidv5` o un handler. Se asigna una sola vez en los `target_ids` del archivo de usuarios, mediante la exportación de un job o [`ids assign`](/es/docs/iamigrate/reference/cli/ids/), y solo Auth0 y Firebase lo aceptan. Consulta [`id.target`](/es/docs/iamigrate/reference/hooks/strategies/).
+
+## `target_fields`
+
+Campos del usuario de destino que se definen a partir de campos CMF, en la importación, después del mapeo propio del conector (por lo que tienen prioridad sobre él).
+
+```yaml
+target_fields:
+  - {cmf: profile.locale, target: traits.locale, transform: lowercase}
+  - {cmf: emails.0.value, target: metadata_admin.contact}
+  - {cmf: app_metadata.tier, target: metadata_public.tier, default: free}
+```
+
+`cmf` es una ruta con puntos dentro del usuario CMF, índices de array incluidos. Un resultado vacío deja sin definir el campo de destino. Sin transformación, el valor conserva su tipo (un número, un booleano, un objeto); una transformación necesita una cadena, un número o un booleano.
+
+`target` es una ruta que el destino acepta:
+
+| Destino | Rutas |
+| --- | --- |
+| `auth0` | `given_name`, `family_name`, `name`, `nickname`, `picture`, `user_metadata.<key>`, `app_metadata.<key>` |
+| `kratos` | `traits.<key>` (no `email`, `username` ni `phone`, que iamigrate define a partir de los identificadores del usuario), `metadata_public.<key>`, `metadata_admin.<key>` |
+| `keycloak` | `firstName`, `lastName`, `attributes.<key>` (una lista de un elemento; un valor que no sea cadena, en JSON) |
+| `cognito` | Atributos estándar (`name`, `given_name`, `family_name`, `birthdate`, `locale`, ...) por su nombre, y `custom:<name>` (el atributo tiene que estar en el esquema del pool) |
+| `firebase` | `displayName`, `photoUrl`, `custom_claims.<key>` (no un nombre de claim reservado; se combinan con los claims de `app_metadata`, dentro de los 1000 bytes de Firebase) |
+
+`validate --mapping` rechaza una ruta que el destino no acepte.
+
+## `metadata`
+
+Mueve una clave de metadatos desde donde el conector de destino la coloca por defecto a una ruta de campo de destino (como arriba), o `drop` para descartarla:
+
+```yaml
+metadata:
+  - {key: email, from: user_metadata, destination: metadata_admin.legacy_email}
+  - {key: internal_notes, from: app_metadata, destination: drop}
+```
+
+Úsalo para una clave que colisionaría con algo que define el conector: el conector de Kratos copia `user_metadata` en los traits de la identidad, así que un `user_metadata.email` colisiona con el trait de correo del usuario. El identificador propio del usuario gana y la clave se queda solo en `metadata_public`, y `validate` informa de la colisión.
+
+Las rutas son las mismas para todos los usuarios. Para colocar las claves de forma distinta según el usuario, delega en un handler con [`metadata.place`](/es/docs/iamigrate/reference/hooks/strategies/#metadataplace): las claves que coloca se toman antes que las rutas, que luego se aplican al resto.
+
+## `conflict`
+
+Qué hace una importación con un usuario que el destino ya tiene:
+
+| `on_duplicate` | Efecto |
+| --- | --- |
+| `fail` (por defecto) | El usuario se notifica como fallido, igual que sin la sección |
+| `skip` | El usuario se notifica en `skipped` del informe en lugar de en `failed`, y aun así se verifica |
+| `upsert` | El usuario se **reemplaza**: el usuario del destino se actualiza para coincidir con el entrante, como con `--upsert`. Auth0, Firebase, Cognito, Kratos y Keycloak pueden; `validate` lo rechaza para un destino que no pueda |
+| `merge` | El usuario se **combina**: el usuario del destino se actualiza con lo que aporta el entrante y conserva el resto. Kratos y Keycloak pueden; `validate` lo rechaza para los demás |
+
+Ambos se notifican en `upserted` o `merged` del informe (y en `succeeded`), y en [`import.user.result`](/es/docs/iamigrate/reference/hooks/events/#importuserresult-notify) con el resultado `upserted` o `merged`. Para decidir por usuario en lugar de para todos, usa la estrategia [`import.conflict`](/es/docs/iamigrate/reference/hooks/strategies/#importconflict).
+
+### Qué hacen `upsert` y `merge`
+
+| | `upsert` (reemplazar) | `merge` |
+| --- | --- | --- |
+| Campos de perfil (nombres, estado, `enabled`, `blocked`) | Los del usuario entrante | Los del usuario entrante donde los defina; si no, los del destino |
+| Traits, metadatos y atributos | Los del usuario entrante: lo que le falte desaparece | Se superponen a los del destino: una clave que defina el usuario entrante gana (los objetos se combinan clave a clave; una lista o un escalar reemplazan) y una clave que no mencione se conserva |
+| Contraseña y MFA | Las del usuario entrante, cuando las tiene | Se conservan las del destino. Las entrantes solo se usan para completar una credencial que al destino le falte por completo |
+| Estado de verificación del correo o del teléfono | No cambia en Kratos (su actualización lo ignora) | No cambia en Kratos |
+
+Los detalles según el destino:
+
+- **Kratos**: la identidad se busca por el correo, el nombre de usuario o el teléfono del usuario entrante (un trait identificador que apunte a dos identidades distintas es un error) y después se actualiza con `PUT /admin/identities/{id}`. Al reemplazar se definen sus traits, estado y metadatos, y su hash de contraseña cuando el usuario entrante tiene uno; una identidad actualizada sin credenciales conserva las suyas. Al combinar se fusionan en profundidad los traits y los metadatos. Solo se actualizan las credenciales `password`, ya que la actualización de Kratos no admite otras en la v1.3.
+- **Keycloak**: el usuario se busca por nombre de usuario y después por correo. Reemplazar pasa por `partialImport` con `OVERWRITE`, que conserva el ID del usuario pero reemplaza todo lo demás, incluidas las credenciales (una actualización normal no toca las credenciales, así que no puede definir un hash). Combinar actualiza el perfil y los atributos con una actualización normal y deja las credenciales; solo un usuario sin ninguna credencial recibe las entrantes, mediante una sobrescritura del usuario combinado.
+- **Auth0, Firebase, Cognito**: solo `upsert`, como antes; `merge` no está disponible.
+
+## `strategies`
+
+Las estrategias delegadas en handlers, por nombre, y las alternativas integradas de `verify.lookup` e `identity.primary` (`email_first`, `username_first`, `phone_first`). Consulta [Estrategias](/es/docs/iamigrate/reference/hooks/strategies/) para cada una: `export.record`, `id.source`, `hash.detect`, `export.user`, `validate.user`, `validate.dedup_key`, `import.user`, `identity.primary`, `hash.translate`, `mfa.translate`, `metadata.place`, `import.payload`, `org.resolve`, `role.resolve`, `verify.lookup`, `verify.compare`, `import.conflict`.
+
+```yaml
+strategies:
+  export.user: {handler: audit}
+  verify.lookup: {strategy: target_id}
+```
+
+Un paso solo necesita los handlers de las estrategias que ejecuta: `validate` no necesita `--hooks` para un mapeo cuyo único handler sea el de un `import.payload`.
+
+## `app_metadata`, `user_metadata`, `manual_steps`
+
+Las escriben `export` y `map` para su revisión: las claves de metadatos encontradas en la exportación y las decisiones que quedan en manos de una persona. No cambian lo que se importa; usa `metadata` y `target_fields` para eso.

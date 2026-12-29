@@ -1,0 +1,101 @@
+---
+title: "AWS Cognito"
+description: "Conecta Taco a AWS Cognito."
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+¿Buscas AUMS? Consulta [AWS Cognito para AUMS](/es/docs/aums/providers/cognito/).
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad   |
+| ----------------------- | ---------------- |
+| Clientes OAuth2/OIDC    | ✅ Completa      |
+| Clientes SAML           | ❌ No admitidos  |
+| Servidores de recursos  | ✅ Nativos       |
+| Clonación de clientes   | ✅ Completa      |
+| Rotación de secretos    | ✅ Completa      |
+| Suspensión de clientes  | ❌ No admitida   |
+
+## Configuración
+
+<Steps>
+
+1. **Concede a Taco acceso al user pool**
+
+   Taco llama a la API de user pools de Cognito con el SDK de AWS, que lee las credenciales de su [cadena de proveedores predeterminada](https://docs.aws.amazon.com/sdkref/latest/guide/standardized-credentials.html): `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, `AWS_PROFILE`, una cuenta de servicio de EKS (IRSA), un rol de tarea de ECS o un perfil de instancia de EC2. Cuando Taco se ejecute en AWS, es preferible un rol a unas claves de larga duración.
+
+   La identidad necesita estas acciones sobre el user pool:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": [
+           "cognito-idp:ListUserPoolClients",
+           "cognito-idp:DescribeUserPoolClient",
+           "cognito-idp:CreateUserPoolClient",
+           "cognito-idp:UpdateUserPoolClient",
+           "cognito-idp:DeleteUserPoolClient",
+           "cognito-idp:ListUserPoolClientSecrets",
+           "cognito-idp:AddUserPoolClientSecret",
+           "cognito-idp:DeleteUserPoolClientSecret",
+           "cognito-idp:ListResourceServers",
+           "cognito-idp:DescribeResourceServer",
+           "cognito-idp:CreateResourceServer",
+           "cognito-idp:UpdateResourceServer",
+           "cognito-idp:DeleteResourceServer"
+         ],
+         "Resource": "arn:aws:cognito-idp:<region>:<account-id>:userpool/<user-pool-id>"
+       }
+     ]
+   }
+   ```
+
+2. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=cognito
+   COGNITO_USER_POOL_ID=eu-west-1_AbCdEfGhI
+   # Optional: defaults to the region in the user pool ID, then AWS_REGION
+   COGNITO_REGION=eu-west-1
+   ```
+
+</Steps>
+
+<Aside>
+  Los flujos OAuth2 solo funcionan cuando el user pool tiene un dominio (de
+  Cognito o personalizado) configurado en **App integration → Domain**.
+</Aside>
+
+## Notas sobre la gestión de clientes
+
+- Los clientes son **app clients** del user pool. Cognito admite las concesiones `authorization_code`, `implicit` y `client_credentials`; `refresh_token` se corresponde con el flujo de autenticación `ALLOW_REFRESH_TOKEN_AUTH`. Los demás tipos de concesión se ignoran.
+- Cognito decide al crear un cliente si tiene secreto: un cliente creado con el método de autenticación `none` en el endpoint de token sigue siendo público, y uno confidencial sigue siendo confidencial. Para cambiarlo, crea un cliente nuevo.
+- `client_credentials` requiere un secreto, no se puede combinar con `authorization_code` ni `implicit` en el mismo cliente y solo admite scopes de servidores de recursos.
+- Los scopes son los scopes OAuth permitidos del app client. Cuando un cliente usa un flujo de usuario sin ningún scope, Taco concede `openid`. La audiencia de un cliente se deriva de sus scopes de servidores de recursos y no se guarda por separado.
+- Al actualizar un cliente se conservan todos los ajustes que Taco no gestiona (validez de los tokens, permisos de atributos, proveedores de identidad, flujos de autenticación del SDK...).
+- Cognito no puede actuar como proveedor de identidad SAML, así que no hay clientes SAML.
+- Cognito no tiene forma de desactivar un app client: la suspensión de un cliente en el [flujo de registro](/es/docs/taco/features/workflow/) solo se registra en Taco.
+- Al rotar un secreto se añade uno nuevo con `AddUserPoolClientSecret` y después se eliminan los anteriores, para que solo quede el nuevo.
+
+## Servidores de recursos
+
+Los servidores de recursos se gestionan de forma nativa en el user pool. Su identificador no se puede cambiar después de crearlos. Cognito nombra los scopes como `<identifier>/<scope>`: así aparecen en Taco y así hay que solicitarlos. Al añadir un scope puedes indicar el nombre corto o el completo.
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de Taco con Cognito, crea un app client confidencial aparte con la concesión de código de autorización y los scopes `openid`, `email` y `profile`:
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://cognito-idp.<region>.amazonaws.com/<user-pool-id>
+AUTH_CLIENT_ID=your-app-client-id
+AUTH_CLIENT_SECRET=your-app-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a **Allowed callback URLs** del app client.

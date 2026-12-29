@@ -1,0 +1,53 @@
+---
+title: "Cookie sin un SameSite restrictivo"
+description: "Se define una cookie sin SameSite, o con SameSite=None, así que los navegadores la envían con las peticiones entre sitios y la exponen a la falsificación de petición en sitios cruzados."
+vulnerability:
+  finding: "cookie-weak-samesite"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1275: Sensitive Cookie with Improper SameSite Attribute","href":"https://cwe.mitre.org/data/definitions/1275.html"}]
+  checks: {"vulnapi":["misconfiguration.http_cookies_same_site_none","misconfiguration.http_cookies_without_same_site"],"proxyaudit":["proxy.headers.cookie_flags"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cookies"]
+---
+Se define una cookie sin SameSite, o con SameSite=None, así que los navegadores la envían con las peticiones entre sitios y la exponen a la falsificación de petición en sitios cruzados.
+
+## Ejemplo
+
+Sin un `SameSite` restrictivo, otro sitio puede hacer que el navegador envíe la cookie con una petición falsificada:
+
+```html
+<!-- on https://evil.example -->
+<form action="https://bank.example/transfer" method="POST">
+  <input name="to" value="attacker"><input name="amount" value="1000">
+</form>
+<script>document.forms[0].submit()</script>
+<!-- the session cookie is attached because SameSite is None or missing -->
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Para probar solo esta vulnerabilidad, selecciona sus comprobaciones con `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_cookies_same_site_none,misconfiguration.http_cookies_without_same_site
+```
+
+### Con ProxyAudit
+
+Escanea el proxy inverso o el API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## ¿Cuál es el impacto?
+
+Las peticiones falsificadas desde otro sitio llevan la sesión del usuario, lo que permite la falsificación de petición en sitios cruzados contra los endpoints que modifican estado.
+
+## ¿Cómo remediarla?
+
+Define explícitamente `SameSite=Lax` o `SameSite=Strict`. Reserva `SameSite=None; Secure` para las cookies que deban enviarse entre sitios, y protege esos endpoints con tokens CSRF.

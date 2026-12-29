@@ -1,0 +1,47 @@
+---
+title: sign
+description: Vuelve a firmar un JWT existente con otro algoritmo o clave.
+---
+
+Analiza un JWT existente y vuelve a firmarlo con un algoritmo o una clave nuevos. Los claims originales se conservan. Usa `--alg none` para eliminar por completo la firma.
+
+## Uso
+
+```sh
+jwtop sign <token> --alg <alg> (--secret <secret> | --key <pem-file>)
+```
+
+## Opciones
+
+| Opción | Descripción |
+|---|---|
+| `--alg` | Algoritmo de firma de destino, o `none` **(obligatorio)** |
+| `--secret` | Cadena del secreto HMAC |
+| `--key` | Ruta o URL de un archivo de clave privada codificada en PEM |
+
+## Ejemplos
+
+**Cambiar la clave de firma (mismo algoritmo)**
+
+```sh
+jwtop sign $TOKEN --alg HS256 --secret newsecret
+```
+
+**Cambiar a un algoritmo asimétrico**
+
+```sh
+jwtop sign $TOKEN --alg RS256 --key /path/to/private.pem
+```
+
+**Eliminar la firma (alg=none)**
+
+```sh
+jwtop sign $TOKEN --alg none
+```
+
+## Notas
+
+- Cuando se omite `<token>`, se lee de stdin, por ejemplo `jwtop find --file page.html | jwtop sign --alg HS256 --secret newsecret`.
+- Los claims del token de entrada y los valores de los claims registrados no cambian.
+- `--alg none` no requiere clave. El token resultante tiene un segmento de firma vacío y su `alg` de cabecera es `"none"`.
+- Consulta [Eliminar la firma de un token](/es/docs/jwtop/guides/strip-signature/) para saber cuándo resulta útil.

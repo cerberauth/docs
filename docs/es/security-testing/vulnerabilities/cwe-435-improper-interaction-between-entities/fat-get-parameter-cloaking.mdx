@@ -1,0 +1,53 @@
+---
+title: "Envenenamiento de caché mediante Fat GET y parameter cloaking"
+description: "El origen lee el cuerpo de una petición GET, o un parámetro oculto tras un punto y coma, que la caché ignora al construir su clave."
+vulnerability:
+  finding: "fat-get-parameter-cloaking"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"},{"text":"OWASP A05:2021 Security Misconfiguration","href":"https://owasp.org/Top10/A05_2021-Security_Misconfiguration/"}]
+  cwe: [{"text":"CWE-436: Interpretation Conflict","href":"https://cwe.mitre.org/data/definitions/436.html"}]
+  capec: [{"text":"CAPEC-141: Cache Poisoning","href":"https://capec.mitre.org/data/definitions/141.html"}]
+  checks: {"cache-detective":["cache.cache_entanglement"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning"]
+---
+import { Aside } from '@/components/docs'
+
+Dos formas en que un origen puede leer una entrada que la clave de caché ignora, tomadas de [Web Cache Entanglement: Novel Pathways to Poisoning](https://portswigger.net/research/web-cache-entanglement). Un **fat GET** es una petición `GET` con cuerpo: las cachés usan la URL en la clave y no esperan que el cuerpo cambie la respuesta, pero algunos orígenes dejan que sustituya un parámetro de consulta. El **parameter cloaking** añade `;name=value` a la cadena de consulta: una caché que deja de leer la consulta en el primer `;` calcula la misma clave que para la URL normal, mientras que un origen que trate `;` como separador de parámetros, como hacen Rails y algunas pilas de Java, sigue leyendo el parámetro oculto.
+
+## Ejemplo
+
+La caché usa en la clave la cadena de consulta. El origen además lee un parámetro del cuerpo de un GET, o de detrás de un punto y coma:
+
+```bash
+curl -X GET "https://app.example.com/search?q=cats" -d "q=<script>alert(1)</script>"
+curl "https://app.example.com/search?q=cats;q=<script>alert(1)</script>"
+# cache key: q=cats    response: built from the injected value
+```
+
+## ¿Cuál es el impacto?
+
+Un atacante envenena con contenido controlado por él la entrada que piden los visitantes normales.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Ambas técnicas usan el método de marcar y confirmar sobre una URL aislada con un cache-buster. El fat GET envía el marcador como cuerpo en bruto y después como cuerpos codificados como formulario y JSON con los nombres de los propios parámetros de consulta del recurso (o `q`), y se omite cuando el método del escaneo no es `GET`. El parameter cloaking prueba los parámetros propios del recurso y después `name`, `q`, `search`, `query`, `callback`, `redirect`, `url`, `lang` y cualquier entrada de `--unkeyed-wordlist`. La comprobación tiene su propio presupuesto de `--max-aggressive-requests`.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Haz que la caché y el origen analicen las peticiones del mismo modo: ignora o rechaza los cuerpos en las peticiones `GET`, y normaliza o rechaza `;` en las cadenas de consulta antes de que lleguen al origen. Incluye en la clave de caché cualquier entrada que lea el origen.
+
+## Referencias
+
+- [Web Cache Entanglement: Novel Pathways to Poisoning](https://portswigger.net/research/web-cache-entanglement)

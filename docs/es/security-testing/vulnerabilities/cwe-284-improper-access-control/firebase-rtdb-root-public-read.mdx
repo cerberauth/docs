@@ -1,0 +1,65 @@
+---
+title: "Firebase Realtime Database: lectura pública en la raíz"
+description: "Prueba si la raíz de Realtime Database se puede leer sin autenticación. Las reglas de RTDB se propagan en cascada, así que una raíz permisiva (.read: true) expone todo el árbol."
+vulnerability:
+  finding: "rtdb-root-public-read"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.root_public_read"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","public-access"]
+---
+Prueba si la raíz de Realtime Database se puede leer sin autenticación. Las reglas de RTDB se propagan en cascada, así que una raíz permisiva (.read: true) expone todo el árbol.
+
+## Ejemplo
+
+Las reglas de Realtime Database se propagan en cascada: un `.read: true` en la raíz concede acceso de lectura a todos los hijos, digan lo que digan las reglas de más abajo.
+
+```json
+{
+  "rules": {
+    ".read": true,
+    ".write": "auth != null"
+  }
+}
+
+$ curl "https://<project-id>-default-rtdb.firebaseio.com/.json"
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Realtime Database:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquiera que conozca la URL de la base de datos, que forma parte de la configuración pública de la app, puede descargarla entera.
+
+## ¿Cómo remediarla?
+
+Pon la raíz en `false` y concede el acceso en las rutas concretas que lo necesiten.
+
+```json
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    }
+  }
+}
+```

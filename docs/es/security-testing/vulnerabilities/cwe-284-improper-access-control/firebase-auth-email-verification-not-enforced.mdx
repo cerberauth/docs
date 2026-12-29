@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication: no se exige verificar el correo antes de acceder a los datos"
+description: "Una cuenta recién creada y sin verificar obtiene un ID token que puede escribir en un almacén de datos configurado, así que no se exige la verificación del correo antes de acceder a los datos."
+vulnerability:
+  finding: "auth-email-verification-not-enforced"
+  severity: "High"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-285: Improper Authorization","href":"https://cwe.mitre.org/data/definitions/285.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.auth.email_verification_not_enforced"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+Una cuenta recién creada y sin verificar obtiene un ID token que puede escribir en un almacén de datos configurado, así que no se exige la verificación del correo antes de acceder a los datos.
+
+## Ejemplo
+
+Una cuenta nueva nunca confirma su dirección y aun así el almacén de datos acepta su token:
+
+```bash
+# sign up with an address the attacker does not own, then write with the token
+curl -X PATCH ".../documents/notes/n1" -H "Authorization: Bearer <id-token>" -d '{...}'
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquiera puede reclamar una dirección de correo que no controla y usar la app como esa persona, lo que anula el acceso basado en el dominio o en invitaciones.
+
+## ¿Cómo remediarla?
+
+Envía correos de verificación en el registro y exige `email_verified` en las reglas y en el código de servidor antes de conceder acceso a los datos.
+
+```txt
+allow read, write: if request.auth != null && request.auth.token.email_verified == true;
+```

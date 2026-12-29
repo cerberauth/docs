@@ -1,0 +1,268 @@
+---
+title: Reporters personalizados
+description: Sigue el progreso del escaneo y recoge los resultados
+sidebar:
+  order: 6
+---
+
+## Visión general
+
+Los reporters son callbacks que se disparan durante un escaneo. Úsalos para:
+- Registrar el progreso en tiempo real
+- Recoger y agregar resultados
+- Integrarte con sistemas externos
+- Implementar formatos de salida personalizados
+
+## Interfaz Reporter
+
+```go
+type Reporter interface {
+  OnScanStart(target Target, totalChecks int)
+  OnCheckStart(check Check, target Target, resource *Resource)
+  OnCheckComplete(result Result)
+  OnScanComplete(summary ScanSummary)
+}
+```
+
+## Reporter básico
+
+```go
+type SimpleReporter struct{}
+
+func (r *SimpleReporter) OnScanStart(_ harnessx.Target, totalChecks int) {
+  fmt.Printf("Starting scan: %d checks\n", totalChecks)
+}
+
+func (r *SimpleReporter) OnCheckStart(check harnessx.Check, _ harnessx.Target, _ *harnessx.Resource) {
+  fmt.Println("Starting:", check.ID)
+}
+
+func (r *SimpleReporter) OnCheckComplete(result harnessx.Result) {
+  status := "✓"
+  if result.Err != nil {
+    status = "✗"
+  }
+  if result.Skipped {
+    status = "○"
+  }
+  fmt.Println(status, result.CheckID)
+}
+
+func (r *SimpleReporter) OnScanComplete(summary harnessx.ScanSummary) {
+  fmt.Println("Scan complete.")
+  fmt.Println("Total:", summary.TotalChecks)
+  fmt.Println("Executed:", summary.Executed)
+  fmt.Println("Failed:", summary.Failed)
+  fmt.Println("Skipped:", summary.Skipped)
+}
+
+engine := harnessx.New(
+  harnessx.WithReporters(&SimpleReporter{}),
+)
+```
+
+## Recoger resultados
+
+```go
+type ResultCollector struct {
+  passed       []harnessx.CheckID
+  failed       []harnessx.CheckID
+  observations []harnessx.Observation
+}
+
+func (r *ResultCollector) OnScanStart(_ harnessx.Target, _ int) {}
+
+func (r *ResultCollector) OnCheckStart(_ harnessx.Check, _ harnessx.Target, _ *harnessx.Resource) {}
+
+func (r *ResultCollector) OnCheckComplete(result harnessx.Result) {
+  if result.Err == nil && !result.Skipped {
+    r.passed = append(r.passed, result.CheckID)
+  } else if result.Err != nil {
+    r.failed = append(r.failed, result.CheckID)
+    r.observations = append(r.observations, result.Observations...)
+  }
+}
+
+func (r *ResultCollector) OnScanComplete(_ harnessx.ScanSummary) {}
+
+
+collector := &ResultCollector{}
+engine := harnessx.New(harnessx.WithReporters(collector))
+
+// After scan
+for _, obs := range collector.observations {
+  println(obs.Title, ":", obs.Description)
+}
+```
+
+## Salida JSON
+
+```go
+type JSONReporter struct {
+  checks []map[string]any
+}
+
+func (r *JSONReporter) OnScanStart(_ harnessx.Target, _ int) {}
+
+func (r *JSONReporter) OnCheckStart(check harnessx.Check, _ harnessx.Target, _ *harnessx.Resource) {
+  r.checks = append(r.checks, map[string]any{
+    "id":    check.ID,
+    "start": time.Now(),
+  })
+}
+
+func (r *JSONReporter) OnCheckComplete(result harnessx.Result) {
+  for i, check := range r.checks {
+    if check["id"] == result.CheckID {
+      r.checks[i]["end"] = time.Now()
+      r.checks[i]["skipped"] = result.Skipped
+      r.checks[i]["err"] = result.Err
+      if len(result.Observations) > 0 {
+        r.checks[i]["observations"] = result.Observations
+      }
+      break
+    }
+  }
+}
+
+func (r *JSONReporter) OnScanComplete(summary harnessx.ScanSummary) {
+  data := map[string]any{
+    "summary": summary,
+    "checks":  r.checks,
+  }
+  b, _ := json.MarshalIndent(data, "", "  ")
+  fmt.Println(string(b))
+}
+```
+
+## Reporter con barra de progreso
+
+`OnScanStart` se dispara antes de que se ejecute ninguna comprobación y proporciona el número total de comprobaciones, lo que facilita seguir el progreso.
+
+```go
+import "sync"
+
+type ProgressReporter struct {
+  mu    sync.Mutex
+  total int
+  done  int
+}
+
+func (r *ProgressReporter) OnScanStart(_ harnessx.Target, totalChecks int) {
+  r.mu.Lock()
+  r.total = totalChecks
+  r.mu.Unlock()
+}
+
+func (r *ProgressReporter) OnCheckStart(_ harnessx.Check, _ harnessx.Target, _ *harnessx.Resource) {}
+
+func (r *ProgressReporter) OnCheckComplete(result harnessx.Result) {
+  r.mu.Lock()
+  defer r.mu.Unlock()
+  r.done++
+  percent := r.done * 100 / r.total
+  if percent > 100 {
+    percent = 100
+  }
+  fmt.Printf("[%d%%] %d/%d\n", percent, r.done, r.total)
+}
+
+func (r *ProgressReporter) OnScanComplete(summary harnessx.ScanSummary) {
+  fmt.Println("Done!")
+}
+
+engine := harnessx.New(harnessx.WithReporters(&ProgressReporter{}))
+```
+
+:::note
+En las comprobaciones `ScopePerResource`, `OnCheckComplete` se dispara una vez por recurso. El contador `done` puede superar `totalChecks` en escaneos con muchos recursos — limítalo al 100 % como se muestra arriba.
+:::
+
+## Varios reporters
+
+Pasa varios reporters directamente a `WithReporters`:
+
+```go
+engine := harnessx.New(
+  harnessx.WithReporters(
+    &SimpleReporter{},
+    &ResultCollector{},
+    &JSONReporter{},
+  ),
+)
+```
+
+Para listas dinámicas de reporters, expande el slice:
+
+```go
+var list []harnessx.Reporter
+list = append(list, &SimpleReporter{})
+list = append(list, &ResultCollector{})
+
+engine := harnessx.New(
+  harnessx.WithReporters(list...),
+)
+```
+
+## Reporters de texto y JSON integrados
+
+Para herramientas de CLI, ejemplos y para encadenar un escaneo con otros programas, el subpaquete `reporters` tiene dos reporters listos para usar que escriben en cualquier `io.Writer`:
+
+```go
+// One line per finished check, its observations indented beneath it, then a summary.
+engine := harnessx.New(harnessx.WithReporters(reporters.NewTextReporter(os.Stdout)))
+
+// JSON Lines: a scan_start, one check_complete per check (per resource), and a scan_complete.
+engine := harnessx.New(harnessx.WithReporters(reporters.NewJSONReporter(os.Stdout)))
+```
+
+Ambos son seguros para el uso concurrente y nunca interrumpen un escaneo por un error de escritura; `Err()` devuelve el primero.
+
+## Reporters por llamada
+
+`WithRunReporters` da a una única llamada a `Run` o `RunScenario` sus propios reporters, en lugar de los del motor (y de `Scenario.Reporters`), de modo que un motor compartido no necesita un `Scenario` solo para cambiarlos:
+
+```go
+summary, err := engine.Run(ctx, target, harnessx.WithRunReporters(reporters.NewTextReporter(os.Stdout)))
+```
+
+## Reporter de OpenTelemetry
+
+El subpaquete `reporters` ofrece `OTelReporter`, que emite spans y métricas mediante OpenTelemetry.
+
+```go
+import "github.com/cerberauth/harnessx/reporters"
+
+otelReporter, err := reporters.NewOTelReporter(ctx, tracer, meter)
+if err != nil {
+  log.Fatal(err)
+}
+
+// Optional: override the default "harnessx" metric/span prefix
+otelReporter, err = reporters.NewOTelReporter(ctx, tracer, meter,
+  reporters.WithPrefix("myapp"),
+)
+
+engine := harnessx.New(
+  harnessx.WithReporters(otelReporter),
+)
+```
+
+Los spans forman un árbol. Un span `{prefix}.scan`, iniciado al comenzar el escaneo y con `target.url` / `target.host`, es el padre de un span `{prefix}.check` por cada ejecución de comprobación (por recurso, en una comprobación por recurso). Una comprobación omitida no tiene span propio; se registra como un evento `check.skipped` en el span del escaneo, con su `check.id`, `resource.id` y `check.skip_reason`.
+
+Métricas emitidas (el prefijo es `harnessx` por defecto):
+
+| Métrica | Descripción |
+|--------|-------------|
+| `{prefix}.check.duration` | Tiempo de ejecución por comprobación |
+| `{prefix}.check.executions` | Número de ejecuciones de comprobaciones |
+| `{prefix}.observations` | Número de observaciones emitidas |
+| `{prefix}.scan.duration` | Duración total del escaneo |
+
+## Buenas prácticas
+
+- Mantén rápida la lógica del reporter (se ejecuta en la ruta crítica)
+- Usa sync.Mutex si tu reporter mantiene estado
+- No modifiques el estado ni los resultados del escaneo desde un reporter
+- Usa `OnScanComplete` para la agregación final
+- Implementa `OnCheckStart` para tener visibilidad en tiempo real

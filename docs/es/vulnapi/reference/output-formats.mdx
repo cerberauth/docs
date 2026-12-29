@@ -1,0 +1,106 @@
+---
+title: Formatos de salida
+description: Referencia de los formatos de salida de VulnAPI (tabla, JSON y YAML) y de la integración del umbral de severidad con CI/CD.
+sidebar:
+  order: 2
+---
+
+VulnAPI imprime de forma predeterminada su informe en la terminal (`terminal`, las tablas siguientes). Usa `--format` para elegir el formato de visualización en la terminal, `--output` con `--output-format` para escribir además el informe en un archivo, y `--report-url` con `--report-format` para enviarlo a un endpoint HTTP. Formatos admitidos: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit` y `gitlab`.
+
+## Tabla (predeterminado)
+
+El formato de tabla imprime en la terminal tablas ASCII legibles para personas. Consta de hasta tres subtablas:
+
+**Rutas conocidas**: especificaciones de API y endpoints GraphQL descubiertos:
+
+```
+| WELL-KNOWN PATHS |                URL                 |
+|------------------|------------------------------------|
+| OpenAPI          | http://localhost:5000/openapi.json |
+| GraphQL          | N/A                                |
+```
+
+**Huella tecnológica**: framework, lenguaje y servidor detectados a partir de las cabeceras de respuesta:
+
+```
+| TECHNOLOGIE/SERVICE |     VALUE     |
+|---------------------|---------------|
+| Framework           | Flask:2.2.3   |
+| Language            | Python:3.11.9 |
+| Server              | Flask:2.2.3   |
+```
+
+**Lista de vulnerabilidades**: cada hallazgo en su propia fila:
+
+| Columna | Descripción |
+|--------|-------------|
+| **OPERATION** | Método HTTP + ruta probados (por ejemplo, `GET /api/users`) |
+| **RISK LEVEL** | Severidad legible: Info / Low / Medium / High / Critical |
+| **CVSS 4.0 SCORE** | Puntuación numérica de 0.0 a 10.0 |
+| **OWASP** | Categoría correspondiente del OWASP API Security Top 10 |
+| **VULNERABILITY** | Breve descripción del hallazgo |
+
+Una línea de consejo encima de la tabla resume el nivel de riesgo global.
+
+## JSON
+
+Exporta un informe JSON estructurado a un archivo:
+
+```bash
+vulnapi scan curl https://api.example.com/endpoint \
+  -H "Authorization: Bearer <token>" \
+  --output-format json \
+  --output report.json
+```
+
+La salida JSON contiene una matriz de resultados de escaneo, cada uno con los detalles de la operación, los metadatos del problema, la puntuación CVSS, la clasificación OWASP y las respuestas de los intentos del escaneo. Usa este formato para el procesamiento automatizado, los paneles o el almacenamiento de artefactos en CI/CD.
+
+## YAML
+
+```bash
+vulnapi scan curl https://api.example.com/endpoint \
+  --output-format yaml \
+  --output report.yaml
+```
+
+El formato YAML contiene los mismos datos que el formato JSON, con sintaxis YAML.
+
+## Umbral de severidad e integración con CI/CD
+
+La opción `--severity-threshold` (predeterminado `1.0`) establece la puntuación CVSS a partir de la cual (inclusive) un hallazgo hace fallar el escaneo: VulnAPI termina entonces con el código `1` y escribe el informe en **stderr** en lugar de stdout.
+
+Esto hace fallar un pipeline de CI/CD sin necesidad de un script envoltorio:
+
+```bash
+# Fail the pipeline if any finding has CVSS >= 5.0
+vulnapi scan curl https://api.example.com/endpoint \
+  -H "Authorization: Bearer <token>" \
+  --severity-threshold 5.0
+```
+
+```yaml
+# GitHub Actions example
+- name: VulnAPI Scan
+  run: |
+    vulnapi scan openapi ./openapi.json \
+      --severity-threshold 7.0 \
+      --output-format json \
+      --output vulnapi-report.json
+  # The step fails when a finding has CVSS >= 7.0
+```
+
+Define `--severity-threshold 0` para fallar ante cualquier hallazgo, sea cual sea su puntuación CVSS.
+
+## Ejecutar solo las comprobaciones que podrían alcanzar el umbral
+
+De forma predeterminada, `--severity-threshold` solo cambia el comportamiento de salida: todas las comprobaciones se siguen ejecutando y los hallazgos por debajo del umbral se siguen notificando (en stdout). Pasa `--only-scans-above-threshold` para que, en su lugar, se omita antes incluso de empezar el escaneo cualquier comprobación cuya puntuación CVSS máxima posible sea inferior a `--severity-threshold`. Como todas las comprobaciones que se ejecutan pueden alcanzar el umbral, VulnAPI termina con un valor distinto de cero ante cualquier hallazgo, no solo ante los que superan el umbral:
+
+```bash
+# Only run checks that could report CVSS >= 7.0, and fail on any of their findings
+vulnapi scan curl https://api.example.com/endpoint \
+  -H "Authorization: Bearer <token>" \
+  --severity-threshold 7.0 \
+  --only-scans-above-threshold
+```
+
+Una comprobación de la que depende otra que se conserva se ejecuta de todos modos, sea cual sea su puntuación: este filtro nunca rompe las cadenas de dependencias.

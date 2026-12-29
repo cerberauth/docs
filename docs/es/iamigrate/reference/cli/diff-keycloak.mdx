@@ -1,0 +1,28 @@
+---
+title: diff keycloak
+description: Contrasta un archivo CMF con un realm real de Keycloak.
+---
+
+Busca cada usuario CMF en el realm por correo si lo tiene; si no, por el nombre de usuario que le dio `import keycloak` (su `username`; si no, su primer correo; si no, su primer número de teléfono), e informa de quien falte y de cualquier desviación entre `blocked` de CMF y el indicador `enabled` del usuario. Un usuario sin correo ni nombre de usuario (propio o derivado del teléfono) no se puede buscar y figura como `no identifier`.
+
+## Uso
+
+```sh
+iamigrate diff keycloak --in users.cmf.jsonl.gz \
+  --url http://127.0.0.1:8080 --realm acme \
+  --username admin --password admin
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--url` | URL del servidor Keycloak (o `$KEYCLOAK_URL`) |
+| `--realm` | Realm en el que se comprueban los usuarios (o `$KEYCLOAK_REALM`) |
+| `--auth-realm` | Realm en el que se autentica el usuario administrador o el cliente (o `$KEYCLOAK_AUTH_REALM`; predeterminado: `--realm`) |
+| `--username` / `--password` | Credenciales de administrador (o `$KEYCLOAK_USERNAME`/`$KEYCLOAK_PASSWORD`) |
+| `--client-id` / `--client-secret` | Credenciales de un cliente con cuenta de servicio (o `$KEYCLOAK_CLIENT_ID`/`$KEYCLOAK_CLIENT_SECRET`) |
+| `--mapping` | Ruta de `mapping.yaml`: sus [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) `verify.lookup` y `verify.compare` (opcional) |
+| `--report` | `import-report.json` de la importación que se verifica: sus ID de destino, para `verify.lookup: {strategy: target_id}`, y los usuarios que omitió a propósito, que no se buscan (opcional) |
+| `--hooks` | Ruta de `hooks.yaml`: los [hooks](/es/docs/iamigrate/reference/hooks/) que dispara este comando (opcional) |

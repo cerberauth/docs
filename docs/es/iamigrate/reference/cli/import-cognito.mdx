@@ -1,0 +1,58 @@
+---
+title: import cognito
+description: Crea usuarios en un user pool de AWS Cognito a partir de un archivo CMF con la API de administración.
+---
+
+import { Aside } from '@/components/docs';
+
+Lee en flujo un archivo CMF y crea un usuario por cada usuario CMF con `AdminCreateUser`, sin el mensaje de invitación de Cognito. Cognito no admite hashes de contraseñas, así que los usuarios llegan **sin su contraseña**: a cada uno se le asigna una contraseña permanente aleatoria que nadie conoce, lo que lo deja `CONFIRMED` y le permite usar "Forgot password" para definir una nueva. Un usuario que tuviera contraseña en el archivo CMF figura en `requires_password_reset` del informe. Un usuario bloqueado se desactiva.
+
+Un usuario que falla queda registrado en `import-report.json` sin detener la ejecución, y una solicitud limitada se reintenta hasta seis veces duplicando la espera. `target_ids` del informe asocia el `source_id` de cada usuario importado con su `sub` de Cognito.
+
+Con un `--mapping`, la importación aplica sus `target_fields`, rutas de `metadata`, `conflict` y [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) de importación. Los usuarios omitidos a propósito, por un hook `import.user` o por `conflict: {on_duplicate: skip}`, figuran en `skipped` del informe y no en `failed`.
+
+Para ver un recorrido paso a paso, consulta [Importar usuarios en AWS Cognito](/es/docs/iamigrate/guides/import/cognito/).
+
+## Uso
+
+```sh
+iamigrate import cognito --in users.cmf.jsonl.gz --user-pool-id eu-west-1_AbCdEfGhI
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--user-pool-id` | ID del user pool de Cognito (o `$COGNITO_USER_POOL_ID`) (obligatoria) |
+| `--region` | Región de AWS (o `$AWS_REGION`; predeterminada: la del ID del user pool) |
+| `--access-key-id` | ID de la clave de acceso de AWS (o `$AWS_ACCESS_KEY_ID`) |
+| `--secret-access-key` | Clave de acceso secreta de AWS (o `$AWS_SECRET_ACCESS_KEY`) |
+| `--session-token` | Token de sesión de AWS, para credenciales temporales (o `$AWS_SESSION_TOKEN`) |
+| `--endpoint-url` | URL de la API de Cognito, para apuntar a un emulador (o `$AWS_ENDPOINT_URL_COGNITO_IDP`, `$AWS_ENDPOINT_URL`) |
+| `--upsert` | Actualiza los usuarios que el pool ya tiene en lugar de hacerlos fallar |
+| `--report` | Ruta de salida de `import-report.json` (predeterminada: junto a `--in`) |
+| `--mapping` | Ruta de `mapping.yaml`: sus `target_fields`, `metadata`, `conflict`, `transforms` y estrategias de importación (opcional; consulta [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)) |
+| `--hooks` | Ruta de `hooks.yaml`: los [hooks](/es/docs/iamigrate/reference/hooks/) que dispara este comando (opcional) |
+
+Se requieren una clave de acceso y su secreto, y la identidad necesita `cognito-idp:AdminCreateUser`, `AdminSetUserPassword`, `AdminGetUser`, `AdminUpdateUserAttributes`, `AdminEnableUser`, `AdminDisableUser` y `ListUsers` sobre el pool. Para usar un perfil de la AWS CLI, exporta antes sus credenciales: `eval "$(aws configure export-credentials --format env)"`.
+
+## Cómo se traduce un usuario
+
+Un usuario se crea con un solo identificador. De forma predeterminada es el primer correo; si no, el nombre de usuario; si no, el primer número de teléfono; la estrategia `identity.primary` (`email_first`, `username_first` o `phone_first`) elige otro. Úsala para adaptarte a la forma en que el pool identifica a los usuarios: un pool configurado con el correo o el número de teléfono como nombre de usuario necesita ese identificador, y un pool de nombres de usuario necesita `username_first`.
+
+| CMF | Atributo de Cognito |
+| --- | --- |
+| primer correo | `email`, `email_verified` |
+| primer número de teléfono | `phone_number`, `phone_number_verified` |
+| `username`, cuando el usuario se crea con otro identificador | `preferred_username` |
+| `profile.given_name`, `family_name`, `name`, `nickname`, `picture`, `locale` | `given_name`, `family_name`, `name`, `nickname`, `picture`, `locale` |
+| `blocked: true` | el usuario se desactiva |
+
+Con `--upsert`, a un usuario que el pool ya tiene solo se le actualizan los atributos que difieren, y una contraseña si todavía no la tiene (un usuario que una ejecución interrumpida dejó en `FORCE_CHANGE_PASSWORD`). Un usuario que ya tiene contraseña la conserva.
+
+`target_fields` puede definir los atributos estándar `name`, `given_name`, `family_name`, `middle_name`, `nickname`, `preferred_username`, `profile`, `picture`, `website`, `gender`, `birthdate`, `zoneinfo`, `locale`, `address` y `updated_at`, y atributos personalizados como `custom:<name>`. Un atributo personalizado tiene que estar en el esquema del pool; de lo contrario, Cognito rechaza al usuario.
+
+<Aside type="caution">
+  No se importan: los correos y números de teléfono adicionales, `user_metadata` y `app_metadata` (defínelos con `target_fields` o con rutas de `metadata` hacia atributos `custom:<name>`), las organizaciones y los roles, ni ningún factor de MFA (el usuario figura en `requires_reenrollment`). Cognito no admite un ID de usuario, así que `ids assign` no se aplica: el `sub` siempre se genera. Un usuario sin correo, nombre de usuario ni número de teléfono falla con `TRANSLATION_ERROR`; los demás fallos llevan como código el nombre de la excepción de Cognito, como `UsernameExistsException` o `AliasExistsException` (el correo o el número de teléfono es el alias de otro usuario). Ejecuta antes `iamigrate validate --target cognito` para detectar lo que se puede ver sin conexión.
+</Aside>

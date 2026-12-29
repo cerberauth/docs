@@ -1,0 +1,60 @@
+---
+title: assert
+description: Comprueba las cabeceras de respuesta de las URL de un archivo de reglas, por ejemplo que los recursos estáticos sean immutable.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs';
+
+Obtiene las URL de un archivo de reglas y comprueba sus cabeceras de respuesta, por ejemplo que los recursos estáticos sean `immutable` y que las páginas de inicio de sesión sean `no-store`. No sigue redirecciones, así que cada regla comprueba la respuesta de su propia URL.
+
+<Aside type="caution">
+  Úsalo únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+## Uso
+
+```sh
+cache-detective assert --rules <rules.yaml> [flags]
+```
+
+## Archivo de reglas
+
+```yaml title="rules.yaml"
+base_url: https://example.com        # optional, prefix for relative urls
+rules:
+  - name: static assets are immutable
+    url: /static/app.js
+    status: 200                       # optional
+    expect:
+      Cache-Control:
+        contains: [immutable, max-age=31536000]
+  - name: login is never cached
+    url: /login
+    expect:
+      Cache-Control: {contains: [no-store]}
+      Set-Cookie: {absent: true}
+```
+
+Una expectativa sobre una cabecera puede definir:
+
+- `equals`: el valor de la cabecera debe ser exactamente este.
+- `contains`: el valor de la cabecera debe contener todas las cadenas indicadas (sin distinguir mayúsculas).
+- `matches`: el valor de la cabecera debe coincidir con esta expresión regular.
+- `absent`: la cabecera no debe aparecer en la respuesta.
+
+## Opciones
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--rules` | *(ninguno)* | Ruta del archivo YAML de reglas |
+| `--base-url` | *(ninguno)* | Prefijo de las URL relativas de las reglas, que sustituye al `base_url` del archivo de reglas |
+| `--header` | *(ninguno)* | Cabecera de solicitud personalizada `"Name=Value"` (repetible) |
+| `--cookie` | *(ninguno)* | Cookie `"name=value"` que se envía con cada solicitud (repetible) |
+| `--bearer` | *(ninguno)* | Bearer token que se envía con cada solicitud |
+| `--timeout` | `15s` | Tiempo de espera por solicitud |
+
+## Códigos de salida
+
+`assert` termina con `1` cuando una regla falla o no se puede obtener su URL, y con `0` en los demás casos.

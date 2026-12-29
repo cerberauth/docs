@@ -1,0 +1,54 @@
+---
+title: "Firebase Realtime Database: comodín $variable demasiado amplio"
+description: "Un usuario autenticado puede leer nodos hermanos que no son suyos bajo una ruta con comodín $ (p. ej. users/$uid), la señal de una regla $uid demasiado amplia que no impone $uid == auth.uid."
+vulnerability:
+  finding: "rtdb-wildcard-overbroad"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.rtdb.wildcard_overbroad"]}
+  cvss: {"score":"5.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","access-control"]
+---
+Un usuario autenticado puede leer nodos hermanos que no son suyos bajo una ruta con comodín $ (p. ej. users/$uid), la señal de una regla $uid demasiado amplia que no impone $uid == auth.uid.
+
+## Ejemplo
+
+La regla nombra el comodín `$uid` pero nunca lo compara con quien llama, así que cualquier usuario con sesión iniciada lee el nodo de cualquier otro:
+
+```json
+"users": {
+  "$uid": { ".read": "auth != null" }      // missing: && auth.uid === $uid
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Realtime Database:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquier cuenta puede leer, y a menudo escribir, los datos de todos los demás usuarios cambiando la clave de la petición.
+
+## ¿Cómo remediarla?
+
+Compara el comodín con `auth.uid` en todas las reglas que se apliquen por usuario.
+
+```json
+"users": {
+  "$uid": {
+    ".read": "auth != null && auth.uid === $uid",
+    ".write": "auth != null && auth.uid === $uid"
+  }
+}
+```

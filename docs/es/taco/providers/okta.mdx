@@ -1,0 +1,60 @@
+---
+title: Okta
+description: Configura Taco para gestionar integraciones de aplicaciones OAuth2/OIDC y SAML en tu organización de Okta a través de la Apps API de Okta.
+sidebar:
+  order: 11
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad   |
+| ----------------------- | ---------------- |
+| Clientes OAuth2/OIDC    | ✅ Completa      |
+| Clientes SAML           | ✅ Completa      |
+| Servidores de recursos  | ❌ No admitidos  |
+| Clonación de clientes   | ✅ Completa      |
+
+## Configuración
+
+<Steps>
+
+1. **Crea un token de API**
+
+   En la consola de administración de Okta, ve a **Security → API → Tokens → Create Token**. Ponle un nombre (por ejemplo, `Taco`) y copia el valor del token de inmediato: solo se muestra una vez.
+
+   <Aside type="caution">
+     El token hereda los permisos del administrador que lo creó. Usa una cuenta
+     de administrador dedicada con los privilegios mínimos necesarios para
+     gestionar las integraciones de aplicaciones.
+   </Aside>
+
+2. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=okta
+   OKTA_DOMAIN=your-org.okta.com
+   OKTA_API_TOKEN=your-api-token
+   ```
+
+</Steps>
+
+## Notas sobre la gestión de clientes
+
+- Los clientes OAuth2/OIDC se crean como integraciones de aplicaciones de Okta con `signOnMode: OPENID_CONNECT` (tipo de aplicación `oidc_client`). El ID de aplicación que asigna Okta es también el `client_id` de OAuth2.
+- Los clientes SAML se crean como integraciones de aplicaciones SAML personalizadas (`template_saml_2_0`) con valores razonables (firma `RSA_SHA256`, formato de `NameID` sin especificar). Si necesitas un control más fino, ajusta las declaraciones de atributos y los certificados de firma directamente en la consola de administración de Okta.
+- Las aplicaciones se activan automáticamente al crearlas. Al eliminar un cliente, primero se desactiva y después se elimina la aplicación de Okta subyacente, como exige el ciclo de vida de Okta.
+- Taco no modela servidores de recursos con este proveedor: gestiona los Authorization Servers y scopes de Okta directamente en su consola de administración.
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de Taco con SSO de Okta, registra una integración de aplicación web OIDC aparte (flujo de código de autorización):
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://your-org.okta.com
+AUTH_CLIENT_ID=your-oidc-app-client-id
+AUTH_CLIENT_SECRET=your-oidc-app-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a **Sign-in redirect URIs** de la aplicación.

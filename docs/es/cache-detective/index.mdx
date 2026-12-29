@@ -1,0 +1,106 @@
+---
+title: Introducción
+description: Cache Detective es una CLI de código abierto que analiza cachés HTTP y CDN en busca de problemas de almacenamiento en caché, de claves de caché, de envenenamiento y de engaño de caché.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+¡Te damos la bienvenida a la documentación de Cache Detective!
+
+## ¿Qué es Cache Detective?
+
+Cache Detective es una CLI de código abierto que analiza URL en funcionamiento para evaluar su capacidad de almacenamiento en caché HTTP, el estado de la caché en vivo, el comportamiento de la CDN y los problemas de seguridad relacionados con la caché. Informa de cada hallazgo con su nivel de riesgo, puntuación CVSS, CWE y categoría OWASP.
+
+Cache Detective cubre toda la capa de caché situada delante de tu servicio:
+* **Capacidad de almacenamiento en caché**: analiza Cache-Control, Expires, Pragma y Vary, así como los valores predeterminados por estado y método de la RFC 9111, para determinar si una respuesta se puede almacenar en caché.
+* **Estado de la caché en vivo**: detecta HIT, MISS, STALE, EXPIRED y BYPASS a partir de cabeceras conocidas de CDN, con heurísticas de tiempos y Age como alternativa.
+* **Identificación de la CDN y claves de caché**: identifica la CDN o el proxy inverso que hay delante y sondea qué hace variar realmente la clave de caché, comparando las cabeceras declaradas en Vary con las entradas que no forman parte de la clave.
+* **Pruebas de seguridad**: pruebas opcionales de envenenamiento de caché, engaño de caché y request smuggling para objetivos en funcionamiento y autorizados.
+
+## Instalación
+
+Antes de hacer tu primer escaneo con Cache Detective, tienes que descargarlo e instalarlo. Sigue las instrucciones de la página de [instalación](/es/docs/cache-detective/installation/).
+
+<Aside type="tip">¿Todo listo para escanear? Sigue la guía del [primer escaneo](/es/docs/cache-detective/first-scan/).</Aside>
+
+## Uso
+
+### Escanear una URL
+
+Para analizar una sola URL, ejecuta el siguiente comando:
+
+```bash
+cache-detective scan --url [URL]
+```
+
+### Escanear un sitio completo
+
+Para escanear una lista de URL, un sitemap, una sesión del navegador o un rastreo del mismo origen, usa `--list`, `--sitemap`, `--har` o `--crawl`:
+
+```bash
+cache-detective scan --sitemap https://example.com/sitemap.xml
+cache-detective scan --url https://example.com/ --crawl
+```
+
+Consulta [Rastrear y escanear un sitio completo](/es/docs/cache-detective/guides/crawl-a-site/).
+
+### Buscar envenenamiento y engaño de caché
+
+```bash
+cache-detective scan --url [URL] --aggressive
+```
+
+### Detectar desviaciones entre dos escaneos
+
+```bash
+cache-detective diff before.json after.json
+```
+
+## Salida
+
+`cache-detective scan` imprime un informe con todos los hallazgos. A continuación se muestra un ejemplo resumido:
+
+```
+Cache Behavior Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://example.com/account
+  Tool:       cache-detective 0.3.0
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Authenticated response marked cacheable
+    CWE:        CWE-524
+    CVSS 4.0:   8.1  CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N
+    OWASP:      A01:2021-Broken Access Control
+```
+
+Consulta la referencia de [formatos de salida](/es/docs/cache-detective/reference/output-formats/) para conocer los campos del informe, los formatos JSON, SARIF y otros, y la integración con CI/CD.
+
+## Vulnerabilidades detectadas
+
+Todas las vulnerabilidades que detecta el proyecto se enumeran en esta página: [vulnerabilidades de caché detectadas](/es/docs/cache-detective/vulnerabilities/).
+
+> En futuras versiones se añadirán más vulnerabilidades. Si tienes sugerencias o quieres solicitar que se incluyan otras vulnerabilidades, abre una issue o envía una pull request.
+
+## Opciones adicionales
+
+Consulta la [referencia de la CLI](/es/docs/cache-detective/reference/cli/) para ver la documentación completa de los comandos, y las [guías](/es/docs/cache-detective/guides/) sobre rastreo, detección de desviaciones y pruebas de envenenamiento de caché.
+
+## Telemetría
+
+La CLI recopila datos de uso anónimos para ayudar a mejorar la herramienta: qué comando se ejecutó, los nombres (nunca los valores) de las opciones usadas, cómo terminó el comando y cuánto tardó, la versión de la CLI, el sistema operativo y la arquitectura, y el uso básico de recursos; con qué frecuencia se escribió mal un comando (nunca lo que escribiste) y si se produjo un fallo inesperado (nunca el mensaje del fallo); además de algunos recuentos que nunca contienen tus datos de entrada: cuántas URL abarca cada escaneo y de dónde proceden (`--url`, `--list`, `--sitemap`, `--har` o `--crawl`), el resultado de cada comprobación (superada, vulnerable, omitida o error, con el nombre y la severidad de la comprobación), cuánto tardó cada comprobación y cuántos hallazgos de cada severidad notifica cada escaneo. Las ejecuciones interactivas incluyen además un identificador aleatorio de instalación y de sesión, el shell y el emulador de terminal en los que la ejecutas (de una lista fija) y si su salida se redirige por una tubería; las ejecuciones en CI son totalmente anónimas. Nunca se recopilan las URL, las cabeceras, las cookies, las respuestas ni las evidencias. Puedes desactivar la telemetría con la opción `--sqa-opt-out` o definiendo `DO_NOT_TRACK=1` (o `ARGVIO_DISABLED=1`).
+
+## Aviso legal
+
+Este escáner se proporciona únicamente con fines educativos e informativos. No debe usarse con fines maliciosos ni para atacar ningún sistema sin la debida autorización. Respeta siempre la seguridad y la privacidad de los demás.

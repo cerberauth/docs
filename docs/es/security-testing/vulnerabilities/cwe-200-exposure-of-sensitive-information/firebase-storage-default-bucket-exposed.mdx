@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Storage: bucket por defecto accesible"
+description: "El nombre del bucket por defecto es público por diseño, así que su exposición por sí sola no es un hallazgo. Esto confirma si el bucket de la configuración del cliente es realmente accesible y listable (consulta lectura y escritura públicas en Storage); severidad INFO solo cuando el listado o la lectura están abiertos."
+vulnerability:
+  finding: "storage-default-bucket-exposed"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.default_bucket_exposed"]}
+  tags: ["firebase","cloud-storage","public-access","information-disclosure"]
+---
+El nombre del bucket por defecto es público por diseño, así que su exposición por sí sola no es un hallazgo. Esto confirma si el bucket de la configuración del cliente es realmente accesible y listable (consulta lectura y escritura públicas en Storage); severidad INFO solo cuando el listado o la lectura están abiertos.
+
+## Ejemplo
+
+El nombre del bucket sale de la configuración pública. Este responde a una petición de listado sin credenciales:
+
+```bash
+$ curl "https://firebasestorage.googleapis.com/v0/b/<project-id>.appspot.com/o?maxResults=5"
+{ "items": [ { "name": "invoices/2024-001.pdf" }, { "name": "avatars/u1.png" } ] }
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Storage for Firebase:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+El nombre del bucket no es secreto. Cuando el listado o la lectura están abiertos, cualquiera puede enumerar y descargar todo su contenido.
+
+## ¿Cómo remediarla?
+
+Escribe reglas tanto para el bucket por defecto como para los demás, y deniega el listado a todos salvo a propietarios o administradores.
+
+```txt
+match /b/{bucket}/o {
+  match /{allPaths=**} { allow read, write: if false; }
+  match /public/{file} { allow get: if true; }   // get only, no list
+}
+```

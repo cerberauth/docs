@@ -1,0 +1,48 @@
+---
+title: "Firebase Authentication: token de actualización no revocado al cambiar las credenciales"
+description: "La faceta del token de actualización de la prueba del ciclo de vida de la sesión: si un token de actualización anterior al cambio sigue funcionando en el servicio Secure Token, los tokens de actualización no se revocan al cambiar las credenciales o cerrar sesión."
+vulnerability:
+  finding: "auth-refresh-not-revoked"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"baasguard":["firebase.auth.refresh_not_revoked"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","session-management"]
+---
+La faceta del token de actualización de la prueba del ciclo de vida de la sesión: si un token de actualización anterior al cambio sigue funcionando en el servicio Secure Token, los tokens de actualización no se revocan al cambiar las credenciales o cerrar sesión.
+
+## Ejemplo
+
+Tras cerrar sesión o cambiar las credenciales, el servicio Secure Token sigue aceptando el token de actualización:
+
+```bash
+curl -X POST "https://securetoken.googleapis.com/v1/token?key=<api-key>" \
+  -d "grant_type=refresh_token&refresh_token=<token-from-before>"
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los tokens de actualización no caducan por sí solos, así que un token filtrado da un acceso de larga duración que sobrevive a las acciones destinadas a cortarlo.
+
+## ¿Cómo remediarla?
+
+Llama a `revokeRefreshTokens` cuando cambien las credenciales, al cerrar sesión en todos los dispositivos y al desactivar una cuenta. Verifica con `checkRevoked` en los endpoints sensibles y mantén corta la duración de los ID token.
+
+```js
+await getAuth().revokeRefreshTokens(uid)
+```

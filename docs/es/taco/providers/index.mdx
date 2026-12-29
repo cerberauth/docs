@@ -1,0 +1,32 @@
+---
+title: Proveedores
+description: Los servidores de autorización a los que se conecta Taco, qué puede gestionar Taco en cada uno y las credenciales que necesita.
+sidebar:
+  order: 0
+---
+
+Taco se sitúa delante del servidor de autorización que ya utilizas. Define `PROVIDER` con el que uses y sigue su página para conocer las credenciales y los permisos que necesita Taco.
+
+## Qué puede gestionar Taco
+
+| Proveedor             | `PROVIDER` | Clientes OAuth2/OIDC | Clientes SAML | Servidores de recursos | Clonación de clientes |
+| --------------------- | ---------- | :-----------------: | :----------: | ---------------- | --------------------- |
+| Ory Hydra             | `hydra`    |         ✅          |      ❌      | ⚠️ Derivados     | ✅                    |
+| Auth0                 | `auth0`    |         ✅          |      ✅      | ✅ Nativos       | ✅                    |
+| Azure Entra ID        | `entra`    |         ✅          |      ✅      | ❌               | ✅                    |
+| Okta                  | `okta`     |         ✅          |      ✅      | ❌               | ✅                    |
+| Keycloak              | `keycloak` |         ✅          |      ✅      | ❌               | ✅                    |
+| AWS Cognito           | `cognito`  |         ✅          |      ❌      | ✅ Nativos       | ✅                    |
+| Servidor RFC 7592     | `rfc7592`  |         ✅          |      ❌      | ⚠️ Derivados     | ⚠️ Según el proveedor |
+
+## Configuración de los proveedores
+
+- [Ory Hydra](/es/docs/taco/providers/hydra/): servidor OAuth2/OIDC autoalojado.
+- [Auth0](/es/docs/taco/providers/auth0/)
+- [Azure Entra ID](/es/docs/taco/providers/entra/)
+- [Okta](/es/docs/taco/providers/okta/): integraciones de aplicaciones.
+- [Keycloak](/es/docs/taco/providers/keycloak/)
+- [AWS Cognito](/es/docs/taco/providers/cognito/)
+- [RFC 7592](/es/docs/taco/providers/rfc7592/): cualquier servidor de autorización que implemente la gestión del registro dinámico de clientes.
+
+Las variables comunes a todos los proveedores (base de datos, correo, SSO) están en la [referencia de configuración](/es/docs/taco/reference/configuration/). ¿Buscas la gestión de usuarios y organizaciones? Consulta los [proveedores de AUMS](/es/docs/aums/providers/).

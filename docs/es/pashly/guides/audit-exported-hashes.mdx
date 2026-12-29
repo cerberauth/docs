@@ -1,0 +1,107 @@
+---
+title: Auditar hashes exportados
+description: Usa pashly info para averiguar el algoritmo, la codificación y los parámetros de cada hash de una exportación de usuarios antes de planificar una migración.
+sidebar:
+  order: 21
+---
+
+import { Aside } from '@/components/docs'
+
+Antes de elegir cómo migrar las contraseñas, averigua lo que tienes. Una exportación de usuarios rara vez dice cómo se calcularon los hashes de sus contraseñas, y un almacén que lleva años en uso suele contener varios algoritmos, porque los hashes antiguos solo se actualizan cuando un usuario inicia sesión.
+
+`pashly info` lee un hash e indica su algoritmo, su codificación y sus parámetros.
+
+## Inspeccionar un hash
+
+```sh
+pashly info '$2a$12$YYRbw9ZSqtvHzJ4dsIs2K.Kbpa.E3RG5PEiSIAXi6OGA4HkaxMAcO'
+```
+
+```text
+algorithm: bcrypt
+encoding:  bcrypt native ($2a$/$2b$/$2y$)
+cost: 12
+```
+
+Usa `--format json` para un script:
+
+```sh
+pashly info --format json '$2a$12$YYRbw9ZSqtvHzJ4dsIs2K.Kbpa.E3RG5PEiSIAXi6OGA4HkaxMAcO'
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "encoding": "bcrypt native ($2a$/$2b$/$2y$)",
+  "params": {
+    "cost": 12
+  }
+}
+```
+
+Un hash que tiene el formato propio de una plataforma se notifica con la plataforma; aquí, una credencial de Keycloak:
+
+```sh
+cat credential.json | pashly info --stdin
+```
+
+```text
+algorithm: target:keycloak
+encoding:  PHC-style (pashly convention) (underlying algorithm: pbkdf2-sha256)
+iterations: 600000
+key_length: 32
+salt_length: 16
+```
+
+<Aside type="tip">
+  Pon el hash en un archivo, o envíalo por la entrada estándar, en lugar de en la línea de comandos. Así no queda en el historial de tu shell y funciona con el JSON de varias líneas de los formatos de Auth0, Okta y Keycloak.
+</Aside>
+
+## Contar los algoritmos de un archivo
+
+Con un hash por línea, unas pocas líneas de shell dan los algoritmos de todo el almacén:
+
+```sh
+while IFS= read -r hash; do
+  if out=$(printf '%s\n' "$hash" | pashly info --stdin --format json --sqa-opt-out 2>/dev/null); then
+    printf '%s' "$out" | jq -r '.algorithm'
+  else
+    echo unknown
+  fi
+done < hashes.txt | sort | uniq -c | sort -rn
+```
+
+```text
+  8423 bcrypt
+  1204 argon2id
+   317 phpass
+    41 unknown
+```
+
+Un hash que Pashly no reconoce termina con el código `2`; el bucle anterior lo muestra como `unknown`. Revísalos a mano: a menudo son un resumen en bruto, un esquema propio o un hash con un prefijo poco habitual.
+
+## Interpretar el resultado
+
+| Lo que muestra `info`                           | Lo que significa                                                                                           |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `bcrypt`, `argon2id`, `argon2i`, `scrypt`       | Algoritmos robustos. La mayoría de las plataformas pueden importar bcrypt; menos pueden importar los demás. |
+| `pbkdf2-sha256`, `pbkdf2-sha512` y las iteraciones | Comprueba el número de iteraciones con el [mínimo de OWASP](/es/docs/pashly/guides/choose-an-algorithm/).   |
+| `pbkdf2-sha1`, `md5-crypt`, `sha256-crypt`, `sha512-crypt`, `phpass` | Heredados. Comprueba que la plataforma de destino pueda importarlos, o planifica restablecer esas contraseñas. |
+| `unknown`                                       | No reconocido. Pasa `--algorithm` si sabes cuál es, o pregunta al responsable del sistema de origen.     |
+
+Después:
+
+1. Compara la lista con lo que importa la plataforma de destino. [iamigrate](/es/docs/iamigrate/) valida un archivo contra las capacidades de un destino, y la guía de cada [migración](/es/docs/iamigrate/guides/migrate/) enumera los algoritmos de hash que admite la pareja.
+2. Para los usuarios cuyo hash no pueda importar el destino, planifica otro camino: restablece su contraseña, o mantén el sistema antiguo como respaldo y vuelve a calcular el hash en el primer inicio de sesión correcto.
+3. Ensaya con [`pashly verify`](/es/docs/pashly/guides/verify-during-a-cutover/) sobre unos pocos hashes reales con una contraseña de prueba.
+
+## Forzar un algoritmo
+
+La detección lee el prefijo y la forma del hash. Cuando se equivoque o no pueda deducirlo, indica el algoritmo, ya sea con un ID o con una plataforma:
+
+```sh
+pashly info --algorithm phpass '$P$B...'
+pashly info --algorithm auth0 --hash-file ./exported-hash.json
+```
+
+Consulta la [referencia de algoritmos](/es/docs/pashly/reference/algorithms/) para ver los ID.

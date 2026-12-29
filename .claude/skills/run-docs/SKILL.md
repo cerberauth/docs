@@ -42,7 +42,7 @@ Screenshots and the PR body go to `$OUT` (default `$TMPDIR/docs-smoke` or
 and the script exits 1 if any step failed. Read the PNGs to check a diagram.
 
 Only `diagrams` writes to the repository: it re-renders the tracked SVGs. Drop
-the result with `git checkout -- docs/en/<tool> docs/fr/<tool>` when you did not
+the result with `git checkout -- docs/en/<tool> docs/fr/<tool> docs/es/<tool>` when you did not
 change a source.
 
 To check a change to `scripts/check-content.mjs`, add a broken page, run it and
@@ -71,7 +71,7 @@ checkouts). Run them only when the task asks for it.
   cache-detective were on feature branches). CI uses the default branch, so a
   local result can differ from CI.
 - Re-rendering Mermaid flowcharts changes the edge coordinates of
-  `choose-pattern`, `csrf-checks` and `token-cache` (en and fr) even when the
+  `choose-pattern`, `csrf-checks` and `token-cache` (every locale) even when the
   source did not change. Commit only the SVGs whose source you edited.
 - npm 11 blocks puppeteer's postinstall, so no Chrome is downloaded. That is
   fine: the renderer uses `CHROME_PATH`. The Excalidraw export loads

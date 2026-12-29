@@ -1,0 +1,1224 @@
+---
+title: Referencia de la API
+description: Documentación completa de tipos y funciones
+sidebar:
+  order: 1
+---
+
+## Tipos
+
+### Target
+
+Lo que estás escaneando. El motor nunca lo interpreta; se pasa sin cambios a cada comprobación y reporter.
+
+```go
+type Target struct {
+  URL        string
+  Host       string
+  Metadata   map[string]string
+  Data       any
+  Identities []Identity
+}
+```
+
+### Identity
+
+Un conjunto de credenciales con nombre con el que pueden ejecutarse las comprobaciones. Consulta la [guía de múltiples identidades](/es/docs/harnessx/guides/identities/).
+
+```go
+type Identity struct {
+  Name     string
+  Metadata map[string]string
+  Data     any
+}
+
+type IdentityPair struct{ First, Second Identity }
+
+type IdentityMode int
+
+const (
+  IdentitiesNone IdentityMode = iota
+  IdentitiesEach
+  IdentityPairs
+)
+
+func IdentityFrom(ctx context.Context) (Identity, bool)
+func IdentityPairFrom(ctx context.Context) (IdentityPair, bool)
+func ContextWithIdentity(ctx context.Context, identity Identity) context.Context
+func ContextWithIdentityPair(ctx context.Context, pair IdentityPair) context.Context
+func (t Target) IdentityByName(name string) (Identity, bool)
+
+type IdentityResultStore interface {
+  GetForIdentity(id CheckID, resourceID string, identities ...string) (Result, bool)
+}
+
+func GetForIdentity(store ResultStore, id CheckID, resourceID string, identities ...string) (Result, bool)
+func BaselineFromIdentityCheck(id CheckID, identities ...string) BaselineSource
+```
+
+`Run` y `RunScenario` devuelven `ErrInvalidIdentity` cuando una identidad tiene un nombre vacío o duplicado.
+
+### Resource
+
+Lo descubren las comprobaciones (mediante `Result.Resources`) y lo consumen las comprobaciones por recurso que dependen de ellas. Los recursos se identifican por su `ID` en toda la ejecución: cuando varias comprobaciones emiten el mismo `ID`, las comprobaciones por recurso se ejecutan igualmente una sola vez para él, contra la versión que conserva la `ResourceMergeFunc` del motor (por defecto, la primera descubierta; consulta `WithResourceMerge`).
+
+```go
+type Resource struct {
+  ID       string
+  URL      string
+  Method   string // defaults to GET in NewRequestFromResource when empty
+  Metadata map[string]string
+  Data     any // read back with ResourceDataAs
+}
+```
+
+### CheckID
+
+Identificador único de una comprobación. Es un tipo definido sobre `string`, no un alias.
+
+```go
+type CheckID string
+```
+
+### CheckScope
+
+Con qué frecuencia se ejecuta una comprobación. El valor cero es `ScopeGlobal`.
+
+```go
+type CheckScope int
+
+const (
+  ScopeGlobal      CheckScope = iota // runs once
+  ScopePerResource                   // runs once per resource known when its level starts
+)
+```
+
+### Observation
+
+Un problema o un resultado destacable encontrado por una comprobación. Una comprobación no necesita definir `CheckID`, `ResourceID` ni `Variant`: el motor rellena los que queden en blanco con la comprobación, el recurso (en una comprobación por recurso) y la variante (en una comprobación con `Variants`) que lo produjeron, así que `ScanSummary.Observations` siempre indica de dónde viene cada hallazgo.
+
+```go
+type Observation struct {
+  CheckID     CheckID
+  ResourceID  string
+  Variant     string
+  Identities  []string
+  Title       string
+  Description string
+  Evidence    string
+  Metadata    map[string]string
+}
+```
+
+### Result
+
+El resultado de una única ejecución de comprobación (un recurso, en una comprobación por recurso). El motor define `CheckID`, `ResourceID` y `Duration` en los resultados que registra.
+
+```go
+type Result struct {
+  CheckID      CheckID
+  ResourceID   string
+  Observations []Observation
+  Resources    []Resource    // discovered resources, visible to later levels
+  Skipped      bool
+  SkipReason   string
+  Duration     time.Duration
+  Metadata     map[string]string
+  Data         any           // output for later checks, see GetData / DataAs
+  Err          error         // non-nil marks the check as failed
+  Attempts     []Attempt     // one entry per variant, or per identity run for checks with an IdentityMode
+  Identities   []string      // identity, or ordered pair, of one identity run
+}
+```
+
+Las observaciones notifican hallazgos y por sí solas no hacen fallar una comprobación; solo lo hace un `Err` distinto de nil.
+
+`Result.Status()` clasifica un resultado en uno de cuatro valores `ResultStatus`. Un error tiene prioridad sobre todo lo demás, después la omisión y después las observaciones:
+
+```go
+const (
+  StatusPassed  ResultStatus = "passed"  // ran, no error, no observations
+  StatusFailed  ResultStatus = "failed"  // ran without error but made observations
+  StatusSkipped ResultStatus = "skipped"
+  StatusError   ResultStatus = "error"   // returned an error or panicked
+)
+
+func (r Result) Status() ResultStatus
+```
+
+`IfCheckPassed`, los recuentos del resumen del escaneo y el atributo `status` de OpenTelemetry lo utilizan.
+
+### Attempt / VariantMode
+
+El desenlace de una sola variante de una comprobación con `Variants` — consulta [Check](#check) y [NewVariantCheck / NewVariantResourceCheck](#newvariantcheck--newvariantresourcecheck).
+
+```go
+type Attempt struct {
+  Variant      string
+  Identities   []string
+  Observations []Observation
+  Resources    []Resource
+  Skipped      bool
+  SkipReason   string
+  Duration     time.Duration
+  Data         any
+  Err          error
+}
+
+type VariantCheckFunc func(ctx context.Context, target Target, variant string, store ResultStore) (Result, error)
+type VariantResourceCheckFunc func(ctx context.Context, target Target, resource Resource, variant string, store ResultStore) (Result, error)
+
+type VariantMode int
+
+const (
+  VariantsSequential VariantMode = iota // default: variants run one at a time, in order
+  VariantsParallel                      // variants run concurrently
+)
+```
+
+Un panic dentro de la función de ejecución de una variante se recupera en el `Attempt.Err` de esa variante — no aborta las demás variantes ni el resto del escaneo.
+
+### Snapshot / Baseline
+
+Una respuesta capturada, reducida a lo que necesita un comparador. `Baseline` es un alias de `Snapshot`, que se usa cuando actúa como valor esperado o de referencia.
+
+```go
+type Snapshot struct {
+  StatusCode int
+  Header     http.Header
+  Body       []byte
+  Duration   time.Duration
+  Data       any
+
+  Truncated bool   // Body was cut at probe.DefaultMaxBodySize
+  BodyHash  uint64 // SimHash of Body, set by CaptureSnapshot; 0 means unset
+}
+type Baseline = Snapshot
+```
+
+### BaselineSource
+
+Resuelve la línea base de un recurso. `ok=false` significa que no hay línea base disponible y la comprobación de comparación se omite.
+
+```go
+type BaselineSource func(ctx context.Context, target Target, resource Resource, store ResultStore) (Baseline, bool)
+
+func StaticBaseline(b Baseline) BaselineSource
+func BaselineFromResource() BaselineSource
+func BaselineFromCheck(id CheckID) BaselineSource
+```
+
+### BaselineComparator
+
+Compara una línea base con una instantánea recién capturada y devuelve las `Observation` resultantes. Un resultado vacío significa que no hay desviación.
+
+```go
+type BaselineComparator func(baseline, current Snapshot) []Observation
+
+func CompareStatusCode(baseline, current Snapshot) []Observation // default comparator
+func CompareStatusAndLength(tolerance float64) BaselineComparator
+func CompareSimilarity(threshold float64) BaselineComparator
+func SimHash(body []byte) uint64
+```
+
+- `CompareStatusCode` marca cualquier cambio de código de estado.
+- `CompareStatusAndLength(tolerance)` marca un cambio de estado, o una longitud de cuerpo fuera de ±`tolerance` respecto a la de la línea base (`0.1` permite ±10 %). Una tolerancia negativa se trata como `0`. Si alguna de las instantáneas está `Truncated`, su longitud no es la de la respuesta, así que se omite la comprobación de longitud y solo se compara el estado.
+- `CompareSimilarity(threshold)` marca un cambio de estado, o un cuerpo cuya similitud con el de la línea base cae por debajo de `threshold` (0..1, 1 = idéntico; los valores fuera de rango se ajustan). La similitud es `1 −` la distancia de Hamming normalizada entre los `SimHash` de ambos cuerpos, así que una página genérica de «no encontrado» que repite la ruta solicitada puntúa alto, mientras que una página realmente distinta puntúa bajo. Un umbral habitual es 0,8–0,95. Si `Snapshot.BodyHash` es distinto de cero, se usa en lugar de calcular el hash de `Body`. Con una instantánea `Truncated`, la similitud es la de los prefijos capturados, y la desviación notificada así lo indica.
+- `SimHash` devuelve una huella de 64 bits sensible a la localidad calculada sobre los tokens de letras y dígitos de `body`, sin distinguir mayúsculas; un cuerpo vacío o sin tokens da como hash `0`.
+
+La longitud y la similitud se calculan sobre `Snapshot.Body`, que está limitado por el límite de cuerpo de la sonda — comprueba `Snapshot.Truncated` antes de fiarte de ellas en respuestas muy grandes.
+
+### BaselineCheckConfig
+
+Configura una comprobación de comparación con línea base.
+
+```go
+type BaselineCheckConfig struct {
+  ID          CheckID
+  Name        string
+  Description string
+  DependsOn   []CheckID
+  Baseline    BaselineSource
+  Capture     func(ctx context.Context, target Target, resource Resource, store ResultStore) (Snapshot, error)
+  Compare     BaselineComparator // nil -> CompareStatusCode
+  Timeout     time.Duration
+  Concurrency int
+}
+
+func NewBaselineCheck(cfg BaselineCheckConfig) Check
+
+// The "baseline probe": captures a Snapshot per resource and stores it as Result.Data.
+type CaptureBaselineCheckConfig struct {
+  ID          CheckID
+  Name        string
+  Description string
+  DependsOn   []CheckID // must include the check that discovers the resources
+  Capture     func(ctx context.Context, target Target, resource Resource, store ResultStore) (Snapshot, error)
+  Timeout     time.Duration
+  Concurrency int
+}
+
+func NewCaptureBaselineCheck(cfg CaptureBaselineCheckConfig) Check
+func CaptureBaselineCheck(id CheckID, name string, capture func(ctx context.Context, target Target, resource Resource, store ResultStore) (Snapshot, error)) Check // no DependsOn: set it on the returned Check
+```
+
+### GlobalBaselineSource / GlobalCapture
+
+Equivalentes `ScopeGlobal` de `BaselineSource` y de la función `Capture` — sin parámetro `Resource`, para objetivos sin dimensión por recurso.
+
+```go
+type GlobalBaselineSource func(ctx context.Context, target Target, store ResultStore) (Baseline, bool)
+type GlobalCapture func(ctx context.Context, target Target, store ResultStore) (Snapshot, error)
+
+func StaticGlobalBaseline(b Baseline) GlobalBaselineSource
+func BaselineFromGlobalCheck(id CheckID) GlobalBaselineSource
+```
+
+### GlobalBaselineCheckConfig
+
+Equivalente `ScopeGlobal` de `BaselineCheckConfig`.
+
+```go
+type GlobalBaselineCheckConfig struct {
+  ID          CheckID
+  Name        string
+  Description string
+  DependsOn   []CheckID
+  Baseline    GlobalBaselineSource
+  Capture     GlobalCapture
+  Compare     BaselineComparator // nil -> CompareStatusCode
+  Timeout     time.Duration
+}
+
+func NewGlobalBaselineCheck(cfg GlobalBaselineCheckConfig) Check
+
+type CaptureGlobalBaselineCheckConfig struct {
+  ID          CheckID
+  Name        string
+  Description string
+  DependsOn   []CheckID
+  Capture     GlobalCapture
+  Timeout     time.Duration
+}
+
+func NewCaptureGlobalBaselineCheck(cfg CaptureGlobalBaselineCheckConfig) Check
+func CaptureGlobalBaselineCheck(id CheckID, name string, capture GlobalCapture) Check
+```
+
+### Construcción de peticiones
+
+Paquete `probe`. `NewRequest` es el único punto de entrada para construir una petición HTTP saliente; sobre él se componen pequeñas funciones `RequestMutator` con nombre para dar forma a cabeceras, cookies, parámetros de consulta o credenciales.
+
+```go
+type RequestMutator func(*http.Request) error
+type RequestBuilder func(ctx context.Context) (*http.Request, error)
+
+func NewRequest(ctx context.Context, method, target string, body io.Reader, mutators ...RequestMutator) (*http.Request, error)
+
+func WithHeader(name, value string) RequestMutator
+func WithCookie(cookie *http.Cookie) RequestMutator
+func WithQuery(name, value string) RequestMutator
+```
+
+`NewRequestFromResource` (paquete raíz `harnessx`) es un atajo sobre `NewRequest` para un `Resource`, que usa `GET` por defecto cuando `Resource.Method` está vacío:
+
+```go
+func NewRequestFromResource(ctx context.Context, r Resource, mutators ...probe.RequestMutator) (*http.Request, error)
+```
+
+### Mutadores de credenciales
+
+Paquete `probe`. Un `RequestMutator` ligero por cada caso de uso real de autenticación — coloca un secreto o credencial arbitrario (un token, una clave de API, un ID de sesión, un par de basic auth, ...) en una petición saliente.
+
+```go
+func WithBearerToken(token string) RequestMutator                // Authorization: Bearer <token>
+func WithBasicAuth(username, password string) RequestMutator     // Authorization: Basic <base64>
+func WithAPIKeyHeader(name, value string) RequestMutator          // arbitrary header, e.g. X-API-Key
+func WithAPIKeyQuery(name, value string) RequestMutator           // arbitrary query param
+func WithAuthCookie(name, value string) RequestMutator            // cookie (name and value only)
+func WithFormCredential(name, value string) RequestMutator        // urlencoded form body field, switches method to POST
+```
+
+### CredentialLocation / ApplyCredential
+
+Paquete `probe`. El equivalente declarativo de los mutadores anteriores, para quienes eligen la ubicación en tiempo de ejecución.
+
+```go
+type CredentialLocation struct {
+  In     string // CredentialLocationHeader (default), CredentialLocationCookie, CredentialLocationQuery or CredentialLocationBody
+  Name   string // header/cookie/query/form-field name
+  Prefix string // value prefix, e.g. "Bearer "
+}
+
+func (l CredentialLocation) WithDefaults() CredentialLocation // Authorization: Bearer when nothing is set
+func (l CredentialLocation) Validate() error                  // rejects an unknown In
+
+func NewCredentialRequest(ctx context.Context, target, value string, loc CredentialLocation) (*http.Request, error)
+func ApplyCredential(req *http.Request, value string, loc CredentialLocation) (*http.Request, error)
+```
+
+`NewCredentialRequest` construye un `GET` contra `target` y aplica `value` en `loc`. `ApplyCredential` coloca `loc.Prefix+value` en una petición que ya hayas construido y devuelve una copia; `req` nunca se modifica y conserva su método, URL, cabeceras, cookies y cuerpo:
+
+- `header` / `query`: se define la cabecera o el parámetro de consulta indicado, sustituyendo cualquier valor existente;
+- `cookie`: la cookie se define como lo hace `WithAuthCookie`, sustituyendo cualquier cookie existente con ese nombre y conservando las demás;
+- `body`: como `WithFormCredential` — el método pasa a ser `POST` y el cuerpo se sustituye por un formulario urlencoded que solo contiene `loc.Name`.
+
+### Probe
+
+Paquete `probe`. Un `http.RoundTripper` que añade un `User-Agent` por defecto, reintenta con backoff exponencial y jitter, respeta `Retry-After` / `X-RateLimit-Reset` y puede limitar la tasa.
+
+```go
+func New(opts ...Option) *Probe
+func (p *Probe) Client() *http.Client
+func (p *Probe) RoundTrip(req *http.Request) (*http.Response, error)
+func (p *Probe) Do(req *http.Request) (*http.Response, error) // via Client(); an error, not a panic, on a nil *Probe
+
+func WithUserAgent(ua string) Option          // default for requests that set none; a caller-set User-Agent is never overridden
+func WithMaxRetries(n int) Option             // 0 = a single attempt (default 3)
+func WithRetryDelay(d time.Duration) Option   // base backoff delay, capped at 60s (default 500ms)
+func WithTransport(t http.RoundTripper) Option
+func WithTimeout(d time.Duration) Option      // timeout of Client(), retries and waits included (default 30s; 0 = none)
+func WithNoRedirects() Option                 // Client() returns 3xx responses instead of following them
+func WithCheckRedirect(fn func(req *http.Request, via []*http.Request) error) Option
+func WithRetryNonIdempotent() Option          // also retry POST/PATCH on network errors and 503
+func WithRateLimiter(l *rate.Limiter) Option  // waits before every attempt, retries included
+
+var ErrMaxRetriesExceeded error
+```
+
+Las peticiones no idempotentes solo se reintentan ante un `429`, salvo que se defina `WithRetryNonIdempotent`. Solo se reintentan los errores de red transitorios — tiempos de espera agotados, conexión reiniciada/rechazada/abortada, una tubería rota, un EOF inesperado, fallos DNS temporales; los permanentes, como un host desconocido o un certificado TLS que no se verifica, se devuelven de inmediato. Por defecto `Client()` sigue hasta 10 redirecciones, lo que oculta la respuesta 3xx y puede salir del host objetivo; usa `WithNoRedirects` o `WithCheckRedirect` para cambiarlo. `WithTimeout` limita la petición completa tal como la ve quien llama — incluidos todos los intentos, las esperas de backoff y las de `Retry-After` — y `0` lo desactiva. `RoundTrip` no modifica la petición que recibe (lee el cuerpo mediante `GetBody` cuando está definido) y envía un cuerpo vacío con longitud cero conocida en lugar de por fragmentos. `X-RateLimit-Reset` se interpreta como una marca de tiempo epoch, o como los segundos que faltan para el reinicio cuando es inferior a 10⁹.
+
+### Do / DoResponse
+
+Paquete `probe`. Envían una petición y leen la respuesta completa, con el cuerpo limitado en memoria.
+
+```go
+const DefaultMaxBodySize = 10 << 20 // 10 MiB
+
+type Response struct {
+  StatusCode int
+  Header     http.Header
+  Body       []byte
+  Duration   time.Duration
+  Truncated  bool // Body holds only the first bytes of a longer response
+}
+
+type DoOption func(*doConfig)
+func WithMaxBodySize(n int64) DoOption // n <= 0 means unlimited
+
+type Doer interface{ Do(*http.Request) (*http.Response, error) } // *http.Client and *Probe implement it
+
+func DoResponse(ctx context.Context, client Doer, req *http.Request, opts ...DoOption) (Response, error)
+func Do(ctx context.Context, client Doer, req *http.Request) (statusCode int, header http.Header, body []byte, duration time.Duration, err error)
+```
+
+`Do` está obsoleto: es `DoResponse` con el límite por defecto y sin señal de truncamiento. Usa `DoResponse`.
+
+### CaptureSnapshot
+
+Envía la petición que devuelve un `probe.RequestBuilder` mediante `probe.DoResponse`, a través de `client` (un `*probe.Probe` o un `*http.Client` normal, con su propio transporte y política de redirecciones), y devuelve la respuesta como un `Snapshot`: estado, cabeceras, cuerpo (limitado a `probe.DefaultMaxBodySize`, con `Truncated` activado si se recorta), duración y `BodyHash`. Es la pieza básica de una línea base — normalmente una petición a una ruta aleatoria y sin duda inexistente, para poder distinguir un «soft 404» genérico de una página real con `CompareSimilarity`.
+
+```go
+func CaptureSnapshot(ctx context.Context, client probe.Doer, build probe.RequestBuilder, opts ...probe.DoOption) (Snapshot, error)
+```
+
+### ProbeAndCompareBaseline
+
+Captura la petición que devuelve un `probe.RequestBuilder` (consulta [CaptureSnapshot](#capturesnapshot)) y la compara con la línea base almacenada con `baselineID`. Es útil para sondas puntuales (cambios de credenciales, manipulación de cabeceras o parámetros, comprobaciones de bypass de autenticación) que no necesitan todo el cableado de `NewBaselineCheck`.
+
+```go
+func ProbeAndCompareBaseline(ctx context.Context, client probe.Doer, build probe.RequestBuilder, store ResultStore, baselineID CheckID, comparators ...BaselineComparator) (Snapshot, bool, error)
+```
+
+Sin comparadores, solo un cambio de código de estado cuenta como desviación (`CompareStatusCode`). En caso contrario se aplican todos los comparadores y la respuesta se desvía si cualquiera de ellos notifica una observación, así que los comparadores se componen. Devuelve el `Snapshot` capturado y si se ha desviado. Construir un `Result`/`Observation` a partir de eso queda en manos de quien llama.
+
+La línea base se lee con `GetData[Snapshot]`. Si no hay ninguna almacenada, devuelve la instantánea capturada, `false` y `ErrNoBaseline` (envuelto con el ID de la comprobación), en lugar de comparar con un `Snapshot` vacío.
+
+### Check
+
+Una comprobación que ejecutar.
+
+```go
+type Check struct {
+  ID          CheckID
+  Name        string
+  Description string
+  Tags        []string
+  DependsOn   []CheckID
+  Conditions  []Condition
+
+  Findings  []Finding
+  Cost      Cost
+  Intrusive bool
+
+  Skip SkipDecision
+
+  Scope       CheckScope
+  Run         CheckFunc
+  RunResource ResourceCheckFunc
+
+  // Variants: run the same check once per variant, instead of Run/RunResource.
+  Variants           []string
+  VariantMode        VariantMode
+  RunVariant         VariantCheckFunc
+  RunResourceVariant VariantResourceCheckFunc
+  VariantTimeout     time.Duration
+  VariantConcurrency int
+
+  Timeout     time.Duration
+  Concurrency int
+
+  Internal bool
+  IdentityMode       IdentityMode
+  RequiresIdentities int
+}
+
+func (c Check) Invoke(ctx context.Context, target Target, resource *Resource, store ResultStore) (Result, error)
+
+type CheckFunc func(ctx context.Context, target Target, store ResultStore) (Result, error)
+type ResourceCheckFunc func(ctx context.Context, target Target, resource Resource, store ResultStore) (Result, error)
+```
+
+**Campos:**
+- `ID`: identificador único (obligatorio)
+- `Name` / `Description` / `Tags`: metadatos descriptivos (opcionales)
+- `DependsOn`: ID de las comprobaciones que deben terminar antes (opcional)
+- `Conditions`: la comprobación se ejecuta solo si todas son verdaderas (opcional)
+- `Findings`: los [tipos de hallazgo](#finding) que puede notificar la comprobación; vacío en las de reconocimiento. Se rellena desde el catálogo de hallazgos cuando la comprobación se construye a partir de un `CheckDef`; lo usan la cobertura, el cortocircuito y las `RunOption` de metadatos descritas más abajo
+- `Cost`: coste aproximado de una ejecución, `Requests` por recurso y un `Weight` (`WeightLight`, `WeightMedium`, `WeightHeavy`); ordena un nivel, primero las más baratas, y gobierna [`WithBudget`](#withbudget)
+- `Intrusive`: sondas que modifican estado; la comprobación se ejecuta después de las no intrusivas con las que comparte hallazgos y se omite cuando estas ya han observado todos sus hallazgos
+- `Skip`: una [`SkipDecision`](#skipdecision) que se evalúa antes de ejecutar la comprobación (opcional)
+- `Scope`: `ScopeGlobal` (por defecto) o `ScopePerResource`
+- `Run`: función que se ejecuta en las comprobaciones globales (obligatoria si `Scope == ScopeGlobal` y `Variants` está vacío)
+- `RunResource`: función que se ejecuta en las comprobaciones por recurso (obligatoria si `Scope == ScopePerResource` y `Variants` está vacío)
+- `Variants`: variantes de intento de la misma comprobación (p. ej., las combinaciones de mayúsculas de `alg: none`); si se define, se usa `RunVariant`/`RunResourceVariant` en lugar de `Run`/`RunResource`
+- `VariantMode`: `VariantsSequential` (por defecto) o `VariantsParallel` — cómo se ejecutan las `Variants`
+- `RunVariant`: función que se invoca una vez por variante (obligatoria si `Scope == ScopeGlobal` y `Variants` no está vacío)
+- `RunResourceVariant`: función que se invoca una vez por variante y por recurso (obligatoria si `Scope == ScopePerResource` y `Variants` no está vacío)
+- `VariantTimeout`: tiempo máximo de ejecución de cada variante por separado (opcional); `Timeout` sigue limitando el conjunto de variantes completo
+- `VariantConcurrency`: máximo de variantes en curso a la vez en modo `VariantsParallel` (opcional, ilimitado si es `0`)
+- `Timeout`: tiempo máximo de ejecución de cada invocación de la función de ejecución — por recurso en una comprobación por recurso, y para todo el conjunto de variantes cuando se define `Variants` (usa `VariantTimeout` para limitar cada variante). Si es `0`, se usa el valor por defecto del motor (30s, consulta [`WithDefaultTimeout`](#withdefaulttimeout))
+- `Concurrency`: máximo de recursos que se ejecutan a la vez en esta comprobación; si es `0`, se usa `WithMaxResourceConcurrency`
+- `Internal`: comprobación de infraestructura interna (descarga, línea base, contexto): se ejecuta y las comprobaciones dependientes leen su resultado, pero los reporters y el `ScanSummary` nunca la ven
+- `IdentityMode`: reparte la comprobación entre `Target.Identities`, una vez por identidad (`IdentitiesEach`) o por cada par ordenado (`IdentityPairs`); cada ejecución es un `Attempt` con sus `Identities`. No se puede combinar con `Variants`
+- `RequiresIdentities`: omite la comprobación cuando hay menos identidades configuradas
+
+`Invoke` ejecuta la comprobación una vez fuera del motor, para `resource` (o el objetivo completo cuando es `nil`), incluida la expansión en variantes con la propia configuración de variantes de la comprobación. El tiempo de espera y la recuperación de panics quedan en manos de quien llama.
+
+**Resultados por recurso.** Una comprobación `ScopePerResource` se registra una vez por recurso y se lee con `store.GetForResource(id, resourceID)`. `store.Get(id)` devuelve para ella un `Result` agregado a nivel de comprobación, disponible una vez que se han ejecutado todos los recursos: sus `Observations` son todas las observaciones de los recursos, su `Err` es el primer error de un recurso y solo está `Skipped` si se omitieron todos. `Data` y `Resources` no se agregan; léelos por recurso. Esto es lo que permite que `IfCheckPassed`, `IfCheckObserved` e `IfCheckSkipped` funcionen con una dependencia por recurso. El agregado no se cuenta en `ScanSummary`.
+
+**Concurrencia.** Una comprobación ocupa una plaza de `WithMaxConcurrency` mientras se ejecuta, también mientras una comprobación por recurso se reparte, así que puede haber hasta `WithMaxConcurrency × WithMaxResourceConcurrency` invocaciones de recursos en curso a la vez.
+
+### Finding
+
+Un tipo de hallazgo: una debilidad y su clasificación. Las comprobaciones declaran los hallazgos que pueden notificar, y cada `Observation` nombra uno en `FindingID`.
+
+```go
+type FindingID string
+
+type Finding struct {
+  ID          FindingID
+  Name        string
+  Description string
+  Link        string
+  CVSSVector  string
+  CVSSScore   float64
+  CWEID       string
+  CAPECID     string
+  OWASP       string
+  Tags        []string
+  Implies     []FindingID // findings made redundant once this one is observed
+}
+
+type FindingResult struct {
+  FindingID FindingID
+  Status    FindingStatus // FindingFound, FindingClean, FindingCovered, FindingNotTested
+  CoveredBy CheckID
+  Reason    string        // NotTestedError, NotTestedSkipped, NotTestedCancelled, NotTestedFiltered, NotTestedOverBudget
+}
+
+type FindingCoverage struct {
+  Finding   Finding
+  Status    FindingStatus // best outcome: found, then clean, covered, not tested
+  Checks    []CheckID
+  CoveredBy CheckID
+  Reason    string
+  Found, Clean, Covered, NotTested int
+}
+
+func AddRequests(ctx context.Context, n int)
+```
+
+`Result` incorpora `Findings []FindingResult`, `Requests int` (peticiones realizadas a través de `probe` o contadas con `AddRequests`), `CoveredBy CheckID` y `ShortCircuit ShortCircuitOutcome` (`skipped`, `would-skip`, `would-skip-missed`). `ScanSummary` incorpora `Coverage []FindingCoverage`, `Requests`, `ShortCircuit` y `Budget`.
+
+Una `Observation` con `Informational` activado es una nota: no necesita `FindingID`, nunca cuenta un hallazgo como encontrado y no hace que `Result.Status` sea failed. El motor rellena el `FindingID` vacío de una observación cuando su comprobación declara un solo hallazgo, y descarta con `ErrUndeclaredFinding` (en `Result.Err`) una observación que nombre un hallazgo no declarado, o ninguno cuando hay varios declarados. `Run` falla con `ErrConflictingFinding` cuando dos comprobaciones declaran un mismo ID con definiciones distintas.
+
+### SkipDecision
+
+Decide en tiempo de ejecución si se omite una comprobación o uno de sus recursos. El valor cero nunca omite.
+
+```go
+func SkipAlways(reason string) SkipDecision
+func SkipWhen(fn func(ctx context.Context, target Target, store ResultStore) string) SkipDecision
+func SkipResourceWhen(fn func(ctx context.Context, target Target, resource Resource, store ResultStore) string) SkipDecision
+```
+
+`fn` devuelve un motivo no vacío para omitir, o `""` para ejecutar. `SkipResourceWhen` se evalúa una vez por recurso de una comprobación `ScopePerResource` en lugar de una vez por comprobación. Consulta [Decisiones de omisión](/es/docs/harnessx/guides/skip-decisions/).
+
+### CheckDef
+
+Paquete `checkdef` (`github.com/cerberauth/harnessx/checkdef`). Metadatos declarativos de un `Check` — todo salvo el comportamiento — leídos de un archivo de definición YAML, TOML o JSON embebido en lugar de montarlos a mano en Go. Se mantiene fuera del paquete raíz para que el motor principal no dependa de un analizador de YAML/TOML; solo quienes importan `checkdef` incorporan uno.
+
+```go
+type CheckDef struct {
+  ID          string
+  Name        string
+  Description string
+  Tags        []string
+  DependsOn   []string
+  Findings    []string // finding IDs, resolved against a Catalog
+  Cost        CostDef  // requests, weight
+  Intrusive   bool
+  Internal    bool
+  Extra       map[string]any // def-specific fields this package doesn't model yet, nested under "extra"
+}
+
+func (d CheckDef) DependsOnIDs() []harnessx.CheckID
+func (d CheckDef) FindingDefs() []FindingDef // attached by Catalog.Resolve
+
+// Copy-and-set helpers, each returning a modified CheckDef:
+func (d CheckDef) WithName(name string) CheckDef
+func (d CheckDef) WithDescription(description string) CheckDef
+func (d CheckDef) WithTags(tags ...string) CheckDef
+func (d CheckDef) WithDependsOn(ids ...string) CheckDef
+func (d CheckDef) WithFindings(ids ...string) CheckDef
+func (d CheckDef) WithCost(requests int, weight harnessx.Weight) CheckDef
+func (d CheckDef) WithIntrusive(intrusive bool) CheckDef
+func (d CheckDef) WithExtra(extra map[string]any) CheckDef
+
+// Validate reports every problem at once: an empty id, an empty or
+// self-referencing depends_on entry, an empty or repeated finding, an empty
+// tag, an unknown cost weight or a negative cost.
+func (d CheckDef) Validate() error
+
+func ParseCheckDefYAML(data []byte) (CheckDef, error)
+func ParseCheckDefTOML(data []byte) (CheckDef, error)
+func ParseCheckDefJSON(data []byte) (CheckDef, error)
+
+func MustParseCheckDefYAML(pkg string, data []byte) CheckDef
+func MustParseCheckDefTOML(pkg string, data []byte) CheckDef
+func MustParseCheckDefJSON(pkg string, data []byte) CheckDef
+```
+
+Las funciones `Parse*` son estrictas: una clave desconocida (una errata como `depend_on` en vez de `depends_on`) es un error en lugar de un campo descartado en silencio, el JSON con datos sobrantes se rechaza y el resultado debe pasar `Validate`. Los campos libres van bajo `extra`.
+
+Cada `MustParse*` es la función `Parse*` que provoca un panic, con el prefijo `pkg`, ante una entrada mal formada o no válida — las definiciones normalmente se leen una sola vez en `init()` desde un archivo embebido con `//go:embed`, así que una definición errónea es un fallo de compilación y no algo de lo que recuperarse en tiempo de ejecución.
+
+`NewCheck` y compañía copian `Tags`, así que cambiar las etiquetas de una comprobación no cambia el `CheckDef` ni otras comprobaciones construidas a partir de él.
+
+### FindingDef y Catalog
+
+Paquete `checkdef`. Las definiciones de hallazgos viven en sus propios archivos, uno por hallazgo, y se cargan en un `Catalog` contra el que se resuelven las definiciones de comprobaciones.
+
+```go
+type FindingDef struct {
+  ID, Name, Description, Link string
+  CVSSVector string
+  CVSSScore  float64
+  CWEID, CAPECID, OWASP string
+  Tags    []string
+  Implies []string
+}
+
+func (d FindingDef) Validate() error     // id, name and cwe_id required; score matches the vector; implies sane
+func (d FindingDef) ValidateCVSS() error // cvss_score is cvss.Score(cvss_vector)
+func (d FindingDef) Finding() harnessx.Finding
+
+func ParseFindingDefYAML(data []byte) (FindingDef, error)
+func ParseFindingDefTOML(data []byte) (FindingDef, error)
+func ParseFindingDefJSON(data []byte) (FindingDef, error)
+
+func NewCatalog(defs ...FindingDef) (*Catalog, error)
+func LoadCatalog(fsys fs.FS, pattern string) (*Catalog, error) // by extension: .yaml/.yml, .json, .toml
+func MustLoadCatalog(pkg string, fsys fs.FS, pattern string) *Catalog
+
+func (c *Catalog) Get(id string) (FindingDef, bool)
+func (c *Catalog) All() []FindingDef
+func (c *Catalog) Merge(others ...*Catalog) (*Catalog, error) // an ID defined twice is an error
+func (c *Catalog) MustMerge(pkg string, others ...*Catalog) *Catalog
+func (c *Catalog) Validate() error // implies only names known findings
+func (c *Catalog) Resolve(def CheckDef) (CheckDef, error)
+func (c *Catalog) MustResolve(pkg string, def CheckDef) CheckDef
+func (c *Catalog) MustParseCheckDefYAML(pkg string, data []byte) CheckDef
+```
+
+`NewCheck` provoca un panic ante un `CheckDef` cuyos hallazgos no se hayan resuelto.
+
+### NewCheck / NewResourceCheck
+
+Paquete `checkdef`. Construyen un `harnessx.Check` a partir de un `CheckDef` más una función de ejecución, conectando por ti `ID`/`Name`/`Description`/`Tags`/`DependsOn`/`Findings`/`Cost`/`Intrusive`. `NewCheck` define `Scope: ScopeGlobal`; `NewResourceCheck` define `Scope: ScopePerResource`.
+
+```go
+func NewCheck(def CheckDef, run harnessx.CheckFunc, opts ...Option) harnessx.Check
+func NewResourceCheck(def CheckDef, run harnessx.ResourceCheckFunc, opts ...Option) harnessx.Check
+```
+
+**Opciones** (todo lo de `harnessx.Check` que no aportan ya `CheckDef` o la función de ejecución):
+
+```go
+func WithSkip(s harnessx.SkipDecision) Option
+func WithConditions(c ...harnessx.Condition) Option
+func WithTimeout(d time.Duration) Option
+func WithConcurrency(n int) Option // meaningful on NewResourceCheck / NewVariantResourceCheck only
+func WithVariants(variants ...string) Option
+func WithVariantMode(mode harnessx.VariantMode) Option // default VariantsSequential
+func WithVariantTimeout(d time.Duration) Option        // bounds each variant on its own
+func WithVariantConcurrency(n int) Option              // cap on parallel variants
+```
+
+### NewVariantCheck / NewVariantResourceCheck
+
+Paquete `checkdef`. El mismo cableado que `NewCheck` / `NewResourceCheck`, pero la función de ejecución recibe un `variant string` y se invoca una vez por cada entrada pasada a `WithVariants(...)` — consulta [Attempt / VariantMode](#attempt--variantmode).
+
+```go
+func NewVariantCheck(def CheckDef, run harnessx.VariantCheckFunc, opts ...Option) harnessx.Check
+func NewVariantResourceCheck(def CheckDef, run harnessx.VariantResourceCheckFunc, opts ...Option) harnessx.Check
+```
+
+### Condition
+
+Un predicado que determina si una comprobación debe ejecutarse, evaluado contra los resultados de los niveles de dependencias anteriores. Una comprobación solo se ejecuta si todas sus `Conditions` son verdaderas.
+
+```go
+type Condition func(store ResultStore) bool
+```
+
+**Constructores:**
+- `IfCheckPassed(CheckID)` — ejecutar si la comprobación se ejecutó, no se omitió, no devolvió ningún error y no produjo observaciones
+- `IfCheckObserved(CheckID)` — ejecutar si la comprobación produjo al menos una observación
+- `IfCheckSkipped(CheckID)` — ejecutar si la comprobación se omitió
+- `All(...Condition)` — todas las condiciones deben ser verdaderas
+- `Any(...Condition)` — al menos una debe ser verdadera
+- `Not(Condition)` — niega una condición
+
+Los tres constructores `IfCheck*` son falsos cuando no hay ningún resultado registrado para la comprobación. En una comprobación `ScopePerResource` usan su resultado agregado (consulta [Check](#check)): `IfCheckPassed` solo se cumple si pasaron todos los recursos, `IfCheckObserved` si algún recurso observó algo, `IfCheckSkipped` si se omitieron todos.
+
+### ResultStore
+
+Vista de solo lectura de los resultados registrados hasta el momento. Las decisiones de omisión, las condiciones y las funciones de ejecución reciben una instantánea tomada al comenzar su nivel de dependencias, así que solo ven los resultados de los niveles anteriores.
+
+```go
+type ResultStore interface {
+  Get(id CheckID) (Result, bool)                                // a check's result; the aggregate for a per-resource check
+  GetForResource(id CheckID, resourceID string) (Result, bool)  // a per-resource check's result for one resource
+  Observations() []Observation                                  // every observation so far, unordered, each counted once
+  Resources() []Resource                                        // every resource discovered so far
+}
+```
+
+### Funciones auxiliares de Result
+
+```go
+func ResultData(id CheckID, data any) Result // Result carrying data
+func DataResult(data any) Result             // same without an ID; the engine sets CheckID anyway
+func Skip(id CheckID, reason string) Result  // a skipped Result
+
+func DataAs[T any](r Result) (T, bool)
+func GetData[T any](store ResultStore, id CheckID) (T, bool) // false for a missing result or a different type; a per-resource check's aggregate has no Data
+func ResourceDataAs[T any](resource Resource) (T, bool)
+```
+
+### StaticResultStore
+
+Un `ResultStore` de prueba para tests: carga los resultados que debe ver una decisión de omisión o una condición sin ejecutar el motor.
+
+```go
+func NewStaticResultStore(results ...Result) *StaticResultStore // keyed by each Result's CheckID
+func (s *StaticResultStore) WithResources(resources ...Resource) *StaticResultStore
+```
+
+Un `Result` con `ResourceID` se carga como el resultado de ese recurso en una comprobación por recurso y es lo que devuelve `GetForResource(id, resourceID)`; `Get(id)` devuelve entonces la agregación de esos resultados, como hace el motor. Un `Result` sin `ResourceID` responde a `Get`, y `GetForResource` recurre a él para un recurso sin resultado propio. `Observations()` se ordena por ID de comprobación y después por ID de recurso. `Resources()` devuelve lo que cargó `WithResources`.
+
+### RunVariants
+
+Ejecuta `fn` una vez por variante y combina los desenlaces en un solo `Result`, como hace el motor con una comprobación con `Variants`. Para código que envuelve comprobaciones con variantes fuera del motor.
+
+```go
+func RunVariants(ctx context.Context, variants []string, mode VariantMode, fn func(context.Context, string) (Result, error)) Result
+```
+
+- `Attempts` contiene un `Attempt` por variante, en el orden de `variants`.
+- `Observations` y `Resources` son los slices de los intentos concatenados en ese orden; una observación con `Variant` vacío recibe el nombre de su variante.
+- `Err` es el primer error no nil de los intentos según el orden de `variants` (no el orden de finalización). Una variante que falla no detiene a las demás.
+- `Skipped` solo se activa cuando todas las variantes devolvieron un `Result` omitido, con el `SkipReason` de la primera; en caso contrario la comprobación cuenta como ejecutada.
+- Un panic en `fn` se recupera en el `Err` de ese intento como un `*ScanError`.
+- Si se cancela `ctx`, las variantes que no han empezado no se ejecutan; cada una se registra como un intento cuyo `Err` es `ctx.Err()`.
+- `Result.Data` no se define; el `Data` de cada intento se queda en su `Attempt`.
+
+`AggregateAttempts(attempts []Attempt) Result` combina los intentos del mismo modo.
+
+### embed
+
+Envuelve las comprobaciones de un paquete de comprobaciones para un motor anfitrión. Consulta la [guía de paquetes de comprobaciones](/es/docs/harnessx/guides/check-packs/).
+
+```go
+type ContextFunc func(ctx context.Context, target harnessx.Target, resource *harnessx.Resource) (any, error)
+
+type Options struct {
+  Scope     harnessx.CheckScope
+  Prefix    string
+  Rename    func(harnessx.CheckID) harnessx.CheckID
+  Context   ContextFunc
+  ContextID harnessx.CheckID
+  Resource  func(target harnessx.Target) harnessx.Resource
+  DependsOn []harnessx.CheckID
+  Skip      harnessx.SkipDecision
+}
+
+func Checks(pack []harnessx.Check, opts Options) ([]harnessx.Check, error)
+func MustChecks(pack []harnessx.Check, opts Options) []harnessx.Check
+func Select(pack []harnessx.Check, ids ...harnessx.CheckID) ([]harnessx.Check, error)
+```
+
+### callback
+
+Confirmación de interacciones fuera de banda. Consulta la [guía de callbacks fuera de banda](/es/docs/harnessx/guides/callback/).
+
+```go
+type Collector interface {
+  NewToken(checkID, resourceID string) (url, id string)
+  Received(ctx context.Context, id string) (Hit, bool)
+  Handle(id string, h http.Handler) error
+  Close() error
+}
+
+type Hit struct {
+  ID, CheckID, ResourceID string
+  Time                    time.Time
+  RemoteAddr, Method, Path string
+  Header                  http.Header
+  Body                    []byte
+  BodyTruncated           bool
+}
+
+func Listen(ctx context.Context, opts ListenerOptions) (*Listener, error)
+func NewPoller(opts PollerOptions) *Poller
+func WaitReceived(ctx context.Context, c Collector, id string, timeout time.Duration) (Hit, bool)
+```
+
+### ScanSummary
+
+Resumen de los resultados del escaneo, devuelto por `Run` / `RunScenario` y pasado a `Reporter.OnScanComplete`.
+
+```go
+type ScanSummary struct {
+  Target       Target
+  TotalChecks  int // scheduled checks; a per-resource check counts once
+  Executed     int // executions that did not fail or skip; a per-resource check counts once per resource
+  Skipped      int // skip decisions, unmet conditions, and results that report Skipped (such as Skip(...))
+  Failed       int // executions whose Result.Err is non-nil
+  Observations []Observation
+  Results      []Result // ordered by dependency level, then check ID, then resource ID
+  Duration     time.Duration
+  Err          error
+}
+```
+
+### Reporter
+
+Interfaz de callbacks para seguir el progreso del escaneo. Las comprobaciones de un nivel de dependencias se ejecutan de forma concurrente, así que `OnCheckStart` y `OnCheckComplete` pueden llamarse desde varias goroutines a la vez; las implementaciones deben ser seguras para el uso concurrente.
+
+```go
+type Reporter interface {
+  OnScanStart(target Target, totalChecks int)
+  OnCheckStart(check Check, target Target, resource *Resource)
+  OnCheckComplete(result Result)
+  OnScanComplete(summary ScanSummary)
+}
+```
+
+Una comprobación omitida se notifica solo con `OnCheckComplete`, sin un `OnCheckStart` previo. Una comprobación por recurso se notifica una vez por recurso, con `resource` definido.
+
+**Implementaciones:**
+- `reporters.NoopReporter` — no hace nada (útil como base para embeber)
+- `reporters.TextReporter` — `NewTextReporter(w io.Writer)`: una línea legible por cada comprobación terminada, sus observaciones sangradas debajo y un resumen
+- `reporters.JSONReporter` — `NewJSONReporter(w io.Writer)`: JSON Lines con eventos `scan_start`, `check_complete` y `scan_complete`
+- `reporters.OTelReporter` — emite spans y métricas mediante OpenTelemetry (`github.com/cerberauth/harnessx/reporters`)
+
+`TextReporter` y `JSONReporter` son seguros para el uso concurrente, y un método `Err()` devuelve el primer error de escritura; un error de escritura nunca interrumpe el escaneo.
+
+### ResourcePlanReporter
+
+Extensión opcional de `Reporter`. Un reporter que además la implemente averigua entre cuántos recursos se reparte cada comprobación `ScopePerResource` — suficiente, junto con el `totalChecks` de `OnScanStart`, para dimensionar una barra de progreso.
+
+```go
+type ResourcePlanReporter interface {
+  OnResourcesDiscovered(check Check, resources int)
+}
+```
+
+Se llama una vez por cada comprobación por recurso, justo antes de su primera ejecución; no se llama cuando la comprobación se omite por falta de recursos. Las llamadas pueden solaparse entre sí y con otros métodos de `Reporter`.
+
+### OTelReporter
+
+```go
+// reporters sub-package
+func NewOTelReporter(ctx context.Context, tracer trace.Tracer, meter metric.Meter, opts ...OTelOption) (*OTelReporter, error)
+
+type OTelOption func(*otelConfig)
+
+func WithPrefix(prefix string) OTelOption
+```
+
+Métricas: `{prefix}.check.duration`, `{prefix}.check.executions`, `{prefix}.observations`, `{prefix}.scan.duration` (prefijo por defecto: `"harnessx"`). `NewOTelReporter` devuelve un error si no se puede crear un instrumento.
+
+Los spans forman un árbol: un span `{prefix}.scan`, iniciado en `OnScanStart` con `target.url` / `target.host` y finalizado en `OnScanComplete` con los totales, es el padre de un span `{prefix}.check` por cada ejecución de comprobación. Una comprobación omitida nunca empieza, así que no tiene span; se registra como un evento `check.skipped` (`check.id`, `resource.id`, `check.skip_reason`) en el span del escaneo. Un escaneo que falla antes de empezar (por ejemplo con `ErrNoChecks`) recibe igualmente un span de escaneo con el error.
+
+Un reporter mantiene un solo span de escaneo a la vez, y los spans de comprobación se identifican por comprobación y recurso, así que usa un reporter por cada escaneo concurrente; puede reutilizarse en escaneos que se ejecutan uno tras otro.
+
+### ScanError
+
+Registra una comprobación fallida — normalmente un panic recuperado — y se guarda en `Result.Err`. En un panic recuperado, `Stack` contiene la pila de la goroutine y `CheckID` apunta a la comprobación que falla (también si el panic ocurre dentro de una variante de una comprobación con `Variants`).
+
+```go
+type ScanError struct {
+  CheckID CheckID
+  Cause   error
+  Stack   []byte
+}
+
+func (e *ScanError) Error() string
+func (e *ScanError) Unwrap() error
+```
+
+**Errores centinela**, devueltos (normalmente envueltos con el ID de la comprobación causante) por `Engine.Run` y `Engine.RunScenario`; compruébalos con `errors.Is`:
+
+```go
+var (
+  ErrCycleDetected     // circular dependency found
+  ErrDuplicateCheckID  // two checks have the same ID
+  ErrUnknownDependency // dependency not registered (or removed by WithExclude)
+  ErrNoChecks          // no check left to run
+  ErrUnknownCheckID    // WithOnly names an ID that matches no check
+)
+
+// Returned by ProbeAndCompareBaseline:
+var ErrNoBaseline error // nothing is stored under the baseline check's ID
+```
+
+### Engine
+
+El motor de orquestación principal. Es seguro para llamadas concurrentes a `Run` / `RunScenario`, incluido un `RunScenario` lanzado desde dentro de una comprobación sobre el mismo motor.
+
+```go
+type Engine struct {
+  // Private fields
+}
+```
+
+**Métodos:**
+
+#### New
+
+Crea un motor nuevo.
+
+```go
+func New(opts ...Option) *Engine
+```
+
+Las comprobaciones pasadas con `WithChecks` se registran de inmediato. `New` no puede devolver un error de registro como un ID duplicado, así que lo devuelve `Run` (y no ejecuta nada) — usa `Register` para verlo al momento.
+
+**Ejemplo:**
+```go
+engine := harnessx.New(
+  harnessx.WithMaxConcurrency(4),
+  harnessx.WithReporters(myReporter, otherReporter),
+)
+```
+
+#### Register
+
+Registra una o varias comprobaciones.
+
+```go
+func (e *Engine) Register(checks ...Check) error
+```
+
+**Devuelve:**
+- `ErrDuplicateCheckID`, envuelto con el ID, si ya hay registrada una comprobación con el mismo ID o este se repite en `checks`.
+- un error que nombra la comprobación si no puede ejecutarse: un `Scope` desconocido, una decisión de omisión por recurso (`SkipResourceWhen`) en una comprobación `ScopeGlobal`, o ninguna función de ejecución para su `Scope` y sus `Variants`.
+
+El registro es todo o nada: no se añade ninguna comprobación de `checks` cuando se rechaza alguna. Las dependencias desconocidas y los ciclos abarcan varias comprobaciones, así que los notifica `Run`; sus errores nombran la comprobación y la dependencia que falta, o las comprobaciones que no se han podido ordenar.
+
+**Ejemplo:**
+```go
+err := engine.Register(check1, check2)
+if err != nil {
+  panic(err)
+}
+```
+
+#### Run
+
+Ejecuta todas las comprobaciones registradas contra un objetivo, opcionalmente reducidas para esta llamada mediante `RunOption`.
+
+```go
+func (e *Engine) Run(ctx context.Context, target Target, opts ...RunOption) (ScanSummary, error)
+```
+
+**Devuelve:**
+- `ScanSummary` con los recuentos de comprobaciones ejecutadas, fallidas y omitidas. Se devuelve junto con cualquier error, y `Reporter.OnScanComplete` se llama siempre.
+- `ErrNoChecks` si no queda ninguna comprobación que ejecutar
+- `ErrUnknownCheckID`, con los ID, si `WithOnly` nombra una comprobación que no existe
+- `ErrDuplicateCheckID`, `ErrUnknownDependency` o `ErrCycleDetected` para un grafo no válido — incluidos `ErrUnknownDependency` si `WithOnly`/`WithExclude` elimina una comprobación de la que depende otra seleccionada, y `ErrDuplicateCheckID` para un duplicado entre las comprobaciones de `WithChecks` pasadas a `New`
+- los mismos errores de comprobación no válida que `Register`, para las comprobaciones que nunca pasaron por él (las de un `Scenario`)
+- el error del contexto si se cancela `ctx`
+
+Una comprobación que falla o provoca un panic no hace que `Run` devuelva un error: se cuenta en `ScanSummary.Failed` y su error está en su `Result`.
+
+**Ejemplo:**
+```go
+ctx := context.Background()
+summary, err := engine.Run(ctx, target)
+if err != nil {
+  println("Scan error:", err)
+}
+
+// Only run these checks this time.
+summary, err = engine.Run(ctx, target, harnessx.WithOnly("auth-check", "schema-check"))
+
+// Run everything except these.
+summary, err = engine.Run(ctx, target, harnessx.WithExclude("slow-check"))
+```
+
+#### RunScenario
+
+Ejecuta las comprobaciones de un `Scenario` en lugar de las registradas, con los límites de concurrencia y el tiempo de espera por defecto del motor. No lee ni modifica las comprobaciones registradas en el motor. Las `RunOption` reducen `scenario.Checks` exactamente igual que reducen las comprobaciones registradas en `Run`.
+
+```go
+func (e *Engine) RunScenario(ctx context.Context, target Target, scenario Scenario, opts ...RunOption) (ScanSummary, error)
+
+type Scenario struct {
+  ID          string
+  Name        string
+  Description string
+  Tags        []string
+  Checks      []Check
+  Reporters   []Reporter // when non-empty, used instead of the engine's reporters for this call
+}
+```
+
+Consulta [Escenarios](/es/docs/harnessx/guides/scenarios/).
+
+## Opciones de ejecución
+
+### WithRunReporters
+
+Da a una llamada a `Run` o `RunScenario` sus propios reporters, que sustituyen a los del motor (`WithReporters`) y, en `RunScenario`, a `Scenario.Reporters`. Si se llama más de una vez, se añaden a la lista.
+
+```go
+func WithRunReporters(reporters ...Reporter) RunOption
+```
+
+### WithOnly
+
+Restringe una llamada a `Run` a los ID de comprobación indicados.
+
+```go
+func WithOnly(ids ...CheckID) RunOption
+```
+
+`Run` y `RunScenario` devuelven `ErrUnknownCheckID` (con los ID) si un ID no coincide con ninguna comprobación, así que una errata no puede seleccionar nada en silencio.
+
+### WithExclude
+
+Elimina de una llamada a `Run` los ID de comprobación indicados. Prevalece sobre `WithOnly` si un ID aparece en ambos — también sobre la incorporación de dependencias de los filtros de metadatos siguientes.
+
+```go
+func WithExclude(ids ...CheckID) RunOption
+```
+
+### Filtros de metadatos
+
+Seleccionan comprobaciones por sus metadatos de seguridad en lugar de por ID. Todos se combinan con AND entre sí y con `WithOnly`. Una comprobación de la que depende (`DependsOn`) otra seleccionada se mantiene aunque no pase el filtro, para que el grafo de dependencias siga siendo válido; solo `WithExclude` elimina una dependencia.
+
+```go
+func WithFilter(keep func(Check) bool) RunOption // arbitrary predicate
+
+func WithMinCVSSScore(min float64) RunOption      // CVSSScore >= min
+func WithMaxCVSSScore(max float64) RunOption      // CVSSScore <= max
+func WithCVSSScoreRange(min, max float64) RunOption
+
+func WithCVSSVector(vectors ...string) RunOption  // case-insensitive, any of
+func WithCWEID(ids ...string) RunOption           // case-insensitive, any of
+func WithCAPECID(ids ...string) RunOption         // case-insensitive, any of
+func WithOWASP(ids ...string) RunOption           // case-insensitive, any of
+func WithFindingID(ids ...FindingID) RunOption
+func WithoutIntrusive() RunOption
+```
+
+Cada opción de metadatos mantiene una comprobación cuando al menos uno de sus hallazgos coincide.
+
+### WithShortCircuit
+
+```go
+func WithShortCircuit(mode ShortCircuitMode) RunOption // ShortCircuitOff (default), ShortCircuitShadow, ShortCircuitOn
+```
+
+Con `ShortCircuitOn`, una comprobación se omite, con `CoveredBy` definido y sus hallazgos como `covered`, cuando ninguna otra depende de ella y todos los hallazgos que puede notificar ya se han observado, o están implícitos en un hallazgo observado, para el mismo recurso y las mismas identidades por una comprobación que terminó antes de que esta empezara. Las comprobaciones de un nivel que comparten hallazgos se ejecutan una tras otra, primero las más baratas y después por ID. `ShortCircuitShadow` ejecuta todas las comprobaciones y registra `would-skip` o `would-skip-missed` en `Result.ShortCircuit`.
+
+### WithBudget
+
+```go
+func WithBudget(requests int) RunOption
+```
+
+Limita las peticiones de una ejecución. Al inicio de cada nivel, las comprobaciones se ordenan por hallazgos no cubiertos por petición estimada y se mantienen mientras el presupuesto restante lo permita; las comprobaciones de las que dependen otras y las que no tienen hallazgos se ejecutan siempre. Las demás se omiten con `SkipReasonOverBudget` y sus hallazgos quedan como `not_tested: over_budget`.
+
+`FilterChecks` aplica opciones de ejecución a un slice de comprobaciones igual que `Run` y devuelve las comprobaciones que se ejecutarían, dependencias incluidas:
+
+```go
+func FilterChecks(checks []Check, opts ...RunOption) []Check
+```
+
+```go
+// Critical-only sweep, dependencies pulled in automatically.
+summary, err := engine.Run(ctx, target, harnessx.WithMinCVSSScore(9.0))
+
+// Everything mapped to a specific OWASP API category or CWE.
+summary, err := engine.Run(ctx, target,
+    harnessx.WithOWASP("API2:2023"),
+    harnessx.WithCWEID("CWE-287", "CWE-345"),
+)
+```
+
+## Opciones
+
+### WithMaxConcurrency
+
+Define el máximo de comprobaciones concurrentes por nivel de dependencias. El límite se aplica a cada llamada a `Run` / `RunScenario` por separado; no se comparte entre llamadas al mismo motor.
+
+```go
+func WithMaxConcurrency(n int) Option
+```
+
+**Por defecto:** `runtime.NumCPU()`. Los valores no positivos se ignoran.
+
+### WithMaxResourceConcurrency
+
+Define el máximo de recursos concurrentes por cada comprobación por recurso. `Check.Concurrency` lo sustituye para una comprobación concreta.
+
+```go
+func WithMaxResourceConcurrency(n int) Option
+```
+
+**Por defecto:** `runtime.NumCPU()`. Los valores no positivos se ignoran.
+
+Una comprobación por recurso conserva su plaza de `WithMaxConcurrency` mientras se reparte, así que pueden ejecutarse hasta `WithMaxConcurrency × WithMaxResourceConcurrency` invocaciones de recursos a la vez.
+
+### WithReporters
+
+Define uno o varios reporters. Los usan `Run` y las llamadas a `RunScenario` cuyo `Scenario.Reporters` está vacío. Cada reporter recibe todos los callbacks.
+
+```go
+func WithReporters(reporters ...Reporter) Option
+```
+
+**Por defecto:** ningún reporter.
+
+### WithDefaultTimeout
+
+Define el tiempo de espera que se aplica a las comprobaciones que dejan `Check.Timeout` a cero.
+
+```go
+func WithDefaultTimeout(d time.Duration) Option
+```
+
+**Por defecto:** `30s`. Los valores no positivos se ignoran.
+
+### WithResourceMerge
+
+Elige qué ocurre cuando una comprobación descubre un recurso cuyo `ID` ya se conoce. El recurso nunca se añade dos veces, así que las comprobaciones por recurso se ejecutan una vez por ID; la función de combinación decide qué versión se conserva.
+
+```go
+type ResourceMergeFunc func(existing, incoming Resource) Resource
+
+func KeepFirstResource(existing, _ Resource) Resource  // default
+func KeepLastResource(_, incoming Resource) Resource
+func WithResourceMerge(fn ResourceMergeFunc) Option    // nil is ignored
+```
+
+Las comprobaciones de un mismo nivel de dependencias se ejecutan de forma concurrente, así que cuál de sus versiones es la «última» no es determinista; haz que una comprobación dependa de la otra para fijar el orden.
+
+### WithChecks
+
+Registra comprobaciones al crear el motor. `New` no puede devolver un error de registro como un ID duplicado, así que lo devuelve `Run` y no ejecuta nada; usa `Register` para verlo al momento.
+
+```go
+func WithChecks(checks ...Check) Option
+```
+
+## Flujo de ejecución
+
+1. **Validación**: comprueba duplicados, dependencias que faltan y ciclos
+2. **Ordenación topológica**: ordena las comprobaciones en niveles de dependencias con el algoritmo de Kahn
+3. **Ejecución de niveles**: en cada nivel:
+   - Toma una instantánea de los resultados anteriores
+   - Ejecuta en paralelo las comprobaciones independientes (limitado por `MaxConcurrency`)
+   - Espera a que termine el nivel
+4. **Comprobaciones por recurso**: en las comprobaciones con `ScopePerResource`:
+   - Para cada recurso de las dependencias:
+     - Ejecuta la comprobación (limitado por `MaxResourceConcurrency`)
+5. **Callbacks**: llama al reporter en cada inicio y finalización, y después al completarse el escaneo
+
+## Gestión de errores
+
+### Panics
+
+Si una comprobación provoca un panic, este se recupera y se registra como un `*ScanError` en el `Result.Err` de esa comprobación (y, en una variante, en su `Attempt.Err`). La comprobación cuenta como fallida y el escaneo continúa; `Run` no devuelve ningún error por ello.
+
+### Tiempos de espera
+
+Cada invocación de la función de ejecución de una comprobación tiene su propio tiempo de espera: `Check.Timeout`, o el valor por defecto del motor si es cero. El contexto pasado a la función se cancela cuando expira; una función que lo respete y devuelva `ctx.Err()` falla con `context.DeadlineExceeded`, y el escaneo continúa. Una comprobación con `Variants` comparte un único tiempo de espera entre todas sus variantes.
+
+### Cancelación del contexto
+
+Si se cancela el contexto raíz, se cancelan las comprobaciones en curso y no empieza ningún nivel más. El escaneo devuelve el error del contexto junto con el `ScanSummary`, en el que cada comprobación que no llegó a ejecutarse queda registrada como omitida con el motivo `"scan cancelled"`, de modo que `Executed + Skipped + Failed` sigue contabilizándolas todas.
+
+## Patrones habituales
+
+### Comprobar si el escaneo tuvo éxito
+
+```go
+summary, err := engine.Run(ctx, target)
+if err != nil {
+  panic(err)
+}
+
+if summary.Failed > 0 {
+  println("Issues found!")
+}
+```
+
+### Recoger observaciones
+
+```go
+summary, err := engine.Run(ctx, target)
+if err != nil {
+  return err
+}
+for _, o := range summary.Observations {
+  fmt.Printf("%s: %s\n", o.CheckID, o.Title)
+}
+```
+
+O, para recibirlas a medida que terminan las comprobaciones, implementa `Reporter.OnCheckComplete` (protegiendo el estado compartido con un mutex, ya que las comprobaciones se ejecutan de forma concurrente).
+
+### Limitar la duración de todo el escaneo
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+defer cancel()
+
+summary, err := engine.Run(ctx, target)
+```

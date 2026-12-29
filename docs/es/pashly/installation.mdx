@@ -1,0 +1,130 @@
+---
+title: Instalación
+description: Instala Pashly con Homebrew, Scoop, winget, Chocolatey, Snap, un paquete Linux, Docker, Go o un binario publicado.
+sidebar:
+  order: 3
+---
+
+import { Tabs, TabItem } from '@/components/docs'
+
+Pashly es un único binario estático. Las versiones se publican en [GitHub](https://github.com/cerberauth/pashly/releases) para Linux, macOS y Windows.
+
+<Tabs>
+  <TabItem label="Homebrew">
+
+```sh
+brew install cerberauth/tap/pashly
+```
+
+  </TabItem>
+  <TabItem label="Scoop">
+
+```sh
+scoop bucket add cerberauth https://github.com/cerberauth/scoop-bucket.git
+scoop install pashly
+```
+
+  </TabItem>
+  <TabItem label="WinGet">
+
+```sh
+winget install CerberAuth.pashly
+```
+
+  </TabItem>
+  <TabItem label="Chocolatey">
+
+```sh
+choco install pashly
+```
+
+  </TabItem>
+  <TabItem label="Snap">
+
+```sh
+sudo snap install pashly
+```
+
+El snap está confinado de forma estricta y solo lee archivos de tu directorio personal.
+
+  </TabItem>
+  <TabItem label="Paquetes de Linux">
+
+Los paquetes `.deb`, `.rpm`, `.apk` y de Arch Linux se adjuntan a cada [versión en GitHub](https://github.com/cerberauth/pashly/releases). En Arch Linux, el paquete `pashly-bin` también está en el AUR.
+
+```sh
+sudo dpkg -i pashly_<version>_amd64.deb
+sudo rpm -i pashly-<version>-1.x86_64.rpm
+```
+
+  </TabItem>
+  <TabItem label="Docker">
+
+```sh
+docker run --rm -i ghcr.io/cerberauth/pashly generate
+```
+
+La imagen también se publica en Docker Hub como `cerberauth/pashly`. Consulta [Docker](#docker).
+
+  </TabItem>
+  <TabItem label="Binario">
+
+Descarga el archivo para tu plataforma desde la [página de versiones](https://github.com/cerberauth/pashly/releases), extráelo y mueve el binario `pashly` a tu `PATH`.
+
+  </TabItem>
+  <TabItem label="Go">
+
+```sh
+go install github.com/cerberauth/pashly@latest
+```
+
+  </TabItem>
+</Tabs>
+
+## Verificar la instalación
+
+```sh
+pashly --version
+pashly generate
+```
+
+## Docker
+
+La imagen se construye `FROM` una base distroless y se ejecuta como un usuario no root. Su entrypoint es `pashly`, así que los argumentos del comando son los argumentos de Pashly.
+
+Las contraseñas se leen de la entrada estándar, así que mantén `-i` y no uses `-t`:
+
+```sh
+echo 'correct horse battery staple' \
+  | docker run --rm -i ghcr.io/cerberauth/pashly hash --stdin --target keycloak
+```
+
+Para leer un archivo, monta su directorio:
+
+```sh
+docker run --rm -v "$PWD:/data:ro" ghcr.io/cerberauth/pashly \
+  info --hash-file /data/user.hash
+```
+
+Las etiquetas son `latest`, la versión completa (`v0.2.0`) y las versiones mayor y menor (`v0`, `v0.2`). Las imágenes se publican para `linux/amd64`, `linux/arm64` y `linux/arm/v7`, y están firmadas con cosign.
+
+## Autocompletado del shell
+
+```sh
+pashly completion --help
+```
+
+muestra cómo cargar el script de autocompletado para bash, zsh, fish y PowerShell.
+
+## Actualización
+
+Instala la versión nueva del mismo modo en que instalaste la actual. Pashly no tiene archivo de configuración ni estado, así que no hay nada que migrar.
+
+## Compilar desde el código fuente
+
+```sh
+git clone https://github.com/cerberauth/pashly.git
+cd pashly
+go build -o pashly .
+go test ./...
+```

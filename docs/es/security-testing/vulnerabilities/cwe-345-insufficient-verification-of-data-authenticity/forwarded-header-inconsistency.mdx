@@ -1,0 +1,43 @@
+---
+title: "Cabecera Forwarded incoherente con las cabeceras heredadas"
+description: "La cadena de proxies trata de forma distinta la cabecera Forwarded de RFC 7239 y la cabecera heredada X-Forwarded-For."
+vulnerability:
+  finding: "forwarded-header-inconsistency"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-348: Use of Less Trusted Source","href":"https://cwe.mitre.org/data/definitions/348.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.forwarded_consistency"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+La cadena de proxies trata de forma distinta la cabecera Forwarded de RFC 7239 y la cabecera heredada X-Forwarded-For.
+
+## Ejemplo
+
+Una parte de la cadena lee `Forwarded`, otra lee `X-Forwarded-For`, y el cliente da a cada una una dirección distinta:
+
+```bash
+curl https://app.example.com/ -H "Forwarded: for=203.0.113.9" -H "X-Forwarded-For: 127.0.0.1"
+# WAF evaluates 203.0.113.9, the application authorizes 127.0.0.1
+```
+
+## ¿Cuál es el impacto?
+
+Cuando dos formatos se tratan de forma distinta, una petición puede elegir la cabecera que más le convenga, lo que socava cualquier control que dependa de la dirección del cliente.
+
+## ¿Cómo detectarla?
+
+La comprobación envía en la cabecera un valor marcador distintivo y no enrutable, y lo busca en el cuerpo o en las cabeceras de la respuesta. Una respuesta sin reflexión no demuestra que la cabecera se trate de forma segura, así que considera el resultado un indicio que investigar.
+
+Envía en la misma petición valores falsificados distintos en la cabecera `Forwarded` de RFC 7239 y en la heredada `X-Forwarded-For`, y comprueba si se reflejan ambas, una o ninguna — un trato incoherente entre los dos formatos significa que una petición puede elegir la cabecera que más le convenga.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Normaliza a una única fuente autorizada (normalmente `Forwarded` según RFC 7239, o `X-Forwarded-For` si es en la que ya se apoya la infraestructura) e ignora la otra.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/forwarded-header-inconsistency/) para ver el impacto y cómo la detecta cada herramienta.

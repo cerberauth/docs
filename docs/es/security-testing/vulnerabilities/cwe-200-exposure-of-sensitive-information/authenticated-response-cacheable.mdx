@@ -1,0 +1,57 @@
+---
+title: "Respuesta autenticada marcada como cacheable"
+description: "Una caché compartida o una CDN puede almacenar la respuesta a una petición autenticada y servirla después a otro usuario."
+vulnerability:
+  finding: "authenticated-response-cacheable"
+  severity: "High"
+  tools: ["proxyaudit","cache-detective"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
+  cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
+  checks: {"proxyaudit":["proxy.caching.authenticated_caching"],"cache-detective":["cache.authenticated_cacheable"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["caching"]
+---
+Según [RFC 9111 sección 3.5](https://www.rfc-editor.org/rfc/rfc9111#section-3.5), una caché compartida no debe almacenar la respuesta a una petición que lleve `Authorization` salvo que la respuesta lo autorice expresamente con `must-revalidate`, `public` o `s-maxage`. Una CDN delante del origen puede almacenar la respuesta a una petición autenticada que sea cacheable y no lleve ni `private` ni `no-store`.
+
+## Ejemplo
+
+La caché compartida almacena la respuesta a una petición autenticada:
+
+```http
+GET /api/me HTTP/1.1
+Authorization: Bearer eyJhbGciOi...
+
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=300       # expected: private, no-store
+{"email":"alice@example.com"}
+```
+
+## ¿Cuál es el impacto?
+
+La CDN puede servir a un usuario la respuesta privada de otro. El hallazgo es de severidad Alta, y sube a Crítica cuando el cuerpo o las cabeceras contienen algo claramente sensible: una dirección de correo, un JWT, un campo `credit_card`, `api_key` o `password`, un número con forma de tarjeta de crédito, un número de la seguridad social estadounidense (SSN) o una cabecera `Set-Cookie`.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+Ejecuta el escaneo con credenciales. La comprobación salta cuando la petición llevaba un token bearer o cookies (`--bearer` o `--cookie`), la respuesta es cacheable, no tiene ni `Cache-Control: private` ni `no-store`, y no tiene ninguna de las tres directivas de autorización expresa de RFC 9111.
+
+```bash
+cache-detective scan --url https://example.com/account --bearer "$TOKEN"
+```
+
+### Con ProxyAudit
+
+Envía una petición con credenciales (un token bearer y una cookie) y comprueba si la respuesta es cacheable según RFC 9111 sección 3.5 sin ninguna de las directivas de autorización expresa de esa sección.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Envía `Cache-Control: private, no-store` (o una autorización expresa si la respuesta realmente se puede compartir sin riesgo) en todas las respuestas autenticadas.
+
+## Referencias
+
+- [RFC 9111 sección 3.5, almacenamiento de respuestas a peticiones autenticadas](https://www.rfc-editor.org/rfc/rfc9111#section-3.5)

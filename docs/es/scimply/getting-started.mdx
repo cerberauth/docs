@@ -1,0 +1,112 @@
+---
+title: Primeros pasos
+description: Escribe un archivo de configuración, arranca el servidor SCIMply y crea tu primer usuario por SCIM en unos minutos.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+Este recorrido arranca un servidor SCIMply con un almacén en memoria, ideal para conocer el servicio y para probar una integración. Cuando vayas a trabajar con datos reales, continúa en [Elegir un almacén](/es/docs/scimply/guides/choose-a-store/).
+
+Necesitas el binario `scimply` o la imagen de Docker. Consulta [Instalación](/es/docs/scimply/installation/).
+
+<Steps>
+
+1. **Escribe un archivo de configuración**
+
+   Crea `scimply.yaml`:
+
+   ```yaml
+   server:
+     addr: ":8080"
+     base_path: "/scim/v2"
+
+   auth:
+     type: bearer_token
+     token_env:
+       - SCIM_TOKEN
+
+   store:
+     type: memory
+   ```
+
+   `base_path` es el prefijo de URL de todos los endpoints SCIM, y `/scim/v2` es además el valor predeterminado. `token_env` indica el nombre de la variable de entorno que contiene el bearer token aceptado, de modo que el secreto queda fuera del archivo.
+
+2. **Arranca el servidor**
+
+   ```sh
+   SCIM_TOKEN=my-secret-token scimply serve
+   ```
+
+   De forma predeterminada, `scimply serve` lee `scimply.yaml` en el directorio actual. Usa `-c` para otra ruta:
+
+   ```sh
+   scimply serve -c /etc/scimply/config.yaml
+   ```
+
+   El servidor escribe los registros en JSON en stderr y se apaga de forma ordenada con `SIGINT` o `SIGTERM`.
+
+   ¿Prefieres un contenedor? La misma configuración funciona con Docker; consulta [Desplegar con Docker](/es/docs/scimply/deployment/docker/).
+
+3. **Comprueba las capacidades que anuncia**
+
+   ```sh
+   curl http://localhost:8080/scim/v2/ServiceProviderConfig \
+     -H "Authorization: Bearer my-secret-token"
+   ```
+
+   La respuesta es lo primero que lee un proveedor de identidad: enumera las funciones admitidas (PATCH, bulk, filtros, ordenación, ETag) y el esquema de autenticación.
+
+4. **Crea un usuario**
+
+   ```sh
+   curl -X POST http://localhost:8080/scim/v2/Users \
+     -H "Authorization: Bearer my-secret-token" \
+     -H "Content-Type: application/scim+json" \
+     -d '{
+       "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+       "userName": "bjensen",
+       "name": { "formatted": "Ms. Barbara J Jensen" },
+       "emails": [{ "value": "bjensen@example.com", "primary": true }],
+       "active": true
+     }'
+   ```
+
+5. **Consúltalo**
+
+   ```sh
+   curl 'http://localhost:8080/scim/v2/Users?filter=userName%20eq%20%22bjensen%22' \
+     -H "Authorization: Bearer my-secret-token"
+   ```
+
+6. **Desactívalo con PATCH**
+
+   Toma el `id` de la respuesta de creación:
+
+   ```sh
+   curl -X PATCH http://localhost:8080/scim/v2/Users/<id> \
+     -H "Authorization: Bearer my-secret-token" \
+     -H "Content-Type: application/scim+json" \
+     -d '{
+       "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+       "Operations": [{ "op": "replace", "path": "active", "value": false }]
+     }'
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  El almacén en memoria lo pierde todo cuando se detiene el proceso. Usa
+  PostgreSQL, MySQL o MongoDB para todo lo que quieras conservar.
+</Aside>
+
+## Qué acaba de pasar
+
+El proveedor de identidad hará exactamente estas llamadas, solo que automáticamente: lee los endpoints de descubrimiento, busca usuarios con un filtro, crea los que faltan y los actualiza o desactiva con PATCH. La lista completa de endpoints está en la referencia de [endpoints de la API](/es/docs/scimply/reference/api-endpoints/).
+
+## Siguientes pasos
+
+- [Elegir un almacén](/es/docs/scimply/guides/choose-a-store/): persistir los datos en una base de datos
+- [Conectar un proveedor de identidad](/es/docs/scimply/guides/connect-an-identity-provider/): aprovisionar desde Okta, Entra ID y otros
+- [Desplegar con Docker](/es/docs/scimply/deployment/docker/) o en [Kubernetes](/es/docs/scimply/deployment/kubernetes/)

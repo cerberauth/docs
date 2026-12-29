@@ -24,7 +24,7 @@
 // Usage: node scripts/cli-sync.mjs [options]
 //
 //   --write            add the missing rows, remove the stale ones and fix the
-//                      short aliases and the defaults (en and fr). New rows
+//                      short aliases and the defaults (every locale). New rows
 //                      carry the English help text of the flag: translate it
 //   --sources <dir>    directory with one checkout per tool (default: the
 //                      parent of this repository, or CERBERAUTH_SOURCES)
@@ -68,7 +68,7 @@ const {
   finish,
 } = setup()
 const content = join(root, 'docs')
-const locales = ['en', 'fr']
+const locales = ['en', 'fr', 'es']
 const binaries = Object.fromEntries(
   option('--bin').map((entry) => entry.split('=')),
 )

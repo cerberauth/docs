@@ -1,0 +1,82 @@
+---
+title: "Azure Entra ID"
+description: "Conecta Taco a Azure Entra ID."
+sidebar:
+  order: 3
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+¿Buscas AUMS? Consulta [Azure Entra ID para AUMS](/es/docs/aums/providers/entra/).
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad   |
+| ----------------------- | ---------------- |
+| Clientes OAuth2/OIDC    | ✅ Completa      |
+| Clientes SAML           | ✅ Completa      |
+| Servidores de recursos  | ❌ No admitidos  |
+| Clonación de clientes   | ✅ Completa      |
+
+## Configuración
+
+<Steps>
+
+1. **Registra una aplicación en Entra ID**
+
+   En el [centro de administración de Microsoft Entra](https://entra.microsoft.com), ve a **App registrations → New registration**.
+   - **Name**: `Taco Management` (o el nombre que prefieras)
+   - **Supported account types**: Accounts in this organizational directory only
+   - Haz clic en **Register**
+
+   Anota el **Application (client) ID** y el **Directory (tenant) ID** de la página de información general.
+
+2. **Crea un secreto de cliente**
+
+   Ve al registro de la aplicación → **Certificates & secrets → New client secret**. Escribe una descripción y un periodo de caducidad y copia el **Value** de inmediato: solo se muestra una vez.
+
+3. **Concede los permisos de API**
+
+   Ve a **API permissions → Add a permission → Microsoft Graph → Application permissions** y concede:
+   - `Application.ReadWrite.All`: crear, actualizar y eliminar registros de aplicaciones (clientes OAuth2/OIDC)
+   - `Application.ReadWrite.OwnedBy`: alternativa con un alcance más limitado si restringes Taco a las aplicaciones que él mismo ha creado
+
+   Después de añadir los permisos, haz clic en **Grant admin consent** para tu tenant.
+
+4. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=entra
+   ENTRA_TENANT_ID=your-tenant-id
+   ENTRA_CLIENT_ID=your-client-id
+   ENTRA_CLIENT_SECRET=your-client-secret
+
+   # Default: AzureADMyOrg
+   ENTRA_SIGN_IN_AUDIENCE=AzureADMyOrg
+   ```
+
+</Steps>
+
+<Aside type="note">
+  `ENTRA_SIGN_IN_AUDIENCE` se aplica a todos los clientes que crea Taco.
+  Cambiarla no actualiza de forma retroactiva los registros de aplicaciones
+  existentes.
+</Aside>
+
+## Notas sobre la gestión de clientes
+
+- Los tipos de concesión se corresponden con las concesiones de permisos OAuth2 de Entra y con indicadores del manifiesto de la aplicación; Taco marca cada cliente con etiquetas `taco:grant:*` para seguir esa correspondencia, ya que Entra no modela los tipos de concesión como un campo propio.
+- Los clientes SAML se representan como una **aplicación empresarial** de Entra (service principal) vinculada al registro de la aplicación, con una plantilla SAML fija de la galería (`SAML_TEMPLATE_ID`).
+- Taco no modela servidores de recursos con este proveedor: gestiona la exposición de la API (`identifierUris`, roles de aplicación, scopes expuestos) directamente en el portal de Entra.
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de Taco con SSO de Entra ID, registra una aplicación aparte (plataforma web, flujo de código de autorización):
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://login.microsoftonline.com/{tenant-id}/v2.0
+AUTH_CLIENT_ID=your-oidc-app-client-id
+AUTH_CLIENT_SECRET=your-oidc-app-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a **Redirect URIs** de la aplicación.

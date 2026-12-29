@@ -1,0 +1,62 @@
+---
+title: "Firebase Hosting: rewrite de firebase.json que elude la autenticación"
+description: "Una ruta que debería exigir autenticación se sirve (200) sin autenticar, lo que puede causar un rewrite general o de SPA en firebase.json. La configuración no se puede leer directamente, así que es provisional."
+vulnerability:
+  finding: "hosting-rewrite-auth-bypass"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.hosting.rewrite_auth_bypass"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","hosting","access-control"]
+---
+Una ruta que debería exigir autenticación se sirve (200) sin autenticar, lo que puede causar un rewrite general o de SPA en firebase.json. La configuración no se puede leer directamente, así que es provisional.
+
+## Ejemplo
+
+Un rewrite general envía todas las rutas a la app o a una función que sirve contenido sin comprobar quién llama:
+
+```json
+{
+  "hosting": {
+    "rewrites": [
+      { "source": "/admin/**", "function": "adminPanel" },   // function does not check the session
+      { "source": "**", "destination": "/index.html" }
+    ]
+  }
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Hosting:
+
+```bash
+baasguard scan --hosting-url https://<project-id>.web.app
+```
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+`firebase.json` no se puede leer desde fuera, así que esta comprobación es provisional. Compara cada rewrite de tu configuración con la autenticación que exige el destino.
+
+## ¿Cuál es el impacto?
+
+Las páginas o API pensadas para usuarios con sesión iniciada se sirven a cualquiera que pida la ruta, ya que Hosting en sí no tiene autenticación.
+
+## ¿Cómo remediarla?
+
+Exige la autenticación en la función o la API de destino, no en el front end. Hosting solo reescribe; nunca autentica.
+
+```js
+exports.adminPanel = onRequest(async (req, res) => {
+  const user = await verifySessionCookie(req)
+  if (!user?.admin) return res.status(403).send('Forbidden')
+  res.send(renderAdmin())
+})
+```

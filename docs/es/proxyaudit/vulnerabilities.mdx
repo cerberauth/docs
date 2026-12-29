@@ -1,0 +1,14 @@
+---
+title: Vulnerabilidades de proxies inversos
+description: Lista de todas las vulnerabilidades que detecta ProxyAudit.
+sidebar:
+  order: 100
+---
+
+import { VulnerabilityTable } from '@/components/docs'
+
+ProxyAudit detecta una amplia variedad de configuraciones incorrectas en proxies inversos y gateways de API, desde un TLS débil y cabeceras de seguridad ausentes hasta cabeceras de IP de cliente falsificables e interfaces de administración expuestas. Cada una está documentada en el [catálogo de vulnerabilidades](/es/docs/security-testing/vulnerabilities/): qué es, su impacto, cómo detectarla y cómo remediarla.
+
+<VulnerabilityTable tool="proxyaudit" />
+
+Las vulnerabilidades cuya página indica que ProxyAudit aún no tiene una comprobación automatizada para ellas figuran para que la lista esté completa y hay que probarlas manualmente.

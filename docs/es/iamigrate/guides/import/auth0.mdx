@@ -1,0 +1,358 @@
+---
+title: Importar usuarios en Auth0
+description: Guía paso a paso para importar usuarios, hashes de contraseñas e inscripciones de MFA en un tenant de Auth0 con iamigrate.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía recorre una importación completa en Auth0: preparar el tenant, ensayar con usuarios sintéticos que cubran todos los algoritmos de hash de contraseñas y tipos de factor de MFA que es probable que encuentres, validar, importar, verificar los inicios de sesión y ocuparse de los usuarios que Auth0 no puede recibir tal cual.
+
+El ensayo usa `iamigrate testdata generate`, así que puedes ejecutar todo el flujo contra un tenant de desarrollo antes de tocar datos reales. Cuando funcione de extremo a extremo, sustituye los datos de prueba por tu propia exportación CMF (consulta el [paso 9](#9-ejecuta-la-migración-real)).
+
+## Cómo funciona la importación en Auth0
+
+`iamigrate import auth0` usa el [trabajo de importación masiva de usuarios](https://auth0.com/docs/manage-users/user-migration/bulk-user-imports) de Auth0 (`POST /jobs/users-imports`). Para cada usuario CMF:
+
+1. Traduce el hash de la contraseña al formato `password_hash` o `custom_password_hash` de Auth0.
+2. Traduce las inscripciones de MFA portables a `mfa_factors`, para que los usuarios no tengan que volver a registrarse.
+3. Agrupa los usuarios en bloques que no superen el límite de 500KB por trabajo de Auth0, envía cada bloque y lo consulta hasta que termina.
+4. Reúne en `import-report.json` los resultados de cada usuario y las acciones posteriores que necesiten.
+
+Si junto al archivo de usuarios hay `organizations.cmf.jsonl` o `roles.cmf.jsonl`, una segunda fase crea las organizaciones y los roles y después asigna las pertenencias.
+
+## Requisitos previos
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Un tenant de Auth0. **Usa un tenant de desarrollo dedicado para el ensayo.** Los usuarios importados permanecen en él hasta que los elimines, por ejemplo con [`rollback auth0`](/es/docs/iamigrate/reference/cli/rollback-auth0/).
+- Acceso al Dashboard con el rol **Admin** o **Editor - Users**.
+
+## 1. Prepara el tenant de Auth0
+
+### Crear o elegir una conexión de base de datos
+
+Los usuarios se importan en una sola **conexión de base de datos**. En el Dashboard de Auth0, ve a **Authentication → Database** y crea una conexión o abre una existente. La conexión puede usar el almacén de usuarios de Auth0 o una base de datos personalizada con **Import Users to Auth0** activado.
+
+Anota el **nombre** de la conexión o copia su **identificador** (tiene la forma `con_XXXXXXXXXXXXXXXX`). Puedes pasar el nombre como `--connection` o el identificador como `--connection-id`. Si el tenant solo tiene una conexión de base de datos, puedes omitir ambos e iamigrate usará esa. Buscar una conexión por nombre, o automáticamente, requiere el scope `read:connections` en tu token. `--connection-id` funciona sin él.
+
+<Aside>
+  Si la conexión tiene **Requires Username** activado, todos los usuarios importados necesitan un `username` en el archivo CMF. Los que no lo tengan se rechazarán.
+</Aside>
+
+### Activar los factores de MFA que importas
+
+Las inscripciones `totp`, `sms` y `email` importadas solo funcionan si el factor correspondiente está activado en el tenant. En **Security → Multi-factor Auth**, activa los factores que tengan tus usuarios:
+
+| Factor de CMF | Factor de Auth0 que hay que activar |
+| --- | --- |
+| `totp` | One-time Password |
+| `sms` | Phone Message (SMS o voz) |
+| `email` | Email |
+
+### Crea un token de la Management API
+
+Crea una aplicación Machine-to-Machine autorizada para la **Auth0 Management API** y concédele estos scopes:
+
+| Scope | Se necesita para |
+| --- | --- |
+| `create:users`, `read:users` | Trabajos de importación masiva, estado y errores de los trabajos, `diff auth0` |
+| `read:connections` | Encontrar la conexión de base de datos por nombre (`--connection`) o automáticamente (no hace falta con `--connection-id`) |
+| `update:users` | Asignar roles globales a los usuarios |
+| `read:roles`, `create:roles` | Fase de roles (solo si importas `roles.cmf.jsonl`) |
+| `read:organizations`, `create:organizations`, `create:organization_members`, `create:organization_member_roles` | Fase de organizaciones (solo si importas `organizations.cmf.jsonl`) |
+
+Después exporta el dominio del tenant y las credenciales de la aplicación. iamigrate las canjea por un token de la Management API con la concesión `client_credentials` y renueva el token antes de que caduque, así que las importaciones largas no fallan a mitad:
+
+```sh
+export AUTH0_DOMAIN=your-tenant.us.auth0.com
+export AUTH0_CLIENT_ID=...       # the Machine-to-Machine application's Client ID
+export AUTH0_CLIENT_SECRET=...   # and its Client Secret
+```
+
+Si prefieres no entregar a iamigrate el secreto de cliente, exporta en su lugar un token de acceso de la Management API:
+
+```sh
+export AUTH0_TOKEN=eyJhbGciOi...   # Management API access token
+```
+
+Los tokens de la Management API caducan (a las 24 horas de forma predeterminada) e iamigrate no puede renovarlos. En importaciones grandes, obtén un token nuevo justo antes de empezar.
+
+## 2. Genera una exportación de prueba representativa
+
+Genera unos datos de prueba que mezclen los algoritmos de hash de contraseñas y las configuraciones de MFA que encontrarás en la mayoría de las bases de usuarios reales:
+
+```sh
+iamigrate testdata generate \
+  --count 200 \
+  --hash bcrypt:cost=10 \
+  --hash bcrypt:cost=12 \
+  --hash scrypt:cost=16384,blockSize=8,parallelization=1,keylen=32 \
+  --hash pbkdf2:digest=sha256,iterations=100000,keylen=32 \
+  --hash argon2:memory=65536,time=2,parallelism=1 \
+  --hash sha256 \
+  --hash md5 \
+  --hash hmac \
+  --hash ldap \
+  --mfa totp:rate=0.3 \
+  --mfa sms:rate=0.1 \
+  --mfa email:rate=0.1 \
+  --mfa webauthn:rate=0.05 \
+  --mfa recovery_codes:rate=0.2 \
+  --seed 42 \
+  --out ./fixtures/
+```
+
+Los algoritmos de hash se reparten por igual entre los usuarios. Cada tipo de MFA se sortea de forma independiente, así que algunos usuarios acaban con varios factores, como `totp` y `recovery_codes`. En conjunto, esto cubre:
+
+| Caso | Por qué importa en Auth0 |
+| --- | --- |
+| `bcrypt` con coste 10 | El único caso que admite el campo simple `password_hash` de Auth0 |
+| `bcrypt` con coste 12 | Necesita `custom_password_hash` |
+| `scrypt`, `pbkdf2`, `argon2` | KDF modernas, cada una con parámetros que deben sobrevivir a la traducción |
+| `sha256`, `md5` | Digests heredados, con o sin salt |
+| `hmac`, `ldap` (`{SSHA}`) | Hashes con clave y exportaciones de directorios LDAP |
+| `totp`, `sms`, `email` | Inscripciones de MFA que Auth0 puede importar |
+| `webauthn`, `recovery_codes` | MFA que Auth0 no puede importar. Los usuarios afectados necesitan seguimiento |
+
+El comando escribe:
+
+```
+fixtures/
+├── users.cmf.jsonl.gz   # the users, in CMF
+├── manifest.json        # counts per hash algorithm and non-portable MFA type
+├── answer-key.json      # cleartext password + TOTP secret per user (gitignored)
+└── .gitignore
+```
+
+`answer-key.json` es lo que te permite demostrar que los usuarios importados pueden iniciar sesión de verdad. Mantenlo fuera del control de versiones.
+
+## 3. Revisa el manifiesto
+
+```sh
+cat fixtures/manifest.json
+```
+
+```json
+{
+  "record_count": 200,
+  "hash_algorithm_counts": {
+    "argon2": 22,
+    "bcrypt": 46,
+    "hmac": 22,
+    "ldap": 22,
+    "md5": 22,
+    "pbkdf2": 22,
+    "scrypt": 22,
+    "sha256": 22
+  },
+  "non_portable_mfa_counts": {
+    "recovery_codes": 48,
+    "webauthn": 14
+  }
+}
+```
+
+Con una exportación real, aquí es donde descubres con qué algoritmos estás tratando. `non_portable_mfa_counts` te indica, antes de importar nada, cuántos usuarios tendrán que volver a registrarse o regenerar los códigos de recuperación.
+
+## 4. Valida contra Auth0 (sin llamadas de red)
+
+```sh
+iamigrate validate --in ./fixtures/users.cmf.jsonl.gz --target auth0
+```
+
+```
+checked 200 users against auth0: 0 problem(s)
+```
+
+`validate` comprueba cada usuario contra lo que Auth0 puede importar:
+
+- **Algoritmos de contraseña:** se admiten los once algoritmos de `custom_password_hash`: `bcrypt`, `scrypt`, `pbkdf2`, `argon2`, `md4`, `md5`, `sha1`, `sha256`, `sha512`, `hmac` y `ldap`. Cualquier otro se notifica como problema.
+- **MFA:** se notifica un factor portable que Auth0 no pueda importar. Por ejemplo, las inscripciones `push` fallan con `unsupported MFA type "push"`. También se notifican un secreto TOTP que no sea Base32 sin relleno, un valor de factor de teléfono o correo con formato incorrecto o más de 10 factores importables.
+- **`app_metadata`:** se notifica una clave de primer nivel que Auth0 reserve, como `email` o `blocked`.
+
+Los factores marcados como no portables en CMF (`webauthn`, `recovery_codes`) no son errores de validación. Por definición no se pueden trasladar a ningún proveedor, así que la importación los omite y enumera en el informe los usuarios afectados (consulta el [paso 7](#7-ocúpate-de-los-usuarios-que-necesitan-seguimiento)).
+
+<Aside type="caution">
+  Auth0 exige que los números de teléfono del factor SMS estén en formato [ITU-T E.164](https://www.itu.int/rec/T-REC-E.164) (por ejemplo, `+12125550001`) y los secretos TOTP en Base32 de la [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648#section-6), en mayúsculas y sin relleno `=`. iamigrate transmite estos valores sin cambios, así que normalízalos en tu exportación. `validate` informa de los valores que no coinciden. De lo contrario, Auth0 rechaza al usuario con `MFA_FACTORS_FAILED`.
+</Aside>
+
+### Comprueba tu base de datos de origen
+
+Para encontrar, antes de exportarlos y sin iamigrate, los usuarios que incumplen las reglas de Auth0, consulta las [reglas de datos de Auth0](/es/docs/iamigrate/guides/data-rules/auth0/). Enumeran cada campo con su obligatoriedad, límites de longitud, formato (con el estándar RFC o ITU-T que sigue, cuando lo hay) y unicidad, con consultas SQL que puedes ejecutar sobre tu base de usuarios actual.
+
+## 5. Entiende cómo se traducen los hashes y los factores
+
+En este paso no se configura nada. Explica lo que acaba en Auth0, lo que ayuda a leer el informe de importación.
+
+### Hashes de contraseñas
+
+| Algoritmo de CMF | Campo de Auth0 | Notas |
+| --- | --- | --- |
+| `bcrypt` (`$2a$`/`$2b$`, coste 10) | `password_hash` | Solo sin `--upsert`. `password_hash` se puede definir una vez y nunca actualizar. |
+| `bcrypt` (cualquier otro coste, o `$2y$`) | `custom_password_hash` (`bcrypt`) | |
+| `scrypt` | `custom_password_hash` (`scrypt`) | Requiere codificación `hex` o `base64`, un `params.keylen` positivo y un `params.cost` mayor que 1 que sea potencia de dos |
+| `pbkdf2` | `custom_password_hash` (`pbkdf2`) | Se vuelve a codificar como cadena PHC con salt y hash en base64 sin relleno. Requiere un salt y un `params.digest` que Auth0 admita. |
+| `argon2` | `custom_password_hash` (`argon2`) | Requiere la cadena PHC completa (`$argon2id$v=19$...`) |
+| `md4`, `md5`, `sha1`, `sha256`, `sha512` | `custom_password_hash` | El hash (y el salt) deben estar codificados en `hex` o `base64`. Se conserva la posición del salt. |
+| `hmac` | `custom_password_hash` (`hmac`) | Requiere `hash.digest` y la `key` del HMAC |
+| `ldap` | `custom_password_hash` (`ldap`) | Solo los esquemas `md5`, `smd5`, `sha*` y `ssha*`. Auth0 no admite `{CRYPT}` ni otros esquemas. |
+| Cualquier hash marcado con `portable: false` | ninguno | El usuario se importa sin contraseña y figura en `requires_password_reset` |
+
+Un usuario cuyo hash carece de un parámetro obligatorio no se envía a Auth0. Se notifica como `TRANSLATION_ERROR` en `failed`.
+
+### Factores de MFA
+
+| Factor de CMF | Resultado en Auth0 |
+| --- | --- |
+| `totp` | Se importa como `{"totp": {"secret": ...}}`. El usuario conserva su aplicación de autenticación actual. |
+| `sms` | Se importa como factor `phone` |
+| `email` | Se importa como factor `email` |
+| `webauthn`, `push` | No se importan. El usuario figura en `requires_reenrollment`. |
+| `recovery_codes` | No se importan. El usuario figura en `requires_recovery_code_regen`. |
+
+### Perfil
+
+`source_id` pasa a ser el `user_id` de Auth0, y Auth0 añade el prefijo de la conexión (así, `fx_ae0b6d305f0f4a20` se convierte en `auth0|fx_ae0b6d305f0f4a20`). Un `source_id` que ya empiece por `auth0|`, como el de una exportación de Auth0, conserva su ID: iamigrate quita el prefijo antes de enviarlo, para que el usuario no pase a ser `auth0|auth0|…`. Los informes se refieren a los usuarios por el `source_id` tal como está en el archivo CMF. El correo principal y su indicador de verificado, `username`, el primer número de teléfono y su indicador de verificado (como `phone_number` y `phone_verified`), `given_name`, `family_name`, `name`, `nickname`, `picture`, `blocked`, `app_metadata` y `user_metadata` se copian tal cual.
+
+La importación masiva de Auth0 exige un correo. Un usuario cuyos únicos identificadores sean un nombre de usuario o un número de teléfono no se envía a Auth0 y se notifica en `failed` con `TRANSLATION_ERROR`.
+
+## 6. Ejecuta la importación
+
+```sh
+iamigrate import auth0 \
+  --in ./fixtures/users.cmf.jsonl.gz \
+  --connection-id con_XXXXXXXXXXXXXXXX
+```
+
+```
+imported: 173 succeeded, 27 failed -> report fixtures/import-report.json
+  27 failed: MFA_FACTORS_FAILED
+```
+
+Los usuarios que ya existen en la conexión no se cuentan como fallos. Se indican en una línea aparte, por ejemplo `12 already exist: not updated; re-run with --upsert to update them`.
+
+El generador de datos de prueba escribe actualmente los números de teléfono de SMS sin el prefijo `+<country code>` que exige Auth0, así que cuenta con que los 27 usuarios con un factor `sms` fallen con `MFA_FACTORS_FAILED`. Es un buen ensayo del problema de formato descrito en el [paso 4](#4-valida-contra-auth0-sin-llamadas-de-red). Para una ejecución limpia, omite `--mfa sms:rate=0.1` al generar los datos de prueba.
+
+iamigrate ejecuta hasta dos bloques a la vez, que es el límite de Auth0 de trabajos de importación simultáneos por tenant, y consulta cada trabajo hasta que termina. Esto consume todo el cupo del tenant, así que no lances otro trabajo de importación contra el mismo tenant (una segunda importación con iamigrate, o una importación o exportación desde el Dashboard de Auth0) mientras haya uno en curso: Auth0 rechaza el trabajo adicional con un error de límite de tasa, e iamigrate espera y reintenta unas cuantas veces antes de desistir.
+
+iamigrate reintenta las solicitudes de estado y de errores de los trabajos que fallan por un límite de tasa, un error del servidor o una conexión interrumpida, y solo reintenta el envío de un trabajo después de un límite de tasa, porque tras cualquier otro fallo puede que el trabajo ya exista. Un bloque cuyo trabajo falla no detiene la importación: sus usuarios figuran como `JOB_FAILED` en el informe y los bloques restantes se ejecutan igualmente. Auth0 conserva los datos de un trabajo durante 24 horas, así que iamigrate lee los errores de cada uno en cuanto termina. iamigrate además desactiva el correo de finalización de Auth0, que de lo contrario avisaría a los administradores del tenant una vez por bloque.
+
+<Aside>
+  Decide **antes** de la primera ejecución si necesitarás volver a ejecutar la importación. Sin `--upsert`, los hashes bcrypt de coste 10 van al campo `password_hash`, que solo se puede escribir una vez. Si prevés volver a importar los mismos usuarios (por ejemplo, para corregir una traducción errónea), pasa `--upsert` en todas las ejecuciones. Así, todos los hashes van al campo `custom_password_hash`, que se puede actualizar.
+</Aside>
+
+## 7. Ocúpate de los usuarios que necesitan seguimiento
+
+Abre el informe:
+
+```sh
+cat fixtures/import-report.json
+```
+
+```json
+{
+  "succeeded": ["fx_ae0b6d305f0f4a20", "..."],
+  "failed": [
+    { "source_id": "fx_...", "code": "MFA_FACTORS_FAILED", "message": "..." }
+  ],
+  "requires_reenrollment": ["fx_a91990ed808aa2cc", "..."],
+  "requires_recovery_code_regen": ["fx_e9e838f2b3b9f8fe", "..."]
+}
+```
+
+| Campo | Qué hacer |
+| --- | --- |
+| `failed` | Cada entrada tiene un `source_id`, un `code` de error de Auth0 y un `message`. Consulta [Resolución de problemas](#resolución-de-problemas). |
+| `requires_password_reset` | El usuario no tiene una contraseña importable. Envíale un correo de restablecimiento o deja que use "Forgot password" en su primer inicio de sesión. |
+| `requires_reenrollment` | Se han descartado las inscripciones de WebAuthn/passkey o push. Pide al usuario que vuelva a registrarse en el siguiente inicio de sesión. |
+| `requires_recovery_code_regen` | Los códigos de recuperación antiguos no funcionan en Auth0. El usuario recibe uno nuevo la próxima vez que inicie sesión con MFA. |
+
+Para obtener una lista que puedas pasar a una campaña de correo o a un script:
+
+```sh
+jq -r '.requires_reenrollment[]?' fixtures/import-report.json > reenroll.txt
+```
+
+## 8. Verifica la importación
+
+### Contrasta con el tenant
+
+```sh
+iamigrate diff auth0 --in ./fixtures/users.cmf.jsonl.gz
+```
+
+Busca cada usuario por correo, o por nombre de usuario o número de teléfono si no tiene correo, e informa de los recuentos de usuarios en ambos lados, de los que faltan en el tenant y de cualquier campo que difiera del archivo CMF (`blocked`, `email_verified`, `username` y los campos de nombre), todo ello identificado por `source_id`. Los usuarios que no tengan ninguno de los tres figuran en `no identifier`.
+
+### Demuestra que las contraseñas y TOTP funcionan
+
+Que un usuario aparezca en el tenant no demuestra que su hash se haya traducido correctamente. Elige al menos un usuario por algoritmo de `answer-key.json` e inicia sesión con cada uno:
+
+```sh
+jq '.entries[0]' fixtures/answer-key.json
+```
+
+```json
+{
+  "source_id": "fx_ae0b6d305f0f4a20",
+  "email": "jonathon.marquardt@wilkinson.biz",
+  "password": "A@MkjAZV74rJ8XWZ"
+}
+```
+
+Usa **Authentication → Database → tu conexión → Try Connection** en el Dashboard, o cualquier aplicación que tenga la conexión activada. En los usuarios con un factor TOTP importado, la hoja de respuestas incluye además su `totp_secret`. Genera el código actual con cualquier herramienta de TOTP, por ejemplo:
+
+```sh
+oathtool --totp -b <totp_secret>
+```
+
+Un inicio de sesión correcto demuestra que los parámetros del hash, el salt y la codificación se han traducido bien.
+
+### Limpia el ensayo
+
+Elimina los usuarios de prueba antes de importar los reales. Bórralos en **User Management → Users**, o elimina la conexión y vuelve a crearla. Los usuarios eliminados por otros medios pueden seguir existiendo en el almacén de usuarios de Auth0, lo que provoca `DUPLICATED_USER` en importaciones posteriores.
+
+## 9. Ejecuta la migración real
+
+Cuando el ensayo salga bien, repite los pasos 3 a 8 con tus datos reales:
+
+1. Exporta tu origen a CMF con [`iamigrate export`](/es/docs/iamigrate/reference/cli/export/), por ejemplo desde un archivo plano CSV/JSON o desde Ory Kratos (consulta [Exportar usuarios de Ory Kratos](/es/docs/iamigrate/guides/export/kratos/)).
+2. Revisa `mapping.yaml` con [`iamigrate map`](/es/docs/iamigrate/reference/cli/map/), en especial los campos personalizados que van a `app_metadata`/`user_metadata`.
+3. Ejecuta `validate` y corrige en el origen todos los problemas que notifique.
+4. Importa primero un pequeño lote canario y verifica sus inicios de sesión.
+5. Importa el resto, ejecuta `diff auth0` y ocúpate de las listas de seguimiento.
+
+## Resolución de problemas
+
+| Código de error / síntoma | Causa | Solución |
+| --- | --- | --- |
+| `TRANSLATION_ERROR` | Al hash de CMF le falta un parámetro que Auth0 necesita (por ejemplo, el `keylen` de scrypt, el salt de pbkdf2 o la cadena PHC de argon2) | Corrige la exportación de ese algoritmo y vuelve a importar los usuarios afectados |
+| `DUPLICATED_USER` | Sin `--upsert`: el usuario ya existe en la conexión. Con `--upsert`: el usuario ha quedado en el almacén de usuarios de Auth0 (posiblemente de una importación anterior eliminada) | Sin `--upsert`: vuelve a ejecutar con `--upsert` para actualizar los usuarios existentes. Con `--upsert`: elimina el usuario con el endpoint Connection Users y vuelve a importar. |
+| `MFA_FACTORS_FAILED` | Un valor de MFA no tiene el formato de Auth0: un número de teléfono sin `+` ni prefijo de país, o un secreto TOTP que no es Base32 sin relleno | Normaliza los valores en la exportación |
+| El inicio de sesión falla solo con un algoritmo | Parámetros o codificación del hash incorrectos en ese algoritmo | Contrasta los `params`/`encoding` de CMF con el sistema de origen. Vuelve a importar con `--upsert` (solo es posible si el usuario aún no ha iniciado sesión). |
+| `401`/`403` de la Management API | Token caducado, credenciales de cliente incorrectas o falta un scope | Obtén un token nuevo (o revisa `AUTH0_CLIENT_ID`/`AUTH0_CLIENT_SECRET`) y comprueba los scopes del [paso 1](#crea-un-token-de-la-management-api) |
+| `JOB_FAILED` | Auth0 ha marcado como fallido el trabajo completo (por ejemplo, superó las 2 horas), así que no ha confirmado ningún usuario del bloque. Puede que el trabajo haya importado algunos. Los demás bloques se ejecutan igualmente. | Vuelve a ejecutar. Los usuarios que el trabajo fallido sí importó se notifican como duplicados salvo que pases `--upsert`. |
+
+<Aside type="caution">
+  Con `--upsert`, Auth0 **sustituye** `app_metadata` y `user_metadata` en lugar de combinarlos, y empareja los usuarios por el correo. Cambiar el correo de un usuario sin enviar además `email_verified` lo restablece a `false`.
+</Aside>
+
+## Otras herramientas para importar en Auth0
+
+iamigrate envía los usuarios a través del trabajo de importación del propio Auth0, así que los límites de Auth0 sobre ese trabajo también se le aplican. Esto es lo que además puede hacer la importación, quién lo mantiene y hasta dónde llega.
+
+| Herramienta | La mantiene | Qué hace | Limitaciones |
+| --- | --- | --- | --- |
+| [Trabajo de importación de la Management API](https://auth0.com/docs/manage-users/user-migration/bulk-user-imports) (también en el Dashboard) | Auth0 (oficial) | `POST /api/v2/jobs/users-imports`, sobre el que se construyen todas las demás herramientas. Admite `password_hash` (bcrypt `$2a$`/`$2b$`, coste 10) o `custom_password_hash` (argon2, bcrypt, hmac, ldap, md4, md5, sha1, sha256, sha512, pbkdf2, scrypt), MFA `totp`, `phone` y `email`, un `user_id` elegido y `upsert`. | 500 KB por trabajo, dos trabajos simultáneos por tenant, un tiempo máximo de dos horas y resultados que se eliminan a las 24 horas. Escribes tú el esquema de importación y divides los archivos. Los errores de esquema aparecen cuando el trabajo ya existe. Upsert sobrescribe los metadatos en lugar de combinarlos. |
+| [`auth0 users import`](https://auth0.github.io/auth0-cli/auth0_users_import.html) | Auth0 (oficial) | Lanza el mismo trabajo desde la terminal, con `--upsert` y plantillas de payload de ejemplo. | El mismo tope de 500 KB por importación. No convierte usuarios de otro proveedor y no tiene comando de exportación equivalente. |
+| [Extensión User Import / Export](https://github.com/auth0-extensions/auth0-user-import-export-extension) | Auth0 (oficial, obsoleta) | Importaba y exportaba usuarios desde el Dashboard. | Obsoleta; sus funciones se trasladaron al Dashboard. El repositorio se archivó en abril de 2026. |
+| [Auth0 Deploy CLI](https://github.com/auth0/auth0-deploy-cli) | Auth0 (oficial) | Gestiona la configuración del tenant: aplicaciones, API, conexiones, actions, roles, etc. | Su lista de recursos no incluye usuarios. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Traduce CMF de cualquier origen al esquema de Auth0, lo divide por debajo del límite de tamaño, consulta cada bloque, se reanuda tras una interrupción y crea organizaciones, roles y pertenencias. `validate` comprueba el archivo sin conexión y `diff` comprueba el tenant después. | No importa WebAuthn, push ni códigos de recuperación, y no puede dar una contraseña sin hash a los usuarios de Auth0. |
+
+Usa directamente el trabajo de Auth0 para un archivo puntual que ya cumpla su esquema. Usa iamigrate cuando los usuarios vengan de otro proveedor, cuando el archivo sea demasiado grande para un solo trabajo o cuando quieras una comprobación antes y después.
+
+## Ver también
+
+- [Referencia de `import auth0`](/es/docs/iamigrate/reference/cli/import-auth0/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)
+- [Reglas de datos de Auth0](/es/docs/iamigrate/guides/data-rules/auth0/)
+- [Referencia de `diff auth0`](/es/docs/iamigrate/reference/cli/diff-auth0/)
+- [Referencia de `testdata generate`](/es/docs/iamigrate/reference/cli/testdata/)

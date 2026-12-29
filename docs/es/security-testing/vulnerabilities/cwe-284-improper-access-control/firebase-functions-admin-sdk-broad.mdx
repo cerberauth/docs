@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Functions: Admin SDK con una cuenta de servicio con permisos excesivos"
+description: "Una función que ejecuta el Admin SDK con una cuenta de servicio por defecto con permisos excesivos puede actuar entre tenants. Es un asunto de IAM y código fuente; se notifica como revisión manual salvo que otra comprobación haya demostrado en la práctica privilegios amplios."
+vulnerability:
+  finding: "functions-admin-sdk-broad"
+  severity: "Info"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-250: Execution with Unnecessary Privileges","href":"https://cwe.mitre.org/data/definitions/250.html"}]
+  capec: [{"text":"CAPEC-122: Privilege Abuse","href":"https://capec.mitre.org/data/definitions/122.html"}]
+  checks: {"baasguard":["firebase.functions.admin_sdk_broad"]}
+  tags: ["firebase","cloud-functions","access-control","privilege-escalation"]
+---
+Una función que ejecuta el Admin SDK con una cuenta de servicio por defecto con permisos excesivos puede actuar entre tenants. Es un asunto de IAM y código fuente; se notifica como revisión manual salvo que otra comprobación haya demostrado en la práctica privilegios amplios.
+
+## Ejemplo
+
+Una función que solo lee una colección se ejecuta como la cuenta de servicio por defecto, que puede hacer mucho más:
+
+```js
+// runs as <project-id>@appspot.gserviceaccount.com (Editor)
+exports.report = onRequest(async (req, res) => {
+  const snap = await getFirestore().collection('stats').get()   // Admin SDK bypasses rules
+})
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Es un elemento informativo de revisión manual: no se puede demostrar desde fuera del proyecto, así que BaaSGuard lo notifica a efectos de cobertura sin severidad.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+Esto no se puede observar desde fuera, así que se notifica para revisión manual. Compara los roles de la cuenta de servicio de cada función con lo que realmente necesita.
+
+## ¿Cuál es el impacto?
+
+El Admin SDK ignora las reglas de seguridad. Cualquier fallo en la función, como una inyección o un SSRF, se ejecuta con los privilegios de esa cuenta sobre todo el proyecto.
+
+## ¿Cómo remediarla?
+
+Da a cada función su propia cuenta de servicio con los roles mínimos, y usa preferiblemente el SDK de cliente con la identidad de quien llama cuando deban aplicarse las reglas.
+
+```js
+exports.report = onRequest({ serviceAccount: 'report-fn@<project-id>.iam.gserviceaccount.com' }, handler)
+```

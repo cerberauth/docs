@@ -1,0 +1,143 @@
+---
+title: serve
+description: Sirve los jobs a través de una API REST.
+---
+
+Ejecuta la máquina de estados de [`job`](/es/docs/iamigrate/reference/cli/job/) como un servicio HTTP de larga duración y, con `--watch`, inicia jobs por sí mismo con los objetos nuevos de un bucket. Los endpoints son envoltorios finos sobre los mismos jobs que la CLI ejecuta en proceso, así que un job se comporta igual de las dos formas, y un job interrumpido por un reinicio del servidor se queda en disco en el estado en el que estaba.
+
+```sh
+iamigrate serve --listen 127.0.0.1:8080 --store ./jobs/
+```
+
+| Opción | Descripción |
+| --- | --- |
+| `--listen` | Dirección en la que escucha (predeterminada `127.0.0.1:8080`) |
+| `--store` | Dónde se guarda el estado de los jobs: un directorio local (predeterminado `./jobs/`) o la URI de un almacén remoto; consulta [Almacenes de jobs](/es/docs/iamigrate/reference/cli/job/#almacenes-de-jobs). `--dir` es su nombre antiguo, obsoleto |
+| `--rescan` | Cada cuánto buscar jobs sin terminar que nadie ejecuta, como los de una réplica que se ha detenido (predeterminado `30s`; `0` solo busca al arrancar) |
+| `--hooks` | Ruta de `hooks.yaml`: los [hooks](/es/docs/iamigrate/reference/hooks/) que dispara cada job y los handlers en los que los mappings de los jobs pueden delegar estrategias |
+| `--allow-exec-hooks` | Permite que `--hooks` declare [handlers `exec`](/es/docs/iamigrate/reference/hooks/#handlers-exec), que ejecutan un programa local como el usuario de este proceso. Sin ella se rechazan |
+| `--watch` | Ruta de `watchers.yaml`: [watchers](#watchers) que inician un job a partir de una plantilla por cada objeto nuevo de un bucket |
+
+## Endpoints
+
+| Endpoint | Qué hace |
+| --- | --- |
+| `GET /` | Los [watchers](#watchers) del servidor: `{"watchers": [...]}`, cada uno con los jobs que ha creado y su último error |
+| `POST /jobs` | Pone un job en cola y empieza a ejecutarlo en segundo plano. Responde `202` con el registro del job y su `Location` |
+| `GET /jobs/{id}` | El registro del job: estado, parámetros y el resultado de cada paso terminado |
+| `GET /jobs/{id}/report` | Lo que han encontrado los pasos terminados: `manifest`, `problems`, `warnings`, `import`, `verify` y las llamadas de hooks que vetaron, fallaron o se ignoraron (`hooks`). Responde `409` mientras el job sigue en ejecución |
+| `POST /jobs/{id}/deliver` | Vuelve a entregar las llamadas de hooks [durables](/es/docs/iamigrate/reference/hooks/#entrega-durable) pendientes del job, como hace `job deliver`. Responde `200` con `{"delivered": n, "pending": n}`, y `409` mientras una ejecución tiene el job |
+| `POST /jobs/{id}/retry` | Devuelve un job fallido a un estado y lo ejecuta de nuevo, como hace `job retry`. El cuerpo opcional `{"from": "exporting"}` retrocede a un estado anterior. Responde `202` con el registro del job, `409` si el job no ha fallado y `400` si no se puede volver a ese estado |
+
+`POST /jobs` recibe en `params` los mismos parámetros que `job create`:
+
+```sh
+curl -X POST http://127.0.0.1:8080/jobs -d '{
+  "params": {"target": "kratos", "admin_url": "http://kratos:4434", "users": "/srv/work/users.cmf.jsonl"}
+}'
+```
+
+Las claves son `target`, `users`, `source`, `mapping`, `connection_id`, `upsert`, `in`, `format`, `source_mapping`, `admin_url`, `schema_id`, `schema_file`, `connection`, `connection_config`, `export_connection_id`, `export_fields`, `export_limit`, `tenant`, `filter`, `extension_attributes`, `hash_rounds` y `hash_mem_cost`, cada una correspondiente a la opción de `job create` del mismo nombre. Los parámetros se comprueban igual que en `job create`, y un error es un `400`. Consulta `GET /jobs/{id}` hasta que `state` sea `done` o `failed`.
+
+Los errores son `{"error": "..."}` con el estado correspondiente: `400` para una solicitud incorrecta, `401` si falta el token o es erróneo, `404` para un job desconocido y `409` para una solicitud que el estado del job no permite.
+
+## Watchers
+
+Con `--watch`, `serve` también inicia jobs por sí mismo: un watcher crea un job a partir de una plantilla por cada objeto nuevo bajo un prefijo de un bucket, como una exportación nocturna depositada en él, sin ningún planificador ni código de enlace que llame a `POST /jobs`.
+
+```yaml
+# watchers.yaml
+version: 1
+work_dir: ./watch/            # default ./watch/, relative to this file
+watchers:
+  - name: nightly
+    bucket: s3://exports/nightly/
+    match: "*.cmf.jsonl.gz"
+    template: nightly.job.yaml
+    interval: 5m
+```
+
+| Clave | Descripción |
+| --- | --- |
+| `name` | Identifica al watcher en `GET /` y en los ID de sus jobs. Letras, dígitos, `-` y `_` |
+| `bucket` | Dónde se buscan los objetos nuevos: un directorio local, o `s3://bucket/prefix/`, `gs://bucket/prefix/` o `azblob://container/prefix/`, con las credenciales de los [almacenes de jobs](/es/docs/iamigrate/reference/cli/job/#almacenes-de-jobs) del mismo esquema. El bucket solo se lee |
+| `match` | Patrón opcional que debe cumplir el nombre base del objeto (`*`, `?`, `[...]`). Sin él cuentan todos los objetos. Los nombres que empiezan por `.` nunca cuentan |
+| `template` | El archivo de plantilla del job, relativo a este archivo |
+| `interval` | Cada cuánto se lista el bucket (predeterminado `1m`) |
+| `queue` | URI opcional de una cola a la que llegan las notificaciones de eventos del bucket, que se lee en lugar de listar el bucket. Consulta [Notificaciones de eventos](#notificaciones-de-eventos) |
+
+La plantilla del job es el cuerpo de un `POST /jobs`, en cuyos valores de parámetros se pueden usar las variables del objeto que ha disparado el job:
+
+```yaml
+# nightly.job.yaml
+params:
+  target: kratos
+  admin_url: http://kratos:4434
+  users: ${input}
+```
+
+| Variable | Valor |
+| --- | --- |
+| `${input}` | El objeto como archivo local: el propio archivo en un directorio local, o si no una copia descargada en el directorio de trabajo del job. La plantilla debe usarla |
+| `${uri}` | La URI del objeto |
+| `${key}` | La clave del objeto bajo el prefijo vigilado |
+| `${version}` | La versión del objeto: su ETag (S3, Azure), su generación (Cloud Storage), su fecha de modificación y tamaño (local) |
+| `${work}` | El directorio propio del job, `<work_dir>/<job id>/`, para los archivos que escribe: `users: ${work}/users.cmf.jsonl` cuando el objeto es una exportación que se procesa con un `source` |
+| `${job}` | El ID del job |
+
+La plantilla se comprueba cuando arranca `serve`, igual que `POST /jobs` comprueba los parámetros, y un error lo detiene. Cada job se vuelve a comprobar al crearse; uno rechazado se notifica como último error del watcher y no se vuelve a intentar hasta que se reinicie `serve`.
+
+Cada versión de un objeto inicia como mucho un job. El ID de un job se deriva del nombre del watcher, la URI del objeto y su versión, y el almacén de jobs se niega a crear un job dos veces: un objeto ya tratado se omite tras un reinicio, cuando varias réplicas vigilan el mismo bucket (una de ellas crea el job y lo ejecuta) y cuando una notificación se entrega de nuevo. Una versión nueva de un objeto, escrita encima, es un job nuevo. Todos los objetos que ya estén bajo el prefijo cuando un watcher arranca por primera vez también generan un job, así que apunta el watcher a un prefijo que solo reciba entregas nuevas.
+
+Un archivo de un directorio local se recoge cuando no ha cambiado entre dos listados, para no tomar un archivo que aún se está escribiendo. Un objeto de un bucket remoto solo aparece en el listado cuando está completo. `work_dir` no puede estar dentro de un directorio local vigilado, o las salidas de los jobs iniciarían jobs. Con varias réplicas, `work_dir` debe estar en un almacenamiento que compartan, como las demás rutas de un job.
+
+Las copias descargadas permanecen en `work_dir` cuando termina su job. Un objeto se mantiene en memoria mientras se descarga, así que da al servidor memoria suficiente para el más grande.
+
+### Notificaciones de eventos
+
+Listar un bucket grande cada `interval` es lento y cuesta solicitudes. Cuando el proveedor envía notificaciones de eventos a una cola, un watcher con `queue` las lee en su lugar e inicia un job por cada objeto creado bajo su `bucket` que cumpla su `match`:
+
+- Notificaciones de eventos de Amazon S3, enviadas a la cola directamente o a través de un tema de SNS;
+- Notificaciones Pub/Sub de Google Cloud Storage, con el payload `JSON_API_V1` o sin él;
+- Eventos de Azure Blob Storage desde Event Grid, con el esquema de Event Grid o CloudEvents.
+
+Una notificación de cualquier otra cosa, como una eliminación o un objeto de otro bucket, se confirma y se ignora. Un mensaje solo se confirma cuando los jobs que notifica están en el almacén de jobs; uno que no sea una notificación, o cuyo objeto no se pueda descargar o cuyo job se rechace, se devuelve a la cola, para que se apliquen sus ajustes de reentrega y de mensajes fallidos (dead-letter). Un mensaje reentregado encuentra su job ya creado y se confirma sin crear otro. El esquema de la cola debe ser uno que registre un proveedor de brokers de mensajes. `serve` rechaza un esquema que no conozca e indica los que sí conoce.
+
+### Estado
+
+`GET /` lista los watchers:
+
+```json
+{
+  "watchers": [
+    {
+      "name": "nightly",
+      "bucket": "s3://exports/nightly/",
+      "match": "*.cmf.jsonl.gz",
+      "jobs_created": 3,
+      "last_job": "w1f0c...",
+      "last_check_at": "2026-11-12T03:05:00Z",
+      "last_error": "users-2026-11-11.cmf.jsonl.gz: downloading: s3: AccessDenied (status 403): Access Denied",
+      "last_error_at": "2026-11-12T02:05:00Z"
+    }
+  ]
+}
+```
+
+`jobs_created` y `last_job` cuentan los jobs que ha creado este servidor desde que arrancó. `last_check_at` es la última vez que se listó el bucket, o se consultó la cola, con éxito. `last_error` permanece hasta que otro error lo sustituye: un `last_error_at` anterior a `last_check_at` es un error que el watcher ya ha superado. Sigue un job con `GET /jobs/{id}` como cualquier otro.
+
+## Credenciales y acceso
+
+Las credenciales nunca forman parte de una solicitud. Cada paso las lee del entorno del proceso `serve`, como en `job run`, y las rutas de archivos de un job son rutas de la máquina en la que se ejecuta, así que trata el acceso a la API como acceso a ambas cosas.
+
+Define `$IAMIGRATE_API_TOKEN` para exigirlo como bearer token (`Authorization: Bearer <token>`). Sin token, `serve` solo acepta una dirección de loopback en `--listen` y se niega a arrancar en cualquier otra.
+
+`SIGINT` o `SIGTERM` detienen el servidor e interrumpen sus jobs en ejecución, que se quedan en el estado en el que estaban. Cuando `serve` arranca, reanuda todos los jobs sin terminar de `--store`, los que interrumpió un fallo o un apagado, exactamente como haría `job run`: los pasos terminados no se repiten y una importación de Auth0 continúa desde sus puntos de control por bloque. Un job que esté ejecutando otro proceso se le deja a él, y `serve` vuelve a mirar cada `--rescan`.
+
+## Varias réplicas
+
+Con un `--store` remoto, como `gs://bucket/prefix`, `s3://bucket/prefix` o `azblob://container/prefix` (consulta [Almacenes de jobs](/es/docs/iamigrate/reference/cli/job/#almacenes-de-jobs)), varias réplicas de `serve` pueden compartir los jobs: cada job se ejecuta en una réplica a la vez, la que tiene su concesión. Un job lo inicia la réplica que recibió su `POST /jobs` (o `retry`), y las demás recogen al volver a explorar los jobs sin terminar que nadie tiene, como los de una réplica que se ha caído, cuando caducan sus concesiones (60 segundos después de su última renovación). Los archivos del job (`users`, `mapping`, ...) deben estar en las mismas rutas en todas las réplicas.
+
+## Hooks
+
+Un servidor dispara en todos los jobs los hooks del `hooks.yaml` con el que se arrancó. Solo proceden de `--hooks`: una solicitud no puede añadir un hook ni cambiar adónde apunta. Los parámetros de un job no tienen ninguna clave de hooks, y el mapping que indica el parámetro `mapping` de un job solo puede seleccionar por nombre handlers que declare ese archivo, nunca contener una URL. Consulta [Hooks](/es/docs/iamigrate/reference/hooks/) para saber qué se dispara y cuándo, y cómo verificar la firma de una solicitud.

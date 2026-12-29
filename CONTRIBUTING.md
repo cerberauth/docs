@@ -6,7 +6,8 @@ something unclear, or a pull request for a fix.
 ## Quick fix
 
 Every published page has its source in this repository. `docs/en/<path>.mdx` is
-published at `/docs/<path>/` and `docs/fr/<path>.mdx` at `/fr/docs/<path>/`. Edit the
+published at `/docs/<path>/`, `docs/fr/<path>.mdx` at `/fr/docs/<path>/` and
+`docs/es/<path>.mdx` at `/es/docs/<path>/`. Edit the
 file on GitHub and open a pull request.
 
 ## Working locally
@@ -61,7 +62,8 @@ Every page of the vulnerability catalog (`docs/<locale>/security-testing/vulnera
 - `## What is the impact?` and `## How to remediate?`.
 
 French pages use `Exemple`, `Comment le détecter ?`, `Quel est l'impact ?` and
-`Comment corriger ?`. When the vulnerability is about a technology such as Firebase,
+`Comment corriger ?`. Spanish pages use `Ejemplo`, `¿Cómo detectarla?`,
+`¿Cuál es el impacto?` and `¿Cómo remediarla?`. When the vulnerability is about a technology such as Firebase,
 the technology is in the title (`Firebase Firestore: Global Public Read`) and at the
 start of the file name (`firebase-firestore-global-public-read.mdx`). The page is
 matched with its finding by the `link` of the finding, so the finding ID does not
@@ -78,8 +80,8 @@ with `![description](./name.svg)`:
 - `*.excalidraw` is [Excalidraw](https://excalidraw.com/) (open it there or in the VS Code
   extension), for architecture pictures.
 
-French versions go in `diagrams/<tool>/fr/` and are rendered next to the pages of
-`docs/fr/<tool>/`. Write a description of the diagram as the alt text. After editing a source,
+Translated versions go in `diagrams/<tool>/fr/` and `diagrams/<tool>/es/`, and are
+rendered next to the pages of `docs/fr/<tool>/` and `docs/es/<tool>/`. Write a description of the diagram as the alt text. After editing a source,
 render it and commit both files:
 
 ```bash

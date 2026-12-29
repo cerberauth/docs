@@ -1,0 +1,108 @@
+---
+title: Verificar antes de un cambio
+description: Usa pashly verify y sus códigos de salida para comprobar, en un script o en CI, que los hashes exportados siguen coincidiendo con contraseñas conocidas antes y después de una migración.
+sidebar:
+  order: 22
+---
+
+import { Aside } from '@/components/docs'
+
+La peor forma de descubrir que un hash se leyó mal es que los usuarios no puedan iniciar sesión. `pashly verify` te permite comprobar, antes y después del cambio, que un hash y una contraseña siguen casando.
+
+Necesitas una contraseña con la que probar. Nunca tienes las contraseñas de usuarios reales, así que usa una de estas opciones:
+
+- una **cuenta de prueba** que crees en el sistema de origen, con una contraseña que conozcas, y que exportes junto con las demás;
+- un usuario **canario** cuya contraseña definas a propósito;
+- un **fixture** que construyas con `pashly hash`.
+
+## Verificar un hash
+
+```sh
+echo 'correct horse battery staple' | pashly verify --hash-file ./canary.hash --stdin
+```
+
+```text
+match
+```
+
+`verify` imprime `match` o `no match` y termina con un código:
+
+| Código | Significado                                        |
+| ---- | ---------------------------------------------------- |
+| `0`  | La contraseña coincide                               |
+| `1`  | La contraseña no coincide                            |
+| `2`  | Error: la entrada no es válida o no se puede leer el hash |
+
+La detección del algoritmo es automática: los formatos propios de Pashly, bcrypt, los formatos heredados crypt y phpass, y la codificación nativa de cada plataforma de `--target`.
+
+## Condicionar un script
+
+```sh
+#!/bin/sh
+set -eu
+
+# Fail the cutover unless the canary's exported hash still matches its password.
+if ! pashly verify --sqa-opt-out --hash-file ./export/canary.hash --password-file ./canary.password; then
+  echo "canary does not match, stopping" >&2
+  exit 1
+fi
+```
+
+Con `set -e`, un código distinto de cero detiene el script. Para distinguir una contraseña errónea de una entrada rota, comprueba el código:
+
+```sh
+pashly verify --hash-file ./export/canary.hash --password-file ./canary.password
+case $? in
+  0) echo "ok" ;;
+  1) echo "the hash is valid but the password does not match" ;;
+  *) echo "the hash cannot be read" ;;
+esac
+```
+
+## Verificar una exportación de una plataforma
+
+`verify` lee el formato nativo de cada plataforma, así que puedes probar un hash directamente desde una exportación o un volcado:
+
+```sh
+# Auth0 bulk export
+pashly verify --hash-file ./exported-auth0-hash.json --password-file ./attempt.txt
+
+# A Django hash from a database dump
+pashly verify --hash 'pbkdf2_sha256$1500000$...$...' --password-file ./attempt.txt
+
+# A legacy format Pashly cannot recognize by itself: say which one
+pashly verify --hash '$P$...' --algorithm phpass --stdin
+```
+
+`--algorithm` acepta un ID de algoritmo (`bcrypt`, `phpass`...) o el nombre de una plataforma (`auth0`, `keycloak`...). Consulta las referencias de [algoritmos](/es/docs/pashly/reference/algorithms/) y [plataformas](/es/docs/pashly/reference/platforms/).
+
+## Ejecutarlo en CI
+
+Una comprobación que puedes ejecutar en cada cambio de tus scripts de migración: el hash exportado de un usuario canario debe seguir coincidiendo con su contraseña, guardada como secreto.
+
+```yaml
+name: password-hashes
+on: [pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go install github.com/cerberauth/pashly@latest
+      - name: The canary hash matches its password
+        run: |
+          printf '%s' "$CANARY_PASSWORD" | pashly verify --sqa-opt-out --hash-file fixtures/canary.hash --stdin
+        env:
+          CANARY_PASSWORD: ${{ secrets.CANARY_PASSWORD }}
+```
+
+<Aside type="caution">
+  Trata los hashes exportados como secretos: un hash se puede atacar sin conexión. Mantenlos fuera de logs, issues y artefactos, y borra los archivos que ya no necesites.
+</Aside>
+
+## Una comparación en tiempo constante
+
+`verify` deriva una clave de la contraseña con los parámetros del hash y la compara con la clave almacenada en tiempo constante. Un hash hostil en un volcado no puede hacer que se ejecute durante horas: el número de iteraciones y la memoria de scrypt están acotados (PBKDF2 en 100 millones de iteraciones, scrypt en 4 GiB).

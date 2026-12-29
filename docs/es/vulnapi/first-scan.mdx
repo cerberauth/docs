@@ -1,0 +1,83 @@
+---
+title: Tu primer escaneo
+description: Ejecuta tu primer escaneo de seguridad de una API en menos de un minuto con vulnapi scan curl.
+sidebar:
+  order: 4
+---
+
+import { Steps, Aside, CardGrid, LinkCard } from '@/components/docs'
+
+La forma más rápida de probar VulnAPI es con `vulnapi scan curl`. Funciona como curl: apúntalo a cualquier endpoint HTTP y empieza de inmediato a buscar vulnerabilidades.
+
+## Escaneo básico
+
+```bash
+vulnapi scan curl https://api.example.com/endpoint
+```
+
+Eso es todo. VulnAPI envía una serie de solicitudes manipuladas al endpoint e imprime un informe.
+
+## Escanear un endpoint autenticado
+
+La mayoría de las API reales requieren autenticación. Pasa una cabecera `Authorization` igual que lo harías con curl:
+
+```bash
+vulnapi scan curl https://api.example.com/endpoint \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9..."
+```
+
+Puedes repetir `-H` para añadir más cabeceras (claves de API, cabeceras personalizadas, etc.):
+
+```bash
+vulnapi scan curl https://api.example.com/endpoint \
+  -H "Authorization: Bearer <token>" \
+  -H "X-API-Key: <key>"
+```
+
+## Escanear un endpoint que no sea GET
+
+Usa `-X` para indicar el método HTTP y `-d` para enviar un cuerpo en la solicitud:
+
+```bash
+vulnapi scan curl https://api.example.com/login \
+  -X POST \
+  -d '{"username":"alice","password":"secret"}' \
+  -H "Content-Type: application/json"
+```
+
+## Leer el informe
+
+Cuando termina el escaneo, VulnAPI imprime una tabla como esta:
+
+```
+|          OPERATION          | RISK LEVEL | CVSS 4.0 SCORE |          OWASP           |        VULNERABILITY        |
+|-----------------------------|------------|----------------|--------------------------|-----------------------------|
+| GET /endpoint               | High       |            9.3 | API2:2023 Broken Auth    | JWT Token is not verified   |
+| GET /endpoint               | Medium     |            5.1 | API8:2023 Security Misc  | X-Frame-Options is missing  |
+| GET /endpoint               | Info       |            0.0 | API8:2023 Security Misc  | HSTS Header is missing      |
+```
+
+| Columna | Qué significa |
+|--------|---------------|
+| **OPERATION** | El método HTTP y la ruta que se han probado |
+| **RISK LEVEL** | Severidad: Info / Low / Medium / High / Critical |
+| **CVSS 4.0 SCORE** | Puntuación numérica de 0.0 a 10.0 |
+| **OWASP** | La categoría del OWASP API Security Top 10 |
+| **VULNERABILITY** | Una breve descripción del hallazgo |
+
+<Aside type="tip">
+Una línea de resumen encima de la tabla muestra el nivel de riesgo global más alto. Empieza por ahí para saber rápidamente si el endpoint tiene problemas críticos.
+</Aside>
+
+## ¿Sin hallazgos?
+
+Un escaneo sin filas en la tabla de vulnerabilidades significa que VulnAPI no ha encontrado nada con una puntuación CVSS superior al umbral predeterminado de `1.0`. Es una buena señal, pero no una garantía: VulnAPI prueba un conjunto concreto de [vulnerabilidades conocidas](/es/docs/vulnapi/vulnerabilities/).
+
+## Siguientes pasos
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/es/docs/vulnapi/github-action/" description="Automatiza los escaneos en cada pull request." />
+  <LinkCard title="Formatos de salida" href="/es/docs/vulnapi/reference/output-formats/" description="Exporta los resultados como JSON o YAML." />
+  <LinkCard title="Referencia de la CLI" href="/es/docs/vulnapi/reference/cli/" description="Todas las opciones de escaneo y sus valores predeterminados." />
+  <LinkCard title="Vulnerabilidades" href="/es/docs/vulnapi/vulnerabilities/" description="Todas las vulnerabilidades que comprueba VulnAPI." />
+</CardGrid>

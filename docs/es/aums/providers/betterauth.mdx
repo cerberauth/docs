@@ -1,0 +1,234 @@
+---
+title: Better Auth
+description: Configura AUMS para gestionar los usuarios y organizaciones de una aplicación que usa Better Auth, a través de sus plugins admin y organization.
+sidebar:
+  order: 8
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| Gestión de usuarios     | ✅ A través del plugin `admin`                                                                       |
+| Organizaciones          | ⚠️ A través del plugin `organization`: solo aquellas a las que pertenece la cuenta de servicio      |
+| Registros de auditoría  | ❌ No admitidos                                                                                      |
+
+<Aside type="caution">
+  Better Auth no guarda ningún registro de auditoría, solo sesiones. Usa el
+  sistema de registro de tu propia aplicación si necesitas trazas de auditoría:
+  la pestaña **History** de un usuario muestra entonces los cambios hechos a
+  través de AUMS.
+</Aside>
+
+## Cómo funciona
+
+[Better Auth](https://www.better-auth.com) es una biblioteca dentro de tu propia
+aplicación, no un servicio con una API de administración propia. AUMS lo
+gestiona a través de los endpoints HTTP que sus plugins añaden a tu aplicación
+(`/api/auth/admin/*` y `/api/auth/organization/*`), con la sesión iniciada como
+una **cuenta de servicio**: un usuario de tu aplicación con el rol `admin`, que
+inicia sesión con correo y contraseña. AUMS mantiene la sesión y vuelve a
+iniciarla cuando termina.
+
+## Configuración
+
+<Steps>
+
+1. **Activa los plugins en tu aplicación**
+
+   El plugin `admin` es obligatorio. El plugin `organization` solo hace falta
+   para gestionar organizaciones.
+
+   ```ts
+   import { betterAuth } from 'better-auth'
+   import { admin, organization } from 'better-auth/plugins'
+
+   export const auth = betterAuth({
+     emailAndPassword: {
+       enabled: true,
+       // lets AUMS send a password reset (optional)
+       sendResetPassword: async ({ user, url }) => {
+         /* email the link */
+       },
+     },
+     // lets AUMS resend a verification email (optional)
+     emailVerification: {
+       sendVerificationEmail: async ({ user, url }) => {
+         /* email the link */
+       },
+     },
+     plugins: [
+       admin(),
+       organization({
+         // lets AUMS invite people to an organization (optional)
+         sendInvitationEmail: async (data) => {
+           /* email the invitation */
+         },
+       }),
+     ],
+   })
+   ```
+
+2. **Crea la cuenta de servicio**
+
+   Crea para AUMS un usuario con el rol `admin` y una contraseña aleatoria
+   larga. Desde el código de tu aplicación:
+
+   ```ts
+   await auth.api.createUser({
+     body: {
+       email: 'aums@yourcompany.com',
+       password: '<a long random password>',
+       name: 'AUMS',
+       role: 'admin',
+     },
+   })
+   ```
+
+   El inicio de sesión con correo y contraseña debe estar activado y la cuenta
+   no puede estar bloqueada. Si tu aplicación tiene la
+   [autenticación de dos factores](https://www.better-auth.com/docs/plugins/2fa)
+   activada para todos, la cuenta de servicio no podrá iniciar sesión: déjala
+   fuera de ella.
+
+3. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=betterauth
+   BETTERAUTH_API_URL=https://app.example.com/api/auth
+   BETTERAUTH_ADMIN_EMAIL=aums@yourcompany.com
+   BETTERAUTH_ADMIN_PASSWORD=<the password>
+
+   # Manage the organization plugin's organizations (default: off)
+   # BETTERAUTH_ORGANIZATIONS=true
+
+   # The roles AUMS offers for a user (default: admin,user)
+   # BETTERAUTH_ROLES=admin,user,support
+   ```
+
+   `BETTERAUTH_API_URL` es la URL base de la API de Better Auth, con su ruta.
+   Una URL sin ruta (`https://app.example.com`) equivale a la predeterminada,
+   `/api/auth`.
+
+</Steps>
+
+<Aside type="note">
+  `BETTER_AUTH_SECRET` y las demás variables `BETTER_AUTH_*` de AUMS son las que
+  AUMS usa para su **propio** inicio de sesión. Las variables `BETTERAUTH_*`
+  anteriores describen la aplicación que gestionas.
+</Aside>
+
+<Aside type="caution">
+  La cuenta de servicio puede gestionar todos los usuarios de tu aplicación:
+  guarda su contraseña como cualquier credencial de administrador y que solo la
+  conozca AUMS. AUMS llega a tu aplicación desde el servidor, así que no hace
+  falta permitir ningún origen de navegador.
+</Aside>
+
+## Gestión de usuarios
+
+| Operación de AUMS                    | Endpoint de Better Auth                                        |
+| ------------------------------------ | -------------------------------------------------------------- |
+| Listar, buscar, ordenar              | `GET /admin/list-users`                                        |
+| Leer un usuario                      | `GET /admin/get-user`                                          |
+| Crear un usuario                     | `POST /admin/create-user`                                      |
+| Editar nombre, correo, verificación  | `POST /admin/update-user`                                      |
+| Definir una contraseña               | `POST /admin/set-user-password`                                |
+| Bloquear / desbloquear               | `POST /admin/ban-user`, `POST /admin/unban-user`               |
+| Eliminar un usuario                  | `POST /admin/remove-user`                                      |
+| Listar sesiones                      | `POST /admin/list-user-sessions`                               |
+| Cerrar todas las sesiones            | `POST /admin/revoke-user-sessions`                             |
+| Roles                                | `POST /admin/set-role`                                         |
+| Enviar restablecimiento de contraseña | `POST /request-password-reset` (tu `sendResetPassword`)       |
+| Reenviar una verificación            | `POST /send-verification-email` (tu `sendVerificationEmail`)   |
+
+- **Búsqueda y filtros**: la lista de usuarios busca en un campo a la vez: AUMS
+  busca en el **correo** (una parte), nunca en el nombre. También admite un solo
+  filtro a la vez, y AUMS le pasa el de **bloqueado**; los demás filtros (correo
+  verificado, creado después de, dominio del correo) los aplica AUMS a los
+  usuarios que lee. Ordena por correo, nombre o fecha de creación y cuenta todos
+  los usuarios.
+- **Usuarios bloqueados**: bloquear veta al usuario (motivo: _Blocked from
+  AUMS_), lo que también termina sus sesiones. Un veto con fecha de fin deja de
+  contar una vez pasada.
+- **Roles**: el plugin `admin` no tiene ningún endpoint para listar roles: se
+  definen en tu código. AUMS ofrece los indicados en `BETTERAUTH_ROLES`
+  (predeterminado `admin,user`). Un usuario siempre tiene al menos un rol. Ten
+  cuidado con `admin`: permite al usuario gestionar a todos los usuarios.
+- **Creación de usuarios**: el identificador es un correo. Better Auth exige el
+  nombre: si lo dejas vacío, se usa la parte del correo anterior a la `@`. La
+  contraseña es opcional: sin ella, el usuario no puede iniciar sesión hasta que
+  la restablezca, que es lo que hace **Send an invitation**.
+- **Sin último inicio de sesión**: Better Auth no guarda historial de inicios de
+  sesión, así que no hay último inicio de sesión, ni filtro _Last login before_,
+  ni filtro _Never signed in_.
+- **Sesiones y dispositivos**: las sesiones son las activas del usuario, con el
+  user agent y la dirección IP que registró la aplicación. La dirección IP solo
+  es tan fiable como tu ajuste `advanced.ipAddress` (de forma predeterminada lee
+  `X-Forwarded-For`). AUMS obtiene del user agent el navegador, el sistema
+  operativo y el tipo de dispositivo.
+- **Sin metadatos, restablecimiento de MFA ni identidades**: el plugin admin no
+  ofrece a AUMS nada con lo que editar metadatos, restablecer un segundo factor
+  o desvincular una cuenta. Si usas el plugin `twoFactor`, AUMS muestra si un
+  usuario tiene activada la autenticación de dos factores.
+
+## Organizaciones
+
+Define `BETTERAUTH_ORGANIZATIONS=true` cuando tu aplicación use el plugin
+`organization`.
+
+| Operación de AUMS          | Endpoint de Better Auth                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------ |
+| Listar organizaciones      | `GET /organization/list`                                                             |
+| Leer una organización      | `GET /organization/get-organization`                                                 |
+| Crear organización         | `POST /organization/create` (el nombre es el slug y el nombre visible es el nombre)  |
+| Actualizar organización    | `POST /organization/update`                                                          |
+| Eliminar organización      | `POST /organization/delete`                                                          |
+| Listar miembros            | `GET /organization/list-members`                                                     |
+| Quitar un miembro          | `POST /organization/remove-member`                                                   |
+| Invitar                    | `POST /organization/invite-member` (roles: `member`, `admin`, `owner`)               |
+| Listar invitaciones        | `GET /organization/list-invitations`                                                 |
+| Cancelar una invitación    | `POST /organization/cancel-invitation`                                               |
+
+<Aside type="caution">
+  La API del plugin organization actúa como el usuario que ha iniciado sesión y
+  no tiene una vista de administrador de todas las organizaciones. Por eso AUMS
+  ve las organizaciones de las que es **miembro su cuenta de servicio**: las
+  creadas desde AUMS (en las que pasa a ser propietaria) y aquellas a las que
+  alguien la ha añadido. Para gestionar desde AUMS una organización existente,
+  añade la cuenta de servicio a ella como administradora o propietaria.
+</Aside>
+
+<Aside type="note">
+  **No se puede añadir por HTTP un usuario existente a una organización**:
+  `addMember` del plugin es una llamada del lado del servidor sin ruta. En su
+  lugar, invita al usuario: se une al aceptar la invitación, que envía por
+  correo tu `sendInvitationEmail`. Una invitación cancelada desaparece de la
+  lista.
+</Aside>
+
+La cuenta de servicio es miembro de todas las organizaciones que crea, así que
+aparece en sus listas de miembros.
+
+## Administración delegada
+
+No se admite vincular una organización de AUMS a un tenant del directorio: el
+plugin `admin` no puede listar los usuarios de una sola organización. Las
+organizaciones de AUMS ven el directorio completo, o nada en el modo de
+aislamiento estricto.
+
+## Ejecutarlo en local
+
+AUMS incluye una pequeña aplicación Better Auth con ambos plugins, un almacén en
+memoria y la cuenta de servicio, para la demo y las pruebas de extremo a extremo
+(`docker/betterauth`):
+
+```bash
+make demo-betterauth      # the app, Postgres and stubidp, then AUMS on top
+make seed-activity-betterauth   # users with sessions from different devices
+make e2e-betterauth       # the end-to-end suite
+```
+
+Al reiniciar la aplicación se restablecen sus datos.

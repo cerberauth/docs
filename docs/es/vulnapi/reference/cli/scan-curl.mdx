@@ -1,0 +1,59 @@
+---
+title: scan curl
+description: Escanea un único endpoint de API con opciones al estilo de curl.
+---
+
+Escanea un único endpoint de API indicando una URL y, opcionalmente, el método HTTP y el cuerpo. Acepta las mismas opciones que `curl` para que te resulte familiar al pegar comandos de la documentación o de las herramientas de desarrollo del navegador.
+
+## Uso
+
+```sh
+vulnapi scan curl <URL> [flags]
+```
+
+## Opciones
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `-X, --request <method>` | `GET` | Método HTTP que se usa |
+| `-d, --data <data>` | `` | Cuerpo de la solicitud HTTP |
+
+También acepta todas las [opciones comunes](/es/docs/vulnapi/reference/cli/#opciones-comunes).
+
+## Ejemplos
+
+**Solicitud GET sencilla**
+```sh
+vulnapi scan curl https://api.example.com/endpoint
+```
+
+**POST con un cuerpo JSON y una cabecera Authorization**
+```sh
+vulnapi scan curl https://api.example.com/endpoint \
+  -X POST \
+  -d '{"key":"value"}' \
+  -H "Authorization: Bearer <token>"
+```
+
+**Ejecutar solo los escaneos relacionados con JWT**
+```sh
+vulnapi scan curl https://api.example.com/endpoint \
+  -H "Authorization: Bearer <token>" \
+  --scans "jwt.*"
+```
+
+**Escribir el informe como JSON en un archivo**
+```sh
+vulnapi scan curl https://api.example.com/endpoint \
+  --output-format json \
+  --output report.json
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | El escaneo terminó sin ningún hallazgo igual o superior a `--severity-threshold` |
+| `1` | Al menos un hallazgo alcanzó `--severity-threshold`, o hubo un error fatal (URL no válida, fallo de red, etc.) |
+
+El informe también se escribe en stderr cuando un hallazgo alcanza `--severity-threshold`. Consulta el [comportamiento de salida](/es/docs/vulnapi/reference/cli/#comportamiento-de-salida).

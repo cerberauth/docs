@@ -1,0 +1,65 @@
+---
+title: scan openapi
+description: Escanea todos los endpoints definidos en una especificación OpenAPI.
+---
+
+Carga una especificación OpenAPI (archivo local o URL remota) y ejecuta escaneos de seguridad contra cada operación que define.
+
+## Uso
+
+```sh
+vulnapi scan openapi <PATH_OR_URL> [flags]
+```
+
+## Opciones
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--security-schemes <name=value>` | `` | Sustituye el valor de un esquema de seguridad con nombre: un token, una clave de API o `user:password` para HTTP Basic (repetible) |
+| `--token-stdin` | `false` | Lee el token predeterminado desde stdin |
+| `--server-url <url>` | `` | URL base de la API, que sustituye a los `servers` de la especificación |
+
+También acepta todas las [opciones comunes](/es/docs/vulnapi/reference/cli/#opciones-comunes).
+
+## Token por stdin
+
+Con `--token-stdin`, el token que llega por stdin se usa como valor predeterminado de todos los esquemas de seguridad que aceptan un bearer token. Se lee stdin hasta que se cierra y se recortan los espacios en blanco de alrededor. Los valores indicados por nombre con `--security-schemes` tienen prioridad.
+
+```sh
+echo "<token>" | vulnapi scan openapi ./openapi.json --token-stdin
+```
+
+Sin la opción, un token que llegue por una tubería se sigue leyendo, pero este comportamiento está obsoleto. Pasa `--token-stdin=false` para no leer nunca stdin, por ejemplo en CI, donde stdin puede ser una tubería abierta que nunca se cierra.
+
+## Ejemplos
+
+**Especificación local con un token por stdin**
+```sh
+echo "<token>" | vulnapi scan openapi ./openapi.json --token-stdin
+```
+
+**Especificación remota con un token por stdin**
+```sh
+echo "<token>" | vulnapi scan openapi https://api.example.com/.well-known/openapi.json --token-stdin
+```
+
+**Sustituir un esquema de seguridad por su nombre**
+```sh
+vulnapi scan openapi ./openapi.json --security-schemes bearerAuth=<token>
+```
+
+**Sustituir varios esquemas**
+```sh
+vulnapi scan openapi ./openapi.json \
+  --security-schemes bearerAuth=<token> \
+  --security-schemes apiKey=<key>
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | El escaneo terminó sin ningún hallazgo igual o superior a `--severity-threshold` |
+| `1` | Al menos un hallazgo alcanzó `--severity-threshold`, o hubo un error fatal (especificación no válida, fallo de red, etc.) |
+
+El informe también se escribe en stderr cuando un hallazgo alcanza `--severity-threshold`. Consulta el [comportamiento de salida](/es/docs/vulnapi/reference/cli/#comportamiento-de-salida).

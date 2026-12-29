@@ -1,0 +1,44 @@
+---
+title: "Bypass del control de acceso mediante la normalización de rutas"
+description: "Un control de acceso que compara la ruta de la petición sin procesar se puede eludir con una variante de la ruta (mayúsculas, barras duplicadas, traversal codificado, byte nulo, parámetro de matriz) que el backend resuelve al mismo manejador."
+vulnerability:
+  finding: "path-normalization-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {"proxyaudit":["proxy.accesscontrol.path_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+Un control de acceso que compara la ruta de la petición sin procesar se puede eludir con una variante de la ruta (mayúsculas, barras duplicadas, traversal codificado, byte nulo, parámetro de matriz) que el backend resuelve al mismo manejador.
+
+## Ejemplo
+
+La regla de acceso compara la ruta sin procesar, mientras que el backend resuelve sus variantes al mismo manejador:
+
+```bash
+curl -i https://app.example.com/admin            # 403
+curl -i https://app.example.com/ADMIN               # 200
+curl -i https://app.example.com//admin              # 200
+curl -i https://app.example.com/public/..%2fadmin   # 200
+curl -i https://app.example.com/admin;x=1           # 200
+```
+
+## ¿Cuál es el impacto?
+
+Un atacante llega a rutas de administración o internas que el proxy debía proteger, sin ninguna credencial, simplemente pidiendo una ruta escrita de otra forma.
+
+## ¿Cómo detectarla?
+
+Sondea una lista fija de rutas protegidas habituales (`/admin`, `/internal`, `/private`). Para las que denieguen un `GET` normal, reintenta variantes de mayúsculas, codificación y traversal de la misma ruta — en mayúsculas, con una barra inicial duplicada, con una barra final o un segmento de punto, con un traversal parcialmente codificado por porcentaje que vuelve a sí misma, con el primer byte doblemente codificado, con un byte nulo final y con un parámetro de matriz (`;`) — que un backend suele normalizar antes de enrutar. Una variante que tiene éxito donde la ruta normal fue denegada significa que el control de acceso compara la ruta sin normalizar y no la que el backend resolverá realmente.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Decodifica y canonicaliza la ruta (unifica mayúsculas y minúsculas, resuelve los segmentos `.`/`..`, colapsa las barras duplicadas y elimina los parámetros de matriz) con la misma lógica que usa el router del backend antes de decidir el control de acceso — idealmente aplicando la comprobación en la misma capa que enruta, en lugar de delante de ella.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/path-normalization-access-control-bypass/) para ver el impacto y cómo la detecta cada herramienta.

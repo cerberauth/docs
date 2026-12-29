@@ -3,7 +3,8 @@
 //   - `*.mmd`        Mermaid, rendered with @mermaid-js/mermaid-cli
 //   - `*.excalidraw` Excalidraw, exported with @excalidraw/excalidraw in a headless Chrome
 //
-// Sources in `diagrams/<tool>/fr/` are the French versions, rendered next to the pages of `docs/fr/<tool>/`.
+// Sources in `diagrams/<tool>/<locale>/` are the translated versions (`fr`, `es`),
+// rendered next to the pages of `docs/<locale>/<tool>/`.
 //
 // The site does not render Mermaid or Excalidraw itself: pages embed the SVG with
 // `![alt](./name.svg)`. Edit the source, run this script and commit both files.
@@ -84,7 +85,7 @@ async function exportExcalidraw(files) {
   await browser.close()
 }
 
-const locales = ['fr']
+const locales = ['fr', 'es']
 
 for (const tool of tools) {
   const excalidraw = []

@@ -1,0 +1,33 @@
+---
+title: discover domain
+description: Descubre endpoints de API en los subdominios habituales de un dominio.
+---
+
+Enumera los subdominios habituales de un dominio, hace consultas DNS inversas y ejecuta las comprobaciones de [discover api](/es/docs/vulnapi/reference/cli/discover-api/) contra cada host descubierto.
+
+## Uso
+
+```sh
+vulnapi discover domain <DOMAIN> [flags]
+```
+
+Acepta todas las [opciones comunes](/es/docs/vulnapi/reference/cli/#opciones-comunes).
+
+## Ejemplos
+
+**Descubrir API en todos los subdominios**
+```sh
+vulnapi discover domain example.com
+```
+
+**Limitar la tasa de solicitudes**
+```sh
+vulnapi discover domain example.com --rate 5/s
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | El descubrimiento se completó correctamente |
+| `1` | Error fatal (dominio no válido, fallo de red, etc.) |

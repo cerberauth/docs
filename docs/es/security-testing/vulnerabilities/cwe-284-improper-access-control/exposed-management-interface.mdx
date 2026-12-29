@@ -1,0 +1,43 @@
+---
+title: "Interfaz de gestión o administración del proxy expuesta"
+description: "Una interfaz de estado, métricas o administración de un proxy inverso o gateway accesible en el listener público sin autenticación."
+vulnerability:
+  finding: "exposed-management-interface"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.exposed_management"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Una interfaz de estado, métricas o administración de un proxy inverso o gateway accesible en el listener público sin autenticación.
+
+## Ejemplo
+
+La interfaz de estado o administración responde en el listener público:
+
+```bash
+$ curl https://example.com/server-status
+$ curl https://example.com/metrics
+$ curl https://example.com:8001/admin        # Kong admin API
+$ curl https://example.com/actuator/env
+```
+
+## ¿Cuál es el impacto?
+
+Los endpoints de gestión revelan la configuración de enrutamiento, los backends y el tráfico del proxy, y algunos permiten cambiar su comportamiento.
+
+## ¿Cómo detectarla?
+
+Sondea una lista fija de rutas de gestión conocidas de proxies inversos y gateways — `/api/rawdata` y `/dashboard/` de Traefik, `/haproxy?stats` de HAProxy, `/clusters`, `/config_dump` y `/server_info` de Envoy, `/nginx_status` de nginx y `/server-status` de Apache — y comprueba si cada una responde correctamente sin autenticación.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Vincula las interfaces de administración y estado a un listener separado solo interno, o exige autenticación delante de ellas; nunca las expongas en el listener público.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/exposed-management-interface/) para ver el impacto y cómo la detecta cada herramienta.

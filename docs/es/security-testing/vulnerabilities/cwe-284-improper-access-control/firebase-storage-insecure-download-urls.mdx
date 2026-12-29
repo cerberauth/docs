@@ -1,0 +1,52 @@
+---
+title: "Firebase Cloud Storage: URL de descarga de larga duración"
+description: "Las URL con downloadTokens de Firebase conceden un acceso abierto y duradero que no caduca. Cuando un bucket se puede listar públicamente, esas URL con token se pueden descubrir y persisten. Provisional; notifica el patrón, no el contenido de los archivos."
+vulnerability:
+  finding: "storage-insecure-download-urls"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.insecure_download_urls"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage"]
+---
+Las URL con downloadTokens de Firebase conceden un acceso abierto y duradero que no caduca. Cuando un bucket se puede listar públicamente, esas URL con token se pueden descubrir y persisten. Provisional; notifica el patrón, no el contenido de los archivos.
+
+## Ejemplo
+
+Una URL de descarga lleva un token que nunca caduca y funciona sin que se evalúe ninguna regla:
+
+```txt
+https://firebasestorage.googleapis.com/v0/b/<bucket>/o/report.pdf?alt=media&token=3f1c9e0a-....
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Storage for Firebase:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+En cuanto la URL se filtra en un log, un chat compartido o un referrer, cualquiera que la tenga lee el archivo para siempre, incluso después de que el usuario abandone el equipo.
+
+## ¿Cómo remediarla?
+
+Revoca en la consola los tokens de los archivos sensibles, sirve los archivos privados mediante reglas con `getDownloadURL` solo para usuarios autorizados, o devuelve URL firmadas de corta duración desde una función. No guardes las URL en documentos públicos.
+
+```js
+const [url] = await bucket.file(path).getSignedUrl({
+  action: 'read',
+  expires: Date.now() + 5 * 60 * 1000,
+})
+```

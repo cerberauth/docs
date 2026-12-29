@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database: enumeración de la estructura con shallow=true"
+description: "Un GET sin autenticar con ?shallow=true devuelve los nombres de las claves de primer nivel, lo que revela la estructura de la base de datos aunque los valores estén protegidos."
+vulnerability:
+  finding: "rtdb-shallow-enumeration"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.shallow_enumeration"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","enumeration","information-disclosure"]
+---
+Un GET sin autenticar con ?shallow=true devuelve los nombres de las claves de primer nivel, lo que revela la estructura de la base de datos aunque los valores estén protegidos.
+
+## Ejemplo
+
+`shallow=true` devuelve solo las claves de un nodo. Funciona en cualquier ruta que quien llama pueda leer en el primer nivel, y revela la disposición de la base de datos:
+
+```bash
+$ curl "https://<project-id>-default-rtdb.firebaseio.com/.json?shallow=true"
+{ "users": true, "orders": true, "internal-config": true }
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Realtime Database:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Conocer los nombres de los nodos de primer nivel y sus claves, como los ID de usuario, permite a los atacantes centrarse en los nodos con reglas más débiles y enumerar cuentas.
+
+## ¿Cómo remediarla?
+
+Elimina el permiso de lectura en la raíz, para que `shallow` no tenga nada que enumerar, y evita nombres de clave predecibles o sensibles.
+
+```json
+{ "rules": { ".read": false } }
+```

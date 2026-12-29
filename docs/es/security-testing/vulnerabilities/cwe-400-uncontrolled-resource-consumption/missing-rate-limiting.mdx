@@ -1,0 +1,47 @@
+---
+title: "Sin limitación de peticiones por cliente en el proxy"
+description: "El proxy no limita las peticiones de un mismo cliente."
+vulnerability:
+  finding: "missing-rate-limiting"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  checks: {"proxyaudit":["proxy.ratelimit.missing_throttling"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["rate-limiting"]
+---
+import { Aside } from '@/components/docs'
+
+El proxy no limita las peticiones de un mismo cliente.
+
+## Ejemplo
+
+Un solo cliente envía un número elevado de peticiones y nunca se le limita:
+
+```bash
+for i in $(seq 1 500); do curl -s -o /dev/null -w "%{http_code} " https://api.example.com/login; done
+# 200 200 200 ... 200   (expected 429 Too Many Requests after a few attempts)
+```
+
+## ¿Cuál es el impacto?
+
+Sin limitación, el credential stuffing, el scraping y el agotamiento de recursos llegan al backend sin freno.
+
+## ¿Cómo detectarla?
+
+<Aside type="caution">
+  Esta comprobación pertenece al conjunto agresivo y solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Envía una pequeña ráfaga desde un cliente y lo notifica cuando no se limita ninguna de las peticiones. Severidad de Informativa a Baja: la limitación en el backend o en una capa externa no es visible para una ráfaga de un solo cliente.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Aplica en el proxy la limitación de tasa de peticiones por cliente (p. ej. `limit_req` de nginx o un plan de API gateway).
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/missing-rate-limiting/) para ver el impacto y cómo la detecta cada herramienta.

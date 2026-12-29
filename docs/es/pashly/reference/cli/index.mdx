@@ -1,0 +1,56 @@
+---
+title: Referencia de la CLI
+description: Los comandos y las opciones globales de la CLI de pashly.
+sidebar:
+  order: 1
+---
+
+import { CardGrid, LinkCard } from '@/components/docs'
+
+```text
+pashly [command]
+```
+
+<CardGrid>
+  <LinkCard title="generate" description="Genera una o varias contraseñas aleatorias." href="/es/docs/pashly/reference/cli/generate/" />
+  <LinkCard title="hash" description="Calcula el hash de una contraseña con un algoritmo o para una plataforma." href="/es/docs/pashly/reference/cli/hash/" />
+  <LinkCard title="verify" description="Verifica una contraseña contra un hash." href="/es/docs/pashly/reference/cli/verify/" />
+  <LinkCard title="info" description="Detecta el algoritmo, la codificación y los parámetros de un hash." href="/es/docs/pashly/reference/cli/info/" />
+</CardGrid>
+
+## Opciones globales
+
+| Opción                  | Descripción                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `-h, --help`            | Ayuda del comando                                                                                         |
+| `-v, --version`         | Imprime la versión                                                                                        |
+| `--sqa-opt-out`         | No envía estadísticas de uso anónimas ni informes de fallos. Consulta [Seguridad y telemetría](/es/docs/pashly/reference/security/) |
+
+## Otros comandos
+
+| Comando      | Descripción                                                              |
+| ------------ | ------------------------------------------------------------------------ |
+| `completion` | Genera el script de autocompletado para bash, zsh, fish o PowerShell      |
+| `help`       | Ayuda sobre cualquier comando                                            |
+
+## Leer una contraseña
+
+`hash` y `verify` leen la contraseña de una de tres formas, y se requiere exactamente una:
+
+| Opción            | Descripción                                                                                         |
+| ----------------- | --------------------------------------------------------------------------------------------------- |
+| `--stdin`         | La lee de la entrada estándar. Si la entrada estándar es una terminal, Pashly la pide sin mostrarla |
+| `--password-file` | La lee de un archivo                                                                                |
+| `--password`      | Se pasa como argumento. Imprime una advertencia: la contraseña queda visible en el historial del shell y en `ps` |
+
+Se elimina un único salto de línea final (`\n` o `\r\n`) de la contraseña leída de la entrada estándar o de un archivo. De la entrada estándar, Pashly lee solo la primera línea.
+
+## Códigos de salida
+
+| Código | Significado                                                                                |
+| ---- | -------------------------------------------------------------------------------------------- |
+| `0`  | Correcto. En `verify`, la contraseña coincide                                                |
+| `1`  | Solo `verify`: la contraseña no coincide                                                     |
+| `2`  | Error: opciones o entrada no válidas, un algoritmo desconocido, un hash que no se puede leer |
+
+Los errores se escriben en la salida de error estándar. Los resultados se escriben en la salida estándar, así que se pueden encadenar.

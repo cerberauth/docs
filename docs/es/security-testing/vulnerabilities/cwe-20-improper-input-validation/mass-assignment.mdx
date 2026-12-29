@@ -1,0 +1,44 @@
+---
+title: "Asignación masiva (Mass Assignment)"
+description: "Una API vincula directamente los campos que envía el cliente a objetos internos, lo que permite a quien llama definir propiedades que no debería controlar."
+vulnerability:
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API3:2023 Broken Object Property Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa3-broken-object-property-level-authorization/"}]
+  cwe: [{"text":"CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes","href":"https://cwe.mitre.org/data/definitions/915.html"}]
+  checks: {}
+  tags: ["mass-assignment"]
+---
+La asignación masiva se produce cuando un framework vincula automáticamente los campos del cuerpo de una petición a un modelo interno y el endpoint no restringe qué campos puede definir el cliente. Quien llama añade campos como `role`, `isAdmin`, `balance` u `ownerId` a una petición normal y el servidor los guarda.
+
+## Ejemplo
+
+El cliente añade un campo que el formulario nunca envía, y el servidor lo guarda:
+
+```bash
+curl -X PATCH https://api.example.com/users/me -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"displayName":"Alice","role":"admin","emailVerified":true}'
+```
+
+## ¿Cuál es el impacto?
+
+Escalada de privilegios, manipulación de precios o saldos y apropiación de objetos que pertenecen a otros usuarios.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI incluye Mass Assignment en sus [vulnerabilidades de API](/es/docs/vulnapi/vulnerabilities/), pero todavía no tiene un escaneo automático para ella. Pruébala manualmente.
+
+### Manualmente
+
+Lee la respuesta de un `GET` sobre un objeto para averiguar los nombres de sus propiedades y después envía esas propiedades, en particular las privilegiadas, en una petición `POST`, `PUT` o `PATCH` que no las documente. Si el valor se guarda, el endpoint es vulnerable.
+
+## ¿Cómo remediarla?
+
+Vincula las peticiones a tipos de entrada dedicados que solo declaren los campos que puede definir el cliente (una lista de permitidos), nunca al modelo de persistencia. Rechaza los campos desconocidos y aplica la autorización sobre cada propiedad que cambie.
+
+## Referencias
+
+- [Mass Assignment Cheat Sheet de OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html)

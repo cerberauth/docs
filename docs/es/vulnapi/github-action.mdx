@@ -1,0 +1,104 @@
+---
+title: GitHub Actions
+description: Ejecuta VulnAPI en GitHub Actions para escanear tus API en busca de vulnerabilidades y riesgos de seguridad antes de que lleguen a producción.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs'
+
+Ejecuta `vulnapi` en tus workflows de GitHub Actions para escanear tus API en busca de vulnerabilidades y riesgos de seguridad como parte de tu pipeline de CI/CD, de modo que se prueben **antes de desplegarse en producción**.
+
+## Usar cerberauth/vulnapi-action
+
+La action [`cerberauth/vulnapi-action`](https://github.com/marketplace/actions/vulnapi-action) instala `vulnapi` y ejecuta el escaneo. El paso falla cuando un hallazgo alcanza `severityThreshold` y, en las pull requests, publica un comentario con la lista de hallazgos.
+
+```yaml
+- uses: cerberauth/vulnapi-action@v2
+  with:
+    curl: 'curl http://localhost:8080 -H "Authorization: Bearer eyJhbGci..."'
+```
+
+### Entradas
+
+| Entrada | Descripción | Predeterminado |
+|---|---|---|
+| `curl` | Comando curl de la solicitud que se va a escanear, como con `vulnapi scan curl` | `''` |
+| `openapi` | Ruta o URL del documento OpenAPI que se va a escanear, como con `vulnapi scan openapi` | `''` |
+| `version` | Versión que se instala | `latest` |
+| `scans` / `excludeScans` | Comprobaciones que se ejecutan u omiten, como `--scans` / `--exclude-scans` | `''` |
+| `rateLimit` | Límite de tasa de solicitudes, como `--rate` | `''` |
+| `proxy` | URL del proxy para todas las solicitudes | `''` |
+| `severityThreshold` | Puntuación CVSS a partir de la cual un hallazgo hace fallar el paso | `''` |
+| `comment` | Publicar o actualizar un comentario en la PR con los hallazgos | `true` |
+| `scan-id` | Mantiene separados los comentarios de varios escaneos en la misma PR | `''` |
+| `output-format` / `output-path` | Escribir además el informe en un archivo (expuesto como la salida `report-path`) | `''` |
+| `report-url` / `report-format` / `report-headers` | Enviar el informe por POST a un endpoint | `''` |
+| `show-all-findings`, `no-color`, `quiet` | Control de la salida en terminal | `false` |
+| `telemetry` | Estadísticas de uso anónimas | `true` |
+| `token` | Token de GitHub que se usa para llamar a la API de GitHub | `github.token` |
+
+### Ejemplo: escanear en una pull request
+
+```yaml
+name: API security scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  vulnapi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Scan the API
+        uses: cerberauth/vulnapi-action@v2
+        with:
+          openapi: ./openapi.json
+          severityThreshold: 7
+```
+
+### Ejemplo: subir SARIF a code scanning
+
+```yaml
+- uses: cerberauth/vulnapi-action@v2
+  id: vulnapi
+  continue-on-error: true
+  with:
+    openapi: ./openapi.json
+    output-format: sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: ${{ steps.vulnapi.outputs.report-path }}
+```
+
+<Aside type="caution">
+  Escanea un entorno de staging en lugar de producción y guarda los tokens y las credenciales en [secretos cifrados](https://docs.github.com/en/actions/security-guides/encrypted-secrets), nunca en archivos de workflow en texto plano.
+</Aside>
+
+## Usar la CLI directamente
+
+Si necesitas más control, instala `vulnapi` en un paso y ejecuta cualquier comando:
+
+```yaml
+- name: Install vulnapi
+  run: go install github.com/cerberauth/vulnapi@latest
+
+- name: Scan
+  run: vulnapi scan openapi ./openapi.json --severity-threshold 7
+```
+
+O con la imagen de Docker:
+
+```yaml
+- name: Scan
+  run: docker run --rm -v "$PWD":/data cerberauth/vulnapi scan openapi /data/openapi.json --severity-threshold 7
+```
+
+`vulnapi scan` termina con `1` cuando un hallazgo alcanza `--severity-threshold` (`1.0` de forma predeterminada), lo que hace fallar el paso. Consulta el [comportamiento de salida](/es/docs/vulnapi/reference/cli/#comportamiento-de-salida).

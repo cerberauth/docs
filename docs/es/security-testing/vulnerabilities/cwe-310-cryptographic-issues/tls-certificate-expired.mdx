@@ -1,0 +1,50 @@
+---
+title: "Certificado TLS caducado"
+description: "El certificado está caducado o todavía no es válido."
+vulnerability:
+  finding: "tls-certificate-expired"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-298: Improper Validation of Certificate Expiration","href":"https://cwe.mitre.org/data/definitions/298.html"}]
+  checks: {"vulnapi":["tls.certificate_expired"],"proxyaudit":["proxy.tls.certificate"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+El certificado está caducado o todavía no es válido.
+
+## Ejemplo
+
+El certificado ha superado su fecha de fin:
+
+```bash
+$ echo | openssl s_client -connect api.example.com:443 2>/dev/null | openssl x509 -noout -dates
+notBefore=Jan  1 00:00:00 2023 GMT
+notAfter=Jan  1 00:00:00 2024 GMT
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Para probar solo esta vulnerabilidad, selecciona sus comprobaciones con `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.certificate_expired
+```
+
+### Con ProxyAudit
+
+Escanea el proxy inverso o el API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## ¿Cuál es el impacto?
+
+Los clientes rechazan la conexión, o los usuarios e integraciones aprenden a saltarse la validación de certificados, lo que elimina la protección que da TLS frente a la interceptación.
+
+## ¿Cómo remediarla?
+
+Renueva el certificado y automatiza la renovación con mucha antelación a la expiración (los clientes ACME renuevan 30 días antes), vigilando la fecha de caducidad.

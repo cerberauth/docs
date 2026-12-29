@@ -1,0 +1,47 @@
+---
+title: Seguridad y telemetría
+description: Cómo maneja Pashly las contraseñas y los hashes, qué recopila su telemetría anónima y cómo desactivarla.
+sidebar:
+  order: 4
+---
+
+## Manejo de contraseñas
+
+- Las contraseñas nunca se registran en los logs, con ningún nivel de detalle.
+- Pashly no hace ninguna petición de red para su trabajo: calcular hashes, verificar e inspeccionar se ejecutan en tu máquina. El único tráfico de red es la [telemetría](#telemetría) opcional.
+- `verify` compara las claves derivadas en tiempo constante.
+- Al leer una contraseña con `--stdin` desde una terminal no se muestra. `--password` se acepta, pero imprime una advertencia en la salida de error estándar, porque la contraseña aparece entonces en el historial del shell y en la lista de procesos. Es preferible `--stdin` o `--password-file`.
+- Las sales proceden del generador de números aleatorios criptográfico del sistema operativo.
+- Los parámetros por defecto siguen la [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
+- Los algoritmos heredados solo se leen, nunca se escriben.
+
+## Manejo de hashes
+
+Un hash se puede atacar sin conexión, así que trata una exportación de hashes como un secreto: no la pegues en un ticket ni en un chat, no la guardes en un log de compilación ni en un artefacto, y bórrala después de la migración. Pashly lee hashes que vienen de fuera, así que acota el trabajo que pueden pedir: las iteraciones de PBKDF2 en 100 millones y la memoria de scrypt en 4 GiB. Consulta la [referencia de algoritmos](/es/docs/pashly/reference/algorithms/#límites).
+
+## Integridad de las versiones
+
+Las versiones se publican en [GitHub](https://github.com/cerberauth/pashly/releases) con un `checksums.txt` firmado con Sigstore (`checksums.txt.sigstore.json`) y un SBOM para cada archivo. Las imágenes de Docker están firmadas con cosign.
+
+## Telemetría
+
+La CLI recopila datos de uso anónimos para ayudar a mejorar la herramienta:
+
+- qué comando se ejecutó, los nombres (nunca los valores) de las opciones usadas, cómo terminó el comando y cuánto tardó;
+- la versión de la CLI, el sistema operativo y la arquitectura, y el uso básico de recursos;
+- cuántas veces se escribió mal un comando (nunca lo que escribiste) y si se produjo un fallo grave (nunca el mensaje del fallo);
+- recuentos y tiempos que nunca contienen tu entrada: cuánto tardó el cálculo de hashes según el algoritmo y la plataforma de `--target`; qué algoritmo y plataforma dedujeron `info` y `verify`, y si `--algorithm` lo forzó; si `verify` coincidió; y cómo se usó `generate` (el juego de caracteres predefinido, con un juego personalizado notificado como `custom` y nunca sus caracteres, el formato de salida, y la longitud y la cantidad solicitadas).
+
+Las ejecuciones interactivas también incluyen un identificador aleatorio de instalación y de sesión, el shell y el emulador de terminal (de una lista fija), y si la salida está redirigida. Las ejecuciones en CI son totalmente anónimas.
+
+**Nunca se recopilan contraseñas, hashes, sales ni parámetros.**
+
+### Desactivación
+
+Pasa la opción `--sqa-opt-out`, o define una variable de entorno:
+
+```sh
+pashly hash --stdin --sqa-opt-out
+
+export DO_NOT_TRACK=1       # or ARGVIO_DISABLED=1
+```

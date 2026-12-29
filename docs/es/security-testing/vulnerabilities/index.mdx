@@ -1,0 +1,92 @@
+---
+title: Catálogo de vulnerabilidades
+description: Todas las vulnerabilidades que detectan las herramientas de seguridad de CerberAuth, organizadas por debilidad CWE, con su severidad, cómo detectarlas con cada herramienta, su impacto y cómo remediarlas. Filtra por etiqueta.
+sidebar:
+  order: 0
+---
+
+import { VulnerabilityFilter, VulnerabilityTable } from '@/components/docs'
+
+Las vulnerabilidades se clasifican por debilidad [CWE](https://cwe.mitre.org/). Cada página describe una vulnerabilidad: una breve descripción, su severidad, su clasificación CWE, CAPEC y OWASP, un ejemplo, los ID de las comprobaciones de las herramientas que la detectan, cómo detectarla con cada herramienta, el impacto y cómo remediarla. Una vulnerabilidad sobre una tecnología como Firebase la nombra en el título y en la ruta (`firebase-firestore-global-public-read`). La remediación no depende de la herramienta que haya encontrado el problema. Una vulnerabilidad que detectan varias herramientas tiene una sola página con una sección de detección para cada herramienta.
+
+Cada página tiene además etiquetas (una tecnología como `jwt` o `firestore`, una característica de protocolo como `cors`, o un tipo de ataque como `cache-poisoning`). Elige etiquetas abajo para filtrar todas las tablas de esta página. Dos páginas agrupan las vulnerabilidades por tecnología: [JWT](/es/docs/security-testing/vulnerabilities/jwt/) y [Firebase](/es/docs/security-testing/vulnerabilities/firebase/).
+
+<VulnerabilityFilter />
+
+## CWE-284: Control de acceso incorrecto
+
+Quien llama alcanza datos u operaciones que no debería: faltan comprobaciones de propiedad y autorización, bases de datos y almacenamiento públicos, bypass mediante otras rutas, métodos o direcciones falsificadas.
+
+<VulnerabilityTable category="cwe-284-improper-access-control" />
+
+## CWE-287: Autenticación incorrecta
+
+Autenticación y gestión de sesiones débiles o ausentes: funciones sin autenticación, bypass de autenticación, fuerza bruta, políticas de contraseñas débiles y sesiones que sobreviven a los cambios de credenciales.
+
+<VulnerabilityTable category="cwe-287-improper-authentication" />
+
+## CWE-345: Verificación insuficiente de la autenticidad de los datos
+
+Datos aceptados sin demostrar su procedencia: firmas y claims de JWT sin verificar, claves y certificados inyectados, confianza en cabeceras y orígenes aportados por el cliente.
+
+<VulnerabilityTable category="cwe-345-insufficient-verification-of-data-authenticity" />
+
+## CWE-200: Exposición de información sensible
+
+Datos sensibles legibles por quien no debería verlos: archivos e interfaces expuestos, errores detallados, secretos en las respuestas y contenido privado almacenado en cachés compartidas.
+
+<VulnerabilityTable category="cwe-200-exposure-of-sensitive-information" />
+
+## CWE-693: Fallo de un mecanismo de protección
+
+Protecciones de navegador y de red ausentes o ineficaces: cabeceras de seguridad, protección contra el enmarcado, políticas CORS y filtrado del WAF.
+
+<VulnerabilityTable category="cwe-693-protection-mechanism-failure" />
+
+## CWE-16: Configuración
+
+Ajustes y valores por defecto inseguros: indicadores de cookies, funciones de depuración, directivas de caché y configuración de alojamiento y de proyecto.
+
+<VulnerabilityTable category="cwe-16-configuration" />
+
+## CWE-310: Problemas criptográficos
+
+Protección débil o ausente de los datos en tránsito: protocolos, cifrados y certificados TLS.
+
+<VulnerabilityTable category="cwe-310-cryptographic-issues" />
+
+## CWE-435: Interacción incorrecta entre varias entidades que se comportan correctamente
+
+Componentes que siguen cada uno el protocolo pero discrepan entre sí: request smuggling, desincronización y cachés que analizan las URL de forma distinta al origen.
+
+<VulnerabilityTable category="cwe-435-improper-interaction-between-entities" />
+
+## CWE-74: Inyección
+
+Entrada interpretada como código, consulta, plantilla o cabecera: cross-site scripting, response splitting e inyección en consultas y plantillas.
+
+<VulnerabilityTable category="cwe-74-injection" />
+
+## CWE-20: Validación incorrecta de la entrada
+
+Entrada que no se comprueba como se debería: path traversal, redirecciones abiertas, asignación masiva, confusión de tipos, subidas sin validar y contaminación de prototipos.
+
+<VulnerabilityTable category="cwe-20-improper-input-validation" />
+
+## CWE-400: Consumo de recursos sin control
+
+Faltan límites de peticiones, tamaños y costes: limitación de tasa, peticiones desmesuradas, entradas de caché sin límite y funciones de pago que se pueden explotar.
+
+<VulnerabilityTable category="cwe-400-uncontrolled-resource-consumption" />
+
+## CWE-918: Server-Side Request Forgery
+
+Servidores a los que se puede forzar a enviar peticiones a hosts elegidos por el atacante, incluidos servicios internos y endpoints de metadatos de la nube.
+
+<VulnerabilityTable category="cwe-918-server-side-request-forgery" />
+
+## CWE-362: Condición de carrera
+
+Decisiones de seguridad tomadas sobre un estado que puede cambiar antes de usarse.
+
+<VulnerabilityTable category="cwe-362-race-condition" />

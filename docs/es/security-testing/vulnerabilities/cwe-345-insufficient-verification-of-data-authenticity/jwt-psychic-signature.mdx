@@ -1,0 +1,120 @@
+---
+title: "Firma psíquica en JWT (Psychic Signature)"
+description: "La vulnerabilidad de firma psíquica en JWT se produce cuando un servidor acepta tokens firmados con ECDSA cuya firma es completamente cero (r=0, s=0), según CVE-2022-21449."
+vulnerability:
+  finding: "jwt-psychic-signature"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-347: Improper Verification of Cryptographic Signature","href":"https://cwe.mitre.org/data/definitions/347.html"},{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"}]
+  capec: [{"text":"CAPEC-475: Signature Spoofing by Improper Validation","href":"https://capec.mitre.org/data/definitions/475.html"}]
+  cves: [{"text":"CVE-2022-21449","href":"https://www.cve.org/CVERecord?id=CVE-2022-21449"}]
+  checks: {"vulnapi":["jwt.psychic_signature"],"jwtop":["jwt.psychic_signature"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","signature-verification"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+## Ejemplo
+
+### VulnAPI
+
+Una aplicación emite tokens firmados con `ES256`. Si es vulnerable, un atacante puede:
+
+1. Tomar cualquier cabecera y carga (por ejemplo, una que declare `"sub": "admin"`).
+2. Poner como segmento de firma una codificación de `r = 0`, `s = 0`.
+3. Enviar el token falsificado al servidor.
+
+El verificador defectuoso devuelve «válido» y el servidor confía en los claims falsificados.
+
+### JWTop
+
+Un JWT ES256 válido tiene una firma en bruto `R || S` de 64 bytes. El ataque de firma psíquica sustituye esos 64 bytes por ceros (`r = 0`, `s = 0`) sin tocar la cabecera ni la carga:
+
+```json
+{
+  "alg": "ES256",
+  "typ": "JWT"
+}
+```
+
+```json
+{
+  "sub": "1234567890",
+  "iat": 1516239022
+}
+```
+
+Firma (base64url de 64 bytes a cero):
+
+```bash
+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+```
+
+La longitud de la firma depende de la curva: 64 bytes para `ES256`, 96 bytes para `ES384` y 132 bytes para `ES512`.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+La vulnerabilidad "JWT Psychic Signature" (también conocida como ataque de "firma psíquica", CVE-2022-21449) afecta al código de verificación de JWT que usa una implementación defectuosa de ECDSA. Una firma toda a ceros (`r = 0`, `s = 0`) es matemáticamente no válida, pero las implementaciones afectadas — en particular Java 15 a 18 — la aceptan para cualquier mensaje y cualquier clave pública. Por tanto, un atacante puede falsificar cualquier token firmado con ECDSA (`ES256`, `ES384`, `ES512`) sin conocer la clave privada.
+
+Si quieres probar solo la vulnerabilidad "JWT Psychic Signature", puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.psychic_signature
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "[JWT]" | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.psychic_signature --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.psychic_signature [url]
+```
+  </TabItem>
+</Tabs>
+
+Esta comprobación solo se ejecuta cuando el token probado usa un algoritmo ECDSA (`ES256`, `ES384`, `ES512`) y hay un servidor en vivo disponible.
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con JWTop
+
+La vulnerabilidad de la "firma psíquica", registrada como CVE-2022-21449 y popularizada por la entrada del blog de Neil Madden ["Psychic Signatures in Java"](https://neilmadden.blog/2022/04/19/psychic-signatures-in-java/), afecta a la verificación de firmas ECDSA en Java 15 a 18 (el proveedor `SunEC`).
+
+La verificación ECDSA comprueba una ecuación de la forma `r == (algo que depende de r y s)`. El primer paso del algoritmo debe rechazar obligatoriamente las firmas en las que `r` o `s` sean cero — de lo contrario, la ecuación degenera en `0 == 0`, que es trivialmente cierta para **cualquier** mensaje y **cualquier** clave pública. La reescritura desde cero del código de criptografía de curva elíptica de Java (al abandonar el C++ nativo en el JDK 15) omitió esta comprobación, así que una firma formada por completo por bytes a cero se verifica correctamente contra cualquier clave pública ECDSA, para cualquier carga.
+
+En los JWT firmados con `ES256`, `ES384` o `ES512`, esto significa que un atacante capaz de enviar una firma arbitraria puede falsificar un token con cualquier claim, sin llegar a conocer la clave privada (ni siquiera la pública), siempre que el verificador se ejecute en un JDK afectado.
+
+Si quieres probar si tu servidor es vulnerable a la vulnerabilidad "JWT Psychic Signature", puedes usar el comando `crack`:
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+La sonda `psychicsig` se omite automáticamente en los tokens que no son ECDSA y requiere un servidor en vivo (la vulnerabilidad es una propiedad del entorno de ejecución del verificador, no algo detectable sin conexión a partir del token).
+
+Para generar un token con una firma ECDSA toda a ceros, usa el comando `exploit psychicsig`:
+
+```bash
+jwtop exploit psychicsig [token]
+```
+
+## ¿Cuál es el impacto?
+
+- **Bypass total de la autenticación**: un atacante puede falsificar tokens para cualquier usuario, incluidas las cuentas de administración.
+- **Toma de cuentas**: suplantar a cualquier usuario del sistema sin conocer ninguna clave.
+- **Acceso no autorizado**: acceso a datos sensibles y a funcionalidades privilegiadas.
+
+## ¿Cómo remediarla?
+
+- **Parchea el entorno de ejecución**: actualiza a una versión de Java con la corrección de CVE-2022-21449 (JDK 18.0.1, 17.0.3, 15.0.7 o posterior), o a la versión corregida de la biblioteca criptográfica que haga la verificación ECDSA.
+- **Valida los componentes de la firma**: asegúrate de que el verificador rechace las firmas en las que `r` o `s` sean cero o estén fuera del rango `[1, n-1]`, en particular al implementar o auditar directamente la verificación ECDSA.
+- **Fija los algoritmos esperados** al verificar un JWT.
+- **Usa bibliotecas y baterías de tests contrastadas**: contrasta el código criptográfico propio con [Project Wycheproof](https://github.com/google/wycheproof), que incluye vectores de prueba para exactamente esta clase de fallo, e incluye en tu batería de tests de autenticación un token con la firma toda a ceros.
+- **Defensa en profundidad**: no confíes solo en que la verificación de la firma pase. Valida también los claims (`iss`, `aud`, `exp`) y plantéate fijar algoritmo y clave.

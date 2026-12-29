@@ -1,0 +1,65 @@
+---
+title: Postura de seguridad
+description: Un inventario puntuado de tus clientes OAuth/OIDC con hallazgos concretos. Todos los planes pueden ejecutar un escaneo bajo demanda; el historial, la programación y las excepciones requieren Team o Business.
+sidebar:
+  order: 7
+---
+
+Taco escanea los clientes de tu proveedor de identidad e informa de lo que tienen de arriesgado: una concesión implícita, una URI de redirección con comodín, un cliente que no es de nadie. No requiere ningún cambio en el flujo de trabajo.
+
+## Qué hace un escaneo
+
+Un escaneo lista los clientes del proveedor (hasta `PROVIDER_CLIENTS_MAX`; el resultado indica cuándo la lista se ha **recortado**), carga de una vez la propiedad, los registros y las excepciones, y ejecuta todas las comprobaciones en cada cliente OAuth/OIDC. No hace ninguna llamada al proveedor aparte del listado. Los clientes SAML todavía no se escanean.
+
+Las comprobaciones cuyos datos no puede proporcionar el proveedor (por ejemplo, la exigencia de PKCE o el último uso de un cliente) figuran como **no evaluadas**: nunca se informa de ellas como superadas.
+
+| Comprobación                          | Severidad | Hay hallazgo cuando…                                                                          |
+| ------------------------------------- | --------- | --------------------------------------------------------------------------------------------- |
+| `redirect.wildcard`                   | crítica   | una URI de redirección contiene `*`                                                           |
+| `auth.public-with-client-credentials` | crítica   | un cliente sin autenticación tiene la concesión de credenciales de cliente                    |
+| `grant.implicit`                      | alta      | la concesión implícita está activada                                                          |
+| `grant.password`                      | alta      | la concesión de contraseña del propietario del recurso está activada                          |
+| `redirect.http`                       | alta      | una URI de redirección es `http://` y no es de loopback                                       |
+| `pkce.not-required`                   | alta      | un cliente público que usa la concesión de código no está obligado a usar PKCE (cuando el proveedor lo comunica) |
+| `policy.blocked-grant`                | alta      | el cliente tiene un tipo de concesión que la política de la plataforma bloquea                |
+| `redirect.loopback-in-web`            | media     | un cliente web confidencial redirige a loopback                                               |
+| `logout.wildcard`                     | media     | una URI de redirección posterior al cierre de sesión contiene `*`                             |
+| `auth.spa-with-secret`                | media     | una aplicación de navegador o nativa usa un secreto de cliente                                |
+| `ownership.none`                      | media     | ninguna organización es propietaria del cliente (planes con organizaciones)                   |
+| `scope.reserved-prefix`               | media     | un scope usa un prefijo que la política de la plataforma reserva                              |
+| `secret.old`                          | media     | el secreto es más antiguo que el `maxSecretAgeDays` de la plataforma                          |
+| `activity.unused`                     | media     | no se ha emitido ningún token en 90 días (cuando el proveedor lo comunica)                    |
+| `redirect.none`                       | baja      | la concesión de código está activada pero no hay ninguna URI de redirección                   |
+| `ownership.no-contact`                | baja      | no hay contacto ni administrador de la aplicación                                             |
+| `metadata.no-name`                    | baja      | el cliente no tiene nombre                                                                    |
+| `workflow.unmanaged`                  | informativa | ningún registro gestiona el cliente (cuando el flujo de clientes está activado)             |
+
+## Puntuación
+
+Cada cliente empieza con 100 y pierde 40 por hallazgo crítico, 20 por alto, 8 por medio y 3 por bajo (nunca baja de 0). La puntuación de la instancia o de una organización es la media de las puntuaciones de sus clientes.
+
+## Aceptar un riesgo
+
+Un hallazgo se puede **aceptar** para un cliente, con un motivo y opcionalmente una fecha de caducidad. Un hallazgo aceptado se conserva pero deja de contar en la puntuación; pasada su caducidad, vuelve a contar.
+
+## Historial, programación y eventos (Team y Business)
+
+- Los escaneos y sus hallazgos se guardan (se conservan los 30 últimos), cada hallazgo con la organización propietaria del cliente en ese momento: un cliente que se traslada a otra organización figura en la nueva a partir del siguiente escaneo.
+- Cada día a las 03:00 UTC se ejecuta un escaneo, protegido por un bloqueo para que solo lo ejecute una réplica.
+- Los escaneos se anotan en el registro de auditoría (`posture.scan`), y cada hallazgo nuevo de severidad alta o superior genera `posture.finding.new`, así que los [webhooks](/es/docs/taco/features/webhooks/) existentes lo entregan.
+
+## Dónde verlo
+
+La entrada **Security** muestra la puntuación (con la tendencia respecto al escaneo anterior), los hallazgos por severidad y una tabla de comprobaciones; haz clic en un recuento para ver sus hallazgos. Cada página de cliente tiene una tarjeta **Security** con sus hallazgos, qué hacer con cada uno y, para quienes tienen derechos de administración sobre el cliente, **Accept risk**. Una tarjeta del panel muestra la puntuación y los hallazgos críticos y altos abiertos. Escanear en el momento está reservado a los propietarios y administradores de la organización y a los administradores de la instancia, como mucho una vez cada 5 minutos, y queda auditado.
+
+Los miembros de una organización solo ven los hallazgos de los clientes que pertenecen a su organización; los clientes sin propietario solo son visibles para los administradores de la instancia.
+
+## Exportaciones
+
+`GET /api/posture/export?format=csv|json|html` (con sesión iniciada; se audita como `posture.export`): CSV con una fila por hallazgo, JSON con el resumen y los hallazgos, o un informe HTML autónomo (CSS en línea, sin scripts) para imprimirlo en PDF desde el navegador. Las exportaciones nunca contienen secretos de clientes.
+
+## API pública
+
+Con el scope `posture:read`: `GET /api/v1/organizations/{organizationId}/posture` (resumen del último escaneo) y `.../posture/findings` (paginación por cursor; filtros `severity`, `checkId`, `status`, `q`), limitado a la organización igual que `/clients`.
+
+En el plan Lite, o sin base de datos, un escaneo da el mismo resultado sin guardarlo: no hay historial.

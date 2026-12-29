@@ -1,0 +1,75 @@
+---
+title: Escaneo autenticado
+description: Deja que VulnAPI obtenga y renueve las credenciales de la API que se está probando, con OAuth2, OpenID Connect, un hook de inicio de sesión, cookies o HTTP Basic.
+sidebar:
+  order: 5
+---
+
+La mayoría de las comprobaciones necesitan una credencial válida de una identidad. En lugar de pasar un token generado de antemano, VulnAPI puede obtenerlo antes del escaneo y renovarlo cuando caduca o cuando la API responde `401 Unauthorized` en mitad del escaneo.
+
+Un valor indicado explícitamente (`-H`, `--security-schemes`, `--token-stdin`) siempre tiene prioridad sobre las opciones siguientes.
+
+## Credenciales de cliente OAuth2
+
+Con un documento OpenAPI, VulnAPI usa la `tokenUrl` del flujo `clientCredentials` de cada esquema de seguridad `oauth2`:
+
+```sh
+vulnapi scan openapi ./openapi.json --client-id <id> --client-secret <secret>
+```
+
+Pasa `--token-url` para usar otro endpoint de token, por ejemplo con `scan curl` o `scan graphql`, y `--oauth2-scope` (repetible) para solicitar scopes:
+
+```sh
+vulnapi scan curl https://api.example.com/users --token-url https://idp.example.com/oauth/token --client-id <id> --client-secret <secret> --oauth2-scope users:read
+```
+
+## Flujo de contraseña de OAuth2
+
+Añade las credenciales del propietario del recurso para usar el flujo `password`:
+
+```sh
+vulnapi scan openapi ./openapi.json --client-id <id> --oauth2-username <user> --oauth2-password <password>
+```
+
+## OpenID Connect
+
+Para un esquema de seguridad `openIdConnect`, VulnAPI lee el endpoint de token y la URI de JWKS desde su `openIdConnectUrl` y, a continuación, usa el flujo de credenciales de cliente o de contraseña descrito arriba.
+
+## Hook de inicio de sesión
+
+Cuando la API tiene su propio inicio de sesión, ejecuta un comando que imprima el token en stdout:
+
+```sh
+vulnapi scan openapi ./openapi.json --login-command "./scripts/get-token.sh"
+```
+
+O llama a un endpoint de inicio de sesión y lee el token de su respuesta JSON (`access_token` de forma predeterminada; los campos anidados se indican con una ruta separada por puntos):
+
+```sh
+vulnapi scan curl https://api.example.com/users \
+  --login-url https://api.example.com/login \
+  --login-data '{"username":"alice","password":"..."}' \
+  --login-token-field data.token
+```
+
+El token se envía como bearer token o como valor de un esquema de clave de API sin valor. Se renueva cuando caduca (claim `exp` de un JWT, o `expires_in` de la respuesta de inicio de sesión) y después de una respuesta `401`.
+
+## Sesiones con cookies
+
+`scan curl` reconoce una cookie de sesión (`-b session=...`, o cualquier cookie que contenga un JWT) como la credencial que se está probando cuando no hay ninguna cabecera `Authorization` ni de clave de API, de modo que las comprobaciones de autenticación se le aplican.
+
+## HTTP Basic
+
+Indica las credenciales de un esquema HTTP Basic como `user:password`:
+
+```sh
+vulnapi scan openapi ./openapi.json --security-schemes basicAuth=alice:secret
+```
+
+## Clave pública de JWT
+
+`jwt.hmac_confusion` necesita la clave pública de un JWT asimétrico. Pásala con `--jwt-public-key` (ruta o URL a un archivo PEM); de lo contrario, VulnAPI la obtiene de la URI de JWKS del esquema OpenID Connect o de `/.well-known/jwks.json` de la API.
+
+## Secretos
+
+Los secretos pueden venir del entorno en lugar de la línea de comandos: `VULNAPI_CLIENT_ID`, `VULNAPI_CLIENT_SECRET`, `VULNAPI_OAUTH2_USERNAME` y `VULNAPI_OAUTH2_PASSWORD`. Nunca se imprimen, las cabeceras y cookies con credenciales se ocultan en las evidencias del informe y no se envían con la telemetría.

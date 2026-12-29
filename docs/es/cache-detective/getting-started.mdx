@@ -1,0 +1,29 @@
+---
+title: Primeros pasos
+description: Ejecuta tu primer escaneo de caché HTTP y CDN en menos de cinco minutos.
+sidebar:
+  order: 2
+---
+
+import { CardGrid, LinkCard, Steps } from '@/components/docs'
+
+Ejecuta tu primer escaneo de caché HTTP y CDN en menos de cinco minutos.
+
+<Steps>
+
+1. **[Instala Cache Detective](/es/docs/cache-detective/installation/)**: descarga un binario precompilado para Linux, macOS o Windows, o ejecútalo con Docker.
+
+2. **[Ejecuta tu primer escaneo](/es/docs/cache-detective/first-scan/)**: usa `cache-detective scan --url` con una página servida a través de tu CDN o caché.
+
+3. **Lee el informe**: comprende los campos de severidad, CVSS / CWE / OWASP y lo que significa cada hallazgo.
+
+4. **[Automatiza en CI/CD](/es/docs/cache-detective/github-actions/)**: ejecuta Cache Detective en tu workflow para que cada PR se escanee automáticamente.
+
+</Steps>
+
+<CardGrid>
+  <LinkCard title="Instalación" href="/es/docs/cache-detective/installation/" description="Descarga e instala Cache Detective en tu plataforma." />
+  <LinkCard title="Primer escaneo" href="/es/docs/cache-detective/first-scan/" description="Guía paso a paso para tu primer escaneo." />
+  <LinkCard title="GitHub Actions" href="/es/docs/cache-detective/github-actions/" description="Automatiza los escaneos en tu pipeline de CI/CD." />
+  <LinkCard title="Referencia de la CLI" href="/es/docs/cache-detective/reference/cli/" description="Todos los comandos, las opciones y sus valores predeterminados." />
+</CardGrid>

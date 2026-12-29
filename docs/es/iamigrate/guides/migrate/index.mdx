@@ -1,0 +1,112 @@
+---
+title: Migrar entre proveedores
+description: Una guía para cada pareja de proveedores admitidos, que explica qué se traslada, cómo se tratan los hashes de contraseñas y los segundos factores, y los pasos que hay que ejecutar.
+---
+
+iamigrate traslada usuarios en tres pasos: exporta un origen al Canonical Migration Format (CMF), comprueba el archivo contra lo que puede importar el destino y lo importa. Lo que cambia de un proveedor a otro es lo que sobrevive al viaje. La mayor diferencia son las contraseñas: cada proveedor calcula sus hashes con sus propios algoritmos, y la mayoría solo puede importar algunos. Los segundos factores y los campos de perfil también varían.
+
+Cada guía siguiente cubre una pareja, con los comandos que hay que ejecutar y las advertencias propias de ella. Se apoya en las [guías de exportación](/es/docs/iamigrate/guides/export/auth0/) y las [guías de importación](/es/docs/iamigrate/guides/import/auth0/), que describen cada proveedor por separado.
+
+## Proveedores
+
+| Proveedor | Como origen | Como destino |
+| --- | --- | --- |
+| Auth0 | Sí | Sí |
+| Azure AD B2C | Sí | No |
+| Firebase | Sí | Sí |
+| Keycloak | Sí | Sí |
+| Ory Kratos | Sí | Sí |
+| AWS Cognito | No | Sí |
+
+Azure AD B2C solo exporta y AWS Cognito solo importa. Un traslado entre dos instancias del mismo proveedor, como dos realms de Keycloak, no necesita una guía de pareja: sigue la guía de exportación de ese proveedor y después su guía de importación. El origen también puede ser un archivo CSV o JSON; consulta [`export`](/es/docs/iamigrate/reference/cli/export/).
+
+## Compatibilidad de los hashes de contraseñas
+
+Cuando un destino no puede importar el hash de un usuario, no crea el usuario, salvo que antes elimines su contraseña, cosa que cada guía muestra cómo hacer. Cognito no admite ningún hash, así que crea todos los usuarios sin contraseña. Consulta en `manifest.json`, después de exportar, qué algoritmos usan tus usuarios.
+
+| Algoritmo | Auth0 | AWS Cognito | Firebase | Keycloak | Ory Kratos |
+| --- | --- | --- | --- | --- | --- |
+| bcrypt | Sí | No | Sí | No | Sí |
+| Argon2 | Sí | No | No | Sí | Sí |
+| PBKDF2 | Sí | No | No | Sí | No |
+| scrypt | Sí | No | Sí | No | No |
+
+Kratos solo admite `argon2id`. La variante de scrypt propia de Firebase, que es la que contiene una exportación de Firebase, solo la entiende Firebase, así que la fila `scrypt` no sirve con un origen Firebase. Auth0 admite además hashes MD4, MD5, SHA-1, SHA-256, SHA-512, HMAC y LDAP. Auth0 y Azure AD B2C nunca devuelven hashes, así que sus exportaciones no tienen ninguno que comparar.
+
+## Organizaciones, roles y grupos
+
+Ningún origen lee organizaciones, roles ni grupos, así que nunca viajan con los usuarios, elijas la pareja que elijas. Auth0 es el único destino que puede recibirlos, a partir de archivos que escribas tú. Cognito, Firebase, Keycloak y Ory Kratos ignoran esos archivos: vuelve a crear tú los grupos y roles en el destino (Kratos no tiene propios; viven en Ory Permissions).
+
+Para crear organizaciones y roles en Auth0, genera los archivos a partir de la API o la base de datos del propio origen y ponlos en el directorio del archivo de usuarios:
+
+```jsonl
+{"source_id":"org-acme","name":"acme","display_name":"Acme Inc."}
+```
+
+en `organizations.cmf.jsonl`, y
+
+```jsonl
+{"source_id":"role-admin","name":"admin","description":"Full access"}
+```
+
+en `roles.cmf.jsonl`. Después indica en cada registro de usuario su lugar en ellos, usando esos valores de `source_id`:
+
+```json
+{"memberships":[{"organization":"org-acme","roles":["role-admin"]}],"global_roles":["role-admin"]}
+```
+
+`memberships` añade el usuario a una organización con los roles que tiene en ella, y `global_roles` son los roles que se aplican fuera de cualquier organización. `import auth0` crea primero los roles y las organizaciones, reutilizando los que ya existan con el mismo nombre, y después añade los miembros. Un fallo de esta segunda fase se notifica como `ROLE_ORG_PHASE_ERROR`, y las credenciales de la Management API necesitan los scopes de organización que se indican en la [guía de importación de Auth0](/es/docs/iamigrate/guides/import/auth0/#crea-un-token-de-la-management-api).
+
+## Elige tu migración
+
+### Desde Auth0
+
+| A | Contraseñas | Segundos factores |
+| --- | --- | --- |
+| [AWS Cognito](/es/docs/iamigrate/guides/migrate/auth0-to-cognito/) | Restablecer, o trigger de Lambda | No se exportan |
+| [Firebase](/es/docs/iamigrate/guides/migrate/auth0-to-firebase/) | Restablecer, o combinar un archivo de hashes | No se exportan |
+| [Keycloak](/es/docs/iamigrate/guides/migrate/auth0-to-keycloak/) | Restablecer | No se exportan |
+| [Ory Kratos](/es/docs/iamigrate/guides/migrate/auth0-to-kratos/) | Restablecer, o combinar un archivo de hashes | No se exportan |
+
+### Desde Azure AD B2C
+
+| A | Contraseñas | Segundos factores |
+| --- | --- | --- |
+| [Auth0](/es/docs/iamigrate/guides/migrate/azure-ad-b2c-to-auth0/) | Restablecer, o comprobar al iniciar sesión | No se exportan |
+| [AWS Cognito](/es/docs/iamigrate/guides/migrate/azure-ad-b2c-to-cognito/) | Restablecer, o comprobar al iniciar sesión | No se exportan |
+| [Firebase](/es/docs/iamigrate/guides/migrate/azure-ad-b2c-to-firebase/) | Restablecer | No se exportan |
+| [Keycloak](/es/docs/iamigrate/guides/migrate/azure-ad-b2c-to-keycloak/) | Restablecer, o comprobar al iniciar sesión | No se exportan |
+| [Ory Kratos](/es/docs/iamigrate/guides/migrate/azure-ad-b2c-to-kratos/) | Restablecer | No se exportan |
+
+### Desde Firebase
+
+| A | Contraseñas | Segundos factores |
+| --- | --- | --- |
+| [Auth0](/es/docs/iamigrate/guides/migrate/firebase-to-auth0/) | Restablecer | Se trasladan los de SMS |
+| [AWS Cognito](/es/docs/iamigrate/guides/migrate/firebase-to-cognito/) | Restablecer, o trigger de Lambda | Volver a registrar |
+| [Keycloak](/es/docs/iamigrate/guides/migrate/firebase-to-keycloak/) | Restablecer | Volver a registrar |
+| [Ory Kratos](/es/docs/iamigrate/guides/migrate/firebase-to-kratos/) | Restablecer | Volver a registrar |
+
+### Desde Keycloak
+
+| A | Contraseñas | Segundos factores |
+| --- | --- | --- |
+| [Auth0](/es/docs/iamigrate/guides/migrate/keycloak-to-auth0/) | Se conservan | Se trasladan los TOTP |
+| [AWS Cognito](/es/docs/iamigrate/guides/migrate/keycloak-to-cognito/) | Restablecer, o trigger de Lambda | Volver a registrar |
+| [Firebase](/es/docs/iamigrate/guides/migrate/keycloak-to-firebase/) | Restablecer | Volver a registrar |
+| [Ory Kratos](/es/docs/iamigrate/guides/migrate/keycloak-to-kratos/) | Se conservan en parte (solo Argon2) | TOTP bloquea la importación; volver a registrar |
+
+### Desde Ory Kratos
+
+| A | Contraseñas | Segundos factores |
+| --- | --- | --- |
+| [Auth0](/es/docs/iamigrate/guides/migrate/kratos-to-auth0/) | Se conservan | No se exportan |
+| [AWS Cognito](/es/docs/iamigrate/guides/migrate/kratos-to-cognito/) | Restablecer, o trigger de Lambda | No se exportan |
+| [Firebase](/es/docs/iamigrate/guides/migrate/kratos-to-firebase/) | Se conservan en parte (solo bcrypt) | No se exportan |
+| [Keycloak](/es/docs/iamigrate/guides/migrate/kratos-to-keycloak/) | Se conservan en parte (solo Argon2) | No se exportan |
+
+## Ver también
+
+- [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/), para ensayar una migración con usuarios sintéticos
+- [Preparar hashes de contraseñas](/es/docs/iamigrate/guides/prepare-password-hashes/), para un archivo plano cuyos hashes iamigrate no puede leer tal como están
+- [Referencia de la CLI](/es/docs/iamigrate/reference/cli/)

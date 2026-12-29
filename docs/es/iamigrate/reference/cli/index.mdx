@@ -1,0 +1,44 @@
+---
+title: Referencia de la CLI
+description: Todos los comandos y opciones de iamigrate.
+---
+
+| Comando | Qué hace |
+| --- | --- |
+| [`testdata generate`](/es/docs/iamigrate/reference/cli/testdata/) | Genera un conjunto de datos CMF sintéticos y `answer-key.json` |
+| [`prepare`](/es/docs/iamigrate/reference/cli/prepare/) | Reescribe un archivo CSV o JSON con cualesquiera nombres de columna en las columnas que lee la exportación de archivos planos |
+| [`export`](/es/docs/iamigrate/reference/cli/export/) | Exporta identidades de un origen (`flatfile`, `sql`, `kratos`, `keycloak`, `firebase`, `auth0`, `azure-ad-b2c`) a CMF |
+| [`map`](/es/docs/iamigrate/reference/cli/map/) | Genera o actualiza el mapeo de campos CMF → destino |
+| [`validate`](/es/docs/iamigrate/reference/cli/validate/) | Ensaya un archivo CMF contra las capacidades de un destino (sin llamadas de red) |
+| [`ids assign`](/es/docs/iamigrate/reference/cli/ids/) | Asigna los ID de usuario que un destino va a dar a los usuarios, según `ids.target` del mapping |
+| [`set-passwords`](/es/docs/iamigrate/reference/cli/set-passwords/) | Asigna a los usuarios una contraseña aleatoria única en un archivo CMF cuando no se conocen las reales |
+| [`import auth0`](/es/docs/iamigrate/reference/cli/import-auth0/) | Divide, envía, consulta e importa un archivo CMF en un tenant de Auth0 |
+| [`import kratos`](/es/docs/iamigrate/reference/cli/import-kratos/) | Crea identidades de Ory Kratos a partir de un archivo CMF con la Admin API |
+| [`import keycloak`](/es/docs/iamigrate/reference/cli/import-keycloak/) | Crea usuarios de Keycloak a partir de un archivo CMF con la Admin API |
+| [`import firebase`](/es/docs/iamigrate/reference/cli/import-firebase/) | Crea usuarios de Firebase Authentication a partir de un archivo CMF con la Identity Toolkit API |
+| [`import cognito`](/es/docs/iamigrate/reference/cli/import-cognito/) | Crea usuarios en un user pool de AWS Cognito a partir de un archivo CMF con la API de administración |
+| [`diff auth0`](/es/docs/iamigrate/reference/cli/diff-auth0/) | Contrasta un archivo CMF con un tenant real de Auth0 |
+| [`diff kratos`](/es/docs/iamigrate/reference/cli/diff-kratos/) | Contrasta un archivo CMF con una instancia real de Ory Kratos |
+| [`diff keycloak`](/es/docs/iamigrate/reference/cli/diff-keycloak/) | Contrasta un archivo CMF con un realm real de Keycloak |
+| [`diff firebase`](/es/docs/iamigrate/reference/cli/diff-firebase/) | Contrasta un archivo CMF con un proyecto real de Firebase |
+| [`diff cognito`](/es/docs/iamigrate/reference/cli/diff-cognito/) | Contrasta un archivo CMF con un user pool real de AWS Cognito |
+| [`rollback auth0`](/es/docs/iamigrate/reference/cli/rollback-auth0/) | Elimina de un tenant de Auth0 los usuarios de un archivo CMF |
+| [`rollback kratos`](/es/docs/iamigrate/reference/cli/rollback-kratos/) | Elimina de una instancia de Ory Kratos los usuarios de un archivo CMF |
+| [`job`](/es/docs/iamigrate/reference/cli/job/) | Ejecuta la exportación, validación, importación y verificación como un solo job que se reanuda tras un fallo o un reinicio |
+| [`serve`](/es/docs/iamigrate/reference/cli/serve/) | Sirve esos jobs a través de una API REST, para manejarlos con `job --api-url`, y los inicia con los objetos nuevos de un bucket |
+
+## Opciones globales
+
+| Opción | Descripción |
+| --- | --- |
+| `--sqa-opt-out` | Desactiva las estadísticas de uso anónimas y los informes de fallos (también se respeta `DO_NOT_TRACK=1`) |
+
+## Flujo de extremo a extremo
+
+```
+testdata generate ─┐
+                    ├─▶ validate ─▶ import auth0/kratos/keycloak/firebase/cognito ─▶ diff auth0/kratos/keycloak/firebase/cognito
+export ─▶ map ──────┘
+```
+
+`testdata generate` alimenta el mismo camino `validate` → `import` → `diff` que una exportación real, así que es un ensayo auténtico y no un camino de juguete aparte.

@@ -1,0 +1,113 @@
+---
+title: Introducción
+description: JWTop es un conjunto de herramientas JWT de código abierto que decodifica, verifica, crea y firma JSON Web Tokens, y prueba servicios en busca de vulnerabilidades de JWT.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+¡Te damos la bienvenida a la documentación de JWTop!
+
+## ¿Qué es JWTop?
+
+JWTop es un conjunto de herramientas de línea de comandos de código abierto para JSON Web Tokens. Cubre todo el flujo de trabajo con JWT, desde inspeccionar un token hasta probar si un servicio acepta tokens falsificados, e informa de cada vulnerabilidad encontrada con su nivel de riesgo, puntuación CVSS 4.0, CWE y categoría OWASP.
+
+JWTop ofrece tres formas de trabajar con tokens:
+* **Inspeccionar**: encontrar, decodificar, comparar y verificar tokens con un secreto HMAC, una clave PEM o un endpoint JWKS.
+* **Crear**: generar claves de firma, emitir tokens nuevos o volver a firmar otros existentes con otro algoritmo o clave.
+* **Probar**: ejecutar todos los ataques de JWT contra un token, sin conexión o contra un servidor en funcionamiento, o producir un único token de explotación para pruebas manuales.
+
+## Instalación
+
+Antes de probar tu primer token con JWTop, tienes que descargarlo e instalarlo. Sigue las instrucciones de la página de [instalación](/es/docs/jwtop/installation/).
+
+<Aside type="tip">¿Todo listo para probar? Sigue la guía del [primer escaneo](/es/docs/jwtop/first-scan/).</Aside>
+
+## Uso
+
+### Inspeccionar un token
+
+Para imprimir la cabecera y los claims de un token sin verificar su firma, ejecuta el siguiente comando:
+
+```bash
+jwtop decode [TOKEN]
+```
+
+Para verificar su firma y sus claims estándar:
+
+```bash
+jwtop verify [TOKEN] --secret [HMAC_SECRET]
+jwtop verify [TOKEN] --jwks [JWKS_URL]
+```
+
+### Crear un token
+
+Para emitir un token de prueba firmado, ejecuta el siguiente comando:
+
+```bash
+jwtop create --alg HS256 --secret [HMAC_SECRET] --sub user123 --exp 1h
+```
+
+### Probar un token
+
+Para probar un token sin conexión, a partir del token únicamente, ejecuta el siguiente comando:
+
+```bash
+jwtop crack [TOKEN]
+```
+
+Para probar cómo gestiona un servidor los tokens falsificados, pasa un endpoint que exija el token:
+
+```bash
+jwtop crack [TOKEN] --url [PROTECTED_URL]
+```
+
+Sustituye `[PROTECTED_URL]` por la URL de un endpoint que exija un token válido. Para elaborar en su lugar un único token de explotación, usa [`jwtop exploit`](/es/docs/jwtop/reference/cli/exploit/).
+
+## Salida
+
+`jwtop crack` imprime un informe con todas las vulnerabilidades detectadas. A continuación se muestra un ejemplo resumido:
+
+```
+JWT Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     (offline)
+  Tool:       jwtop 0.10.1
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     1
+  HIGH         0
+  MEDIUM       0
+  LOW          0
+  INFO         0
+
+CRITICAL FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Weak Secret
+    CWE:        CWE-345 – Insufficient Data Authenticity
+    CVSS 4.0:   9.3  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API2:2023
+```
+
+Consulta la referencia de [formatos de salida](/es/docs/jwtop/reference/output-formats/) para conocer los campos del informe, los formatos JSON, SARIF y otros, y la integración con CI/CD.
+
+## Vulnerabilidades detectadas
+
+Todas las vulnerabilidades que detecta el proyecto se enumeran en esta página: [vulnerabilidades de JWT detectadas](/es/docs/jwtop/vulnerabilities/).
+
+> En futuras versiones se añadirán más vulnerabilidades. Si tienes sugerencias o quieres solicitar que se incluyan otras vulnerabilidades, abre una issue o envía una pull request.
+
+## Opciones adicionales
+
+Consulta la [referencia de la CLI](/es/docs/jwtop/reference/cli/) para ver la documentación completa de los comandos.
+
+## Telemetría
+
+La CLI recopila datos de uso anónimos para ayudar a mejorar la herramienta: qué comando se ejecutó, los nombres (nunca los valores) de las opciones usadas, cómo terminó el comando y cuánto tardó, la versión de la CLI, el sistema operativo y la arquitectura, y el uso básico de recursos; con qué frecuencia se escribió mal un comando (nunca lo que escribiste) y si se produjo un fallo inesperado (nunca el mensaje del fallo); además de algunos recuentos que nunca contienen tus datos de entrada: los algoritmos con los que se crean los tokens y las claves (de una lista fija), qué herramienta externa de descifrado usó `crack` y su resultado, el resultado de cada comprobación (superada, vulnerable, omitida o error, con el nombre y la severidad de la comprobación) y cuántos hallazgos de cada severidad notifica cada escaneo. Las ejecuciones interactivas incluyen además un identificador aleatorio de instalación y de sesión, el shell y el emulador de terminal en los que la ejecutas (de una lista fija) y si su salida se redirige por una tubería; las ejecuciones en CI son totalmente anónimas. No se recopilan tokens, claves, secretos, objetivos ni ningún otro dato de entrada. Puedes desactivar la telemetría con la opción `--sqa-opt-out` o definiendo `DO_NOT_TRACK=1` (o `ARGVIO_DISABLED=1`).
+
+## Aviso legal
+
+Esta herramienta se proporciona únicamente con fines educativos e informativos. No debe usarse con fines maliciosos ni para atacar ningún sistema sin la debida autorización. Respeta siempre la seguridad y la privacidad de los demás.

@@ -1,0 +1,232 @@
+---
+title: Reglas de datos de Auth0
+description: Las reglas que deben cumplir los registros de usuarios, organizaciones y roles para importarse en Auth0, con los límites de longitud, los estándares que siguen sus formatos, expresiones regulares y SQL para comprobar tu propia base de datos de usuarios, sin iamigrate ni Auth0.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta página enumera todas las reglas que debe cumplir un usuario, una organización o un rol para que Auth0 lo acepte tal como lo importa iamigrate: qué campos son obligatorios, sus longitudes mínima y máxima, su formato y cuáles deben ser únicos. Cuando un estándar define el formato, como la RFC 5322 para las direcciones de correo o ITU-T E.164 para los números de teléfono, la regla lo cita, junto con una expresión regular para la forma habitual del formato. Cada regla incluye una condición SQL, para que puedas comprobar tu base de datos de usuarios actual **antes** de migrar, sin iamigrate y sin un tenant de Auth0.
+
+Las reglas proceden de la documentación de Auth0: el [esquema de importación masiva](https://auth0.com/docs/manage-users/user-migration/bulk-user-import-schema), la [estructura del perfil de usuario](https://auth0.com/docs/manage-users/user-accounts/user-profiles/user-profile-structure), las páginas sobre el [nombre de usuario](https://auth0.com/docs/authenticate/database-connections/require-username) y los [metadatos](https://auth0.com/docs/manage-users/user-accounts/metadata/metadata-fields-data), y la referencia de la Management API para [usuarios](https://auth0.com/docs/api/management/v2/users/post-users), [organizaciones](https://auth0.com/docs/api/management/v2/organizations/post-organizations) y [roles](https://auth0.com/docs/api/management/v2/roles/post-roles). Cuando dos de ellas se contradicen, esta página usa el límite más estricto.
+
+<Aside type="caution">
+  La longitud del nombre de usuario se puede cambiar en cada conexión de base de datos, hasta 128 caracteres. Si tu conexión permite otras longitudes, cambia `{1,15}` en la comprobación del nombre de usuario de la [consulta SQL](#buscar-usuarios-que-incumplen-una-regla) por los límites de tu conexión, que encontrarás en `options.validation.username` en `GET /api/v2/connections/{id}`.
+</Aside>
+
+## Reglas de los usuarios
+
+Todos los campos que iamigrate envía de un usuario. Las longitudes cuentan caracteres (puntos de código Unicode), no bytes.
+
+| Campo de Auth0 | Procede de | Obligatorio | Longitud | Formato | Único |
+| --- | --- | --- | --- | --- | --- |
+| `user_id` | Tu ID de usuario (el `source_id` de CMF), sin el `auth0\|` inicial. Auth0 añade ese prefijo, así que iamigrate lo quita si está presente y la longitud no lo cuenta. | Sí | 1–128 | Sin espacios en blanco | Sí |
+| `email` | El primer correo | Sí | Como máximo 254, como máximo 64 antes de la `@` ([RFC 5321](https://www.rfc-editor.org/rfc/rfc5321#section-4.5.3.1)), como máximo 63 por etiqueta del dominio ([RFC 1035](https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4)) | Una dirección (`addr-spec`) según la define la [RFC 5322](https://www.rfc-editor.org/rfc/rfc5322#section-3.4.1), sin nombre visible: `jane@example.com`, no `Jane <jane@example.com>`. Expresión regular: ``^[A-Za-z0-9!#$%&'*+/=?^_`{\|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{\|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$`` | Sí, sin distinguir mayúsculas |
+| `username` | El nombre de usuario | Solo si la conexión exige nombres de usuario | 1–15 de forma predeterminada, configurable hasta 128 | Letras `A`–`Z` y `a`–`z`, dígitos y `_` `+` `-` `.` `!` `#` `$` `'` `^` `` ` `` `~` `@`. No puede ser una dirección de correo. | Sí, sin distinguir mayúsculas |
+| `phone_number` | El primer número de teléfono | No | Como máximo 15 dígitos después del `+` | [ITU-T E.164](https://www.itu.int/rec/T-REC-E.164): `+`, el prefijo del país y después el número, sin espacios ni puntuación, como `+12125550001`: `^\+[1-9][0-9]{1,14}$` | Sí |
+| `given_name` | `profile.given_name` | No | 1–150 | Cualquier UTF-8 | No |
+| `family_name` | `profile.family_name` | No | 1–150 | Cualquier UTF-8 | No |
+| `name` | `profile.name` | No | 1–150 | Cualquier UTF-8 | No |
+| `nickname` | `profile.nickname` | No | 1–300 | Cualquier UTF-8 | No |
+| `picture` | `profile.picture` | No | | Una URI `http` o `https` absoluta ([RFC 3986](https://www.rfc-editor.org/rfc/rfc3986)): `^https?://\S+$` | No |
+| `user_metadata` | `user_metadata` | No | Junto con `app_metadata`, el perfil completo debe quedar por debajo de 10 KB | Ninguna clave, a ninguna profundidad, puede contener `.` ni `$` | No |
+| `app_metadata` | `app_metadata` | No | Igual que `user_metadata` | Igual que `user_metadata`, y ninguna de las claves reservadas que se indican más abajo | No |
+| `password_hash` o `custom_password_hash` | El hash de la contraseña | No | | bcrypt, en su forma modular crypt: `$2a$`, `$2b$` o `$2y$`, un coste de dos dígitos, `$` y 53 caracteres de salt y hash: `^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$`. No puede ser un valor LDAP `{CRYPT}` ([RFC 2307](https://www.rfc-editor.org/rfc/rfc2307#section-5.3)): `^\{CRYPT\}` no debe coincidir. | No |
+| `mfa_factors` | Factores de MFA | No | Como máximo 10 factores | Secreto TOTP: Base32 de la [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648#section-6), en mayúsculas y sin relleno `=`: `^[A-Z2-7]+$`, con una longitud que no supere en 1, 3 ni 6 a un múltiplo de 8<br />Número de teléfono para SMS: ITU-T E.164, como en `phone_number`: `^\+[1-9][0-9]{1,14}$`<br />Correo: igual que `email` | No |
+
+Las claves reservadas de `app_metadata` son `__tenant`, `_id`, `blocked`, `clientID`, `created_at`, `email_verified`, `email`, `globalClientID`, `global_client_id`, `identities`, `lastIP`, `lastLogin`, `loginsCount`, `metadata`, `multifactor_last_modified`, `multifactor`, `updated_at` y `user_id`.
+
+Algunas cosas que conviene saber:
+
+- **Longitudes mínimas:** iamigrate omite los nombres, el nickname, la imagen y el nombre de usuario vacíos, así que un valor vacío nunca incumple una longitud mínima. Un valor formado solo por espacios sí cuenta como valor.
+- **Límites contradictorios:** la Management API permite hasta 300 caracteres en `name`, pero la página del perfil de usuario dice 150. Permite hasta 300 en `nickname`, pero la página del perfil dice 350. Permite hasta 255 en `user_id`, pero `validate` de iamigrate se detiene en 128. En cada caso, esta página usa el límite más estricto.
+- **Mayúsculas y minúsculas:** Auth0 guarda los correos y nombres de usuario en minúsculas, así que `Jane@example.com` y `jane@example.com` son el mismo correo.
+- **Usuarios existentes:** sin `--upsert`, Auth0 rechaza además un usuario cuyo correo, ID de usuario, nombre de usuario o número de teléfono coincida con el de un usuario que ya esté en la conexión.
+- **El límite de 10 KB del perfil es flexible:** de momento Auth0 acepta perfiles mayores, pero advierte de que las escrituras sobre ellos pueden empezar a fallar.
+- **La expresión regular del correo es más estricta que la RFC 5322 y que Auth0:** cubre la forma habitual de una dirección, no todas las que permite la RFC 5322. Rechaza las direcciones sin punto en el dominio (`a@b`), las partes locales entre comillas y los caracteres no ASCII antes de la `@`. Son tan poco frecuentes que de todos modos querrás revisarlas. `validate` analiza las direcciones tal como las define la RFC 5322.
+- **Solo se envían el primer correo y el primer número de teléfono.** Los demás se descartan, así que no necesitan cumplir estas reglas.
+
+## Reglas de las organizaciones
+
+Se aplican si importas `organizations.cmf.jsonl`.
+
+| Campo de Auth0 | Obligatorio | Longitud | Formato | Único |
+| --- | --- | --- | --- | --- |
+| `name` | Sí | 1–50 | Letras minúsculas `a`–`z`, dígitos, `_` y `-` | Sí |
+| `display_name` | No. iamigrate lo omite cuando está vacío, ya que Auth0 rechaza uno vacío. | 1–255 | Cualquiera | No |
+| `metadata` | No | Como máximo 25 claves. Claves y valores: como máximo 255 cada uno. | Los valores deben ser cadenas | No |
+
+Una organización que incumple una regla detiene la fase de organizaciones en ese punto: iamigrate no crea ninguna organización posterior, ni ninguna pertenencia o asignación de roles.
+
+## Reglas de los roles
+
+Se aplican si importas `roles.cmf.jsonl`.
+
+| Campo de Auth0 | Obligatorio | Longitud | Formato | Único |
+| --- | --- | --- | --- | --- |
+| `name` | Sí | Sin límite documentado | Cualquiera | Sí. iamigrate reutiliza un rol existente con el mismo nombre. |
+| `description` | No | Sin límite documentado | Cualquiera | No |
+
+## Comprueba tu base de datos con SQL
+
+Las consultas siguientes están escritas para PostgreSQL, sobre tablas `users`, `organizations` y `roles` con estas columnas. Sustituye los nombres de las tablas y columnas por los tuyos y elimina las condiciones de las columnas que no tengas. PostgreSQL no puede analizar los estándares anteriores, así que las consultas comprueban cada formato con su expresión regular.
+
+| Columna | Contenido |
+| --- | --- |
+| `users.id` | El ID del usuario en tu sistema, que pasa a ser el `user_id` de Auth0 |
+| `users.email`, `users.username`, `users.phone` | Los identificadores de inicio de sesión del usuario. Usa `NULL` o `''` cuando el usuario no tenga alguno. |
+| `users.given_name`, `users.family_name`, `users.name`, `users.nickname`, `users.picture` | Campos del perfil |
+| `users.password_hash` | El hash de la contraseña |
+| `users.totp_secret` | El secreto TOTP, si el usuario ha registrado uno |
+| `users.user_metadata`, `users.app_metadata` | Datos que importarás como metadatos, como `jsonb` |
+| `organizations.id`, `organizations.name`, `organizations.display_name` | El ID, el nombre y el nombre visible de la organización |
+| `organizations.metadata` | Los metadatos de la organización, como `jsonb` |
+| `roles.id`, `roles.name` | El ID y el nombre del rol |
+
+### Buscar usuarios que incumplen una regla
+
+```sql
+select id, problems from (
+  select id, concat_ws('; ',
+    case when coalesce(email, '') = ''
+         then 'email: missing, bulk import requires one' end,
+    case when email !~ '^[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&''*+/=?^_`{|}~-]+)*@([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$'
+         then 'email: invalid format' end,
+    case when char_length(email) > 254 or char_length(split_part(email, '@', 1)) > 64
+         then 'email: over 254 characters, or over 64 before the @' end,
+    case when username !~ '^[A-Za-z0-9_+.!#$''^`~@-]{1,15}$'
+         then 'username: 1-15 characters from A-Z a-z 0-9 _ + - . ! # $ '' ^ ` ~ @' end,
+    case when username ~ '^[^@]+@[^@]+\.[^@]+$'
+         then 'username: email addresses are not allowed' end,
+    case when phone !~ '^\+[1-9][0-9]{1,14}$'
+         then 'phone: not E.164' end,
+    case when char_length(id) > 128 or id ~ '\s'
+         then 'id: over 128 characters, or contains whitespace' end,
+    case when char_length(given_name) > 150
+         then 'given_name: over 150 characters' end,
+    case when char_length(family_name) > 150
+         then 'family_name: over 150 characters' end,
+    case when char_length(name) > 150
+         then 'name: over 150 characters' end,
+    case when char_length(nickname) > 300
+         then 'nickname: over 300 characters' end,
+    case when picture !~ '^https?://\S+$'
+         then 'picture: not an http or https URL' end,
+    case when password_hash ~ '^\$2' and password_hash !~ '^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$'
+         then 'password_hash: malformed bcrypt hash' end,
+    case when password_hash ~ '^\{CRYPT\}'
+         then 'password_hash: LDAP {CRYPT} is not supported' end,
+    case when totp_secret !~ '^[A-Z2-7]+$' or char_length(totp_secret) % 8 in (1, 3, 6)
+         then 'totp_secret: not RFC 4648 Base32, uppercase and unpadded' end,
+    case when jsonb_path_exists(user_metadata, 'strict $.** ? (@.type() == "object").keyvalue() ? (@.key like_regex "[.$]")')
+           or jsonb_path_exists(app_metadata, 'strict $.** ? (@.type() == "object").keyvalue() ? (@.key like_regex "[.$]")')
+         then 'metadata: a key contains . or $' end,
+    case when app_metadata ?| array['__tenant', '_id', 'blocked', 'clientID', 'created_at', 'email_verified',
+                                    'email', 'globalClientID', 'global_client_id', 'identities', 'lastIP',
+                                    'lastLogin', 'loginsCount', 'metadata', 'multifactor_last_modified',
+                                    'multifactor', 'updated_at', 'user_id']
+         then 'app_metadata: reserved key' end,
+    case when octet_length(coalesce(user_metadata::text, '')) + octet_length(coalesce(app_metadata::text, '')) > 10240
+         then 'metadata: over 10 KB, Auth0''s user profile limit' end
+  ) as problems
+  from users
+) checked
+where problems <> ''
+order by id;
+```
+
+Devuelve una fila por cada usuario que incumple al menos una regla, con todas las reglas que incumple:
+
+```
+ id  |                                            problems
+-----+-------------------------------------------------------------------------------------------------
+ nm1 | given_name: over 150 characters; family_name: over 150 characters; name: over 150 characters; ...
+ t1  | totp_secret: not RFC 4648 Base32, uppercase and unpadded
+ u5  | username: email addresses are not allowed
+```
+
+### Buscar usuarios duplicados
+
+```sql
+select 'email' as field, lower(email) as value, array_agg(id order by id) as users
+  from users where email <> '' group by 2 having count(*) > 1
+union all
+select 'username', lower(username), array_agg(id order by id)
+  from users where username <> '' group by 2 having count(*) > 1
+union all
+select 'phone', phone, array_agg(id order by id)
+  from users where phone <> '' group by 2 having count(*) > 1
+order by 1, 2;
+```
+
+```
+  field   |      value      |  users
+----------+-----------------+----------
+ email    | dup@example.com | {d1,d2}
+ username | dupuser         | {d1,d2}
+```
+
+### Buscar organizaciones que incumplen una regla
+
+```sql
+select id, name, problems from (
+  select id, name, concat_ws('; ',
+    case when name !~ '^[a-z0-9_-]{1,50}$'
+         then 'name: 1-50 characters from a-z 0-9 _ -' end,
+    case when count(*) over (partition by name) > 1
+         then 'name: used by another organization' end,
+    case when coalesce(display_name, '') = '' or char_length(display_name) > 255
+         then 'display_name: must be 1-255 characters' end,
+    case when (select count(*) from jsonb_object_keys(metadata)) > 25
+         then 'metadata: over 25 keys' end,
+    case when exists (select 1 from jsonb_each(metadata) m
+                       where jsonb_typeof(m.value) not in ('string', 'null')
+                          or char_length(m.key) > 255 or char_length(m.value #>> '{}') > 255)
+         then 'metadata: values must be strings, keys and values at most 255 characters' end
+  ) as problems
+  from organizations
+) checked
+where problems <> ''
+order by id;
+```
+
+```
+ id |    name     |                 problems
+----+-------------+-------------------------------------------
+ o2 | Globex Corp | name: 1-50 characters from a-z 0-9 _ -
+ o7 | no-display  | display_name: must be 1-255 characters
+```
+
+### Buscar roles que incumplen una regla
+
+```sql
+select id, name, problems from (
+  select id, name, concat_ws('; ',
+    case when coalesce(name, '') = ''
+         then 'name: missing' end,
+    case when count(*) over (partition by name) > 1
+         then 'name: used by another role' end
+  ) as problems
+  from roles
+) checked
+where problems <> ''
+order by id;
+```
+
+```
+ id | name  |          problems
+----+-------+----------------------------
+ r1 | admin | name: used by another role
+ r2 |       | name: missing
+```
+
+## Otras bases de datos
+
+Estas variantes no se han probado.
+
+- **MySQL 8:** sustituye `x ~ 'pattern'` por `regexp_like(x, 'pattern', 'c')` y `x !~ 'pattern'` por `not regexp_like(x, 'pattern', 'c')`. El indicador `'c'` hace que la coincidencia distinga mayúsculas, algo que las reglas necesitan, ya que las intercalaciones predeterminadas de MySQL las ignoran. Duplica cada barra invertida de los patrones (`\$` pasa a ser `\\$`). Sustituye `split_part(email, '@', 1)` por `substring_index(email, '@', 1)`, `app_metadata ?| array[...]` por `json_contains_path(app_metadata, 'one', '$.email', ...)` y `array_agg(id order by id)` por `group_concat(id order by id)`. Las comprobaciones de las claves de metadatos no tienen un equivalente sencillo en MySQL: comprueba los metadatos con un script.
+- **SQL Server** no tiene expresiones regulares antes de SQL Server 2025. Exporta las columnas y compruébalas con un script.
+
+## Ver también
+
+- [Importar usuarios en Auth0](/es/docs/iamigrate/guides/import/auth0/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)

@@ -1,0 +1,42 @@
+---
+title: import firebase
+description: Crea usuarios de Firebase Authentication a partir de un archivo CMF con la Identity Toolkit API.
+---
+
+import { Aside } from '@/components/docs';
+
+Lee en flujo un archivo CMF y crea usuarios con el endpoint masivo `accounts:batchCreate`, hasta 1000 por solicitud. Una solicitud solo puede declarar un algoritmo de hash y un conjunto de parámetros, así que los usuarios se agrupan por los suyos. Un usuario que falla queda registrado en `import-report.json` sin detener la ejecución, y una solicitud limitada (`429`) o no disponible (`503`) se reintenta hasta cinco veces.
+
+El uid de un usuario es su `target_ids.firebase` cuando el archivo de usuarios lo tiene (consulta [`ids assign`](/es/docs/iamigrate/reference/cli/ids/)) y, si no, su `source_id`. `target_ids` del informe asocia el `source_id` de cada usuario importado con su uid.
+
+Con un `--mapping`, la importación aplica sus `target_fields`, rutas de `metadata`, `conflict` y [estrategias](/es/docs/iamigrate/reference/hooks/strategies/) de importación. Los usuarios omitidos a propósito, por un hook `import.user` o por `conflict: {on_duplicate: skip}`, figuran en `skipped` del informe y no en `failed`.
+
+Para ver un recorrido paso a paso, incluida la verificación de los inicios de sesión, consulta [Importar usuarios en Firebase](/es/docs/iamigrate/guides/import/firebase/).
+
+## Uso
+
+```sh
+iamigrate import firebase --in users.cmf.jsonl.gz \
+  --project acme-prod --service-account ./service-account.json
+```
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Ruta del `users.cmf.jsonl.gz` de CMF o de un `users.cmf.jsonl` sin comprimir; gzip se detecta automáticamente (obligatoria) |
+| `--project` | ID del proyecto de Firebase (o `$FIREBASE_PROJECT_ID`; predeterminado: el proyecto de la cuenta de servicio) |
+| `--service-account` | Ruta del JSON de la clave de la cuenta de servicio (o `$GOOGLE_APPLICATION_CREDENTIALS`) |
+| `--access-token` | Token de acceso OAuth2, por ejemplo el de `gcloud auth print-access-token` (o `$FIREBASE_ACCESS_TOKEN`); excluyente con `--service-account` |
+| `--upsert` | Sobrescribe los usuarios existentes con el mismo uid en lugar de hacerlos fallar |
+| `--report` | Ruta de salida de `import-report.json` (predeterminada: junto a `--in`) |
+| `--mapping` | Ruta de `mapping.yaml`: sus `target_fields`, `metadata`, `conflict`, `transforms` y estrategias de importación (opcional; consulta [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)) |
+| `--hooks` | Ruta de `hooks.yaml`: los [hooks](/es/docs/iamigrate/reference/hooks/) que dispara este comando (opcional) |
+
+Se requiere una cuenta de servicio o un token de acceso. Cuando está definida `$FIREBASE_AUTH_EMULATOR_HOST`, el comando habla con el emulador de Auth en esa dirección y solo necesita un ID de proyecto.
+
+El `source_id` de cada usuario CMF pasa a ser el uid de Firebase; el primer correo pasa a ser `email`/`emailVerified`; el primer número de teléfono, `phoneNumber`; `profile.name` (o, si falta, el nombre y los apellidos), `displayName`; `profile.picture`, `photoUrl`; `blocked: true` corresponde a `disabled`, y `app_metadata` pasa a ser los custom claims. No se importan `username`, `user_metadata`, los correos y números de teléfono adicionales ni las organizaciones y roles.
+
+<Aside type="caution">
+  Solo se traducen los hashes de contraseñas `bcrypt` y `scrypt` (incluido el scrypt modificado de una exportación de Firebase). Un usuario con cualquier otro algoritmo no se crea y se notifica en `failed` con `TRANSLATION_ERROR`, igual que un usuario sin correo ni número de teléfono. Solo se importan los factores de MFA `sms`; cualquier otro se descarta y el usuario figura en `requires_reenrollment`. Ejecuta antes `iamigrate validate --target firebase` para detectar estos casos antes de importar.
+</Aside>

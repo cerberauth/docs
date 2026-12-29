@@ -1,0 +1,92 @@
+---
+title: Conectar un proveedor de identidad
+description: Apunta Okta, Microsoft Entra ID, Google Workspace o cualquier cliente SCIM a tu servidor SCIMply y resuelve los problemas de la primera sincronización.
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps } from '@/components/docs'
+
+Un proveedor de identidad (IdP) aprovisiona en SCIMply igual que en cualquier aplicación SCIM. Necesita dos cosas de ti: la **URL base** de la API SCIM y un **bearer token**.
+
+## Qué dar al IdP
+
+| Ajuste       | Valor                                         | En SCIMply                              |
+| ------------ | --------------------------------------------- | --------------------------------------- |
+| URL base     | `https://scim.example.com/scim/v2`            | La URL pública más `server.base_path`   |
+| Método de autenticación | Cabecera HTTP, bearer token (OAuth bearer token) | `auth.type: bearer_token`  |
+| Token        | Un secreto aleatorio largo                    | Uno de los tokens de `auth`             |
+
+El IdP llama a `{URL base}/Users`, `{URL base}/Groups` y a los endpoints de descubrimiento. No añadas una barra final ni `/Users`.
+
+<Aside type="caution">
+  Los proveedores de identidad exigen HTTPS. Termina TLS en un proxy inverso o
+  balanceador de carga, o define `server.tls`. Consulta
+  [Autenticación y seguridad](/es/docs/scimply/guides/authentication-and-security/).
+</Aside>
+
+## Configuración
+
+<Steps>
+
+1. **Genera un token**
+
+   ```sh
+   openssl rand -base64 32
+   ```
+
+   Dáselo a SCIMply mediante una variable de entorno o un archivo montado, no en el YAML:
+
+   ```yaml
+   auth:
+     type: bearer_token
+     token_env:
+       - SCIM_TOKEN
+   ```
+
+2. **Define la URL pública**
+
+   ```yaml
+   server:
+     base_path: "/scim/v2"
+     base_url: "https://scim.example.com/scim/v2"
+   ```
+
+   `base_url` es la dirección que usa el IdP. SCIMply la incluye en las cabeceras `Location` y en `meta.location` de cada recurso. Si la dejas vacía, SCIMply la deriva de la cabecera `Host` de la solicitud, que detrás de un proxy suele ser incorrecta. Defínela en producción.
+
+3. **Arranca el servidor y prueba la URL desde fuera**
+
+   ```sh
+   curl https://scim.example.com/scim/v2/ServiceProviderConfig \
+     -H "Authorization: Bearer $SCIM_TOKEN"
+   ```
+
+4. **Crea la aplicación SCIM en el IdP**
+
+   En la consola de administración de tu IdP, añade una aplicación compatible con SCIM, introduce la URL base y el token y usa la opción de "probar conexión" del IdP. Activa las acciones de aprovisionamiento que quieras: crear usuarios, actualizar atributos de usuario y desactivar usuarios. Añade el envío de grupos si usas grupos.
+
+5. **Asigna usuarios y ejecuta una primera sincronización**
+
+   Asigna a la aplicación un usuario o grupo de prueba. En el registro de aprovisionamiento del IdP deberías ver un `GET /Users?filter=userName eq ...` seguido de un `POST /Users`.
+
+</Steps>
+
+Los textos de la consola varían de un proveedor a otro y cambian con el tiempo, así que sigue la documentación SCIM de tu propio IdP para conocer los menús exactos. Los valores anteriores son los mismos en todas partes.
+
+## Resolución de problemas
+
+| Síntoma                                   | Causa probable                                                                                                       |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `401` en todas las llamadas               | Token incorrecto, o un proxy elimina la cabecera `Authorization`. El token se compara de forma exacta.               |
+| Falla la prueba de conexión, pero `curl` funciona | El IdP no puede acceder al servidor (firewall, red privada) o rechaza el certificado TLS.                    |
+| `404` en `/Users`                         | La URL base no incluye `base_path`, o un proxy reescribe la ruta.                                                    |
+| `409` al crear un usuario                 | Ya existe un usuario con el mismo `userName`. En ese caso, los proveedores de identidad buscan al usuario y lo vinculan. |
+| Se crean usuarios, pero `Location` apunta a `http://localhost` | `server.base_url` no está definido o no coincide con la URL pública.                |
+| `413` en una solicitud bulk o grande      | El cuerpo supera `server.max_body_size` o `max_bulk_payload_size`.                                                   |
+| `400 tooMany` en un filtro                | Un filtro que el almacén no puede ejecutar de forma nativa ha coincidido con demasiados candidatos. Filtra por `userName` o `externalId`. |
+
+Mientras depuras, activa [el registro de auditoría](/es/docs/scimply/guides/observability/#registro-de-auditoría) y define `log.level: debug`. Así verás en un solo sitio cada operación SCIM y su resultado.
+
+## Validar antes de conectar
+
+Antes de conectar un IdP de producción, puedes verificar que un servidor desplegado se comporta como indica la RFC con la [batería de conformidad](/es/docs/scimply/library/guides/compliance-testing/). Se ejecuta contra cualquier URL base SCIM.

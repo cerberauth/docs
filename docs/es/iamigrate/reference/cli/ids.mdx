@@ -1,0 +1,35 @@
+---
+title: ids assign
+description: Asigna los ID de usuario que un destino va a dar a los usuarios, según ids.target del mapping.
+---
+
+Escribe una copia de un archivo de usuarios CMF en la que cada usuario tiene en `target_ids` un ID para `--target`, según decida la estrategia `ids.target` del mapping: un prefijo, una plantilla, un UUIDv5 o la respuesta de un handler (consulta [`id.target`](/es/docs/iamigrate/reference/hooks/strategies/)). Un usuario que ya tenga uno lo conserva.
+
+Los ID se asignan una sola vez, en el archivo, así que todas sus importaciones, incluida una reanudada, envían los mismos ID, y `diff` y la fase de organizaciones y roles de Auth0 se refieren a los mismos usuarios. Un [`job`](/es/docs/iamigrate/reference/cli/job/) con `--source` lo hace él mismo durante su exportación; usa `ids assign` con un archivo de usuarios que no proceda de uno. `validate --mapping` informa de los usuarios de un archivo a los que no se ha aplicado `ids.target`.
+
+Solo se puede dar un ID a los destinos que aceptan un ID de usuario elegido: `auth0` (el `user_id`, detrás de su prefijo `auth0|`) y `firebase` (el uid). Ory Kratos, Keycloak y Cognito generan los suyos; su importación registra los ID que han dado en `target_ids` del informe.
+
+## Uso
+
+
+```sh
+cat > mapping.yaml <<'EOF'
+target: auth0
+ids:
+  target: {strategy: uuidv5, namespace: 6ba7b811-9dad-11d1-80b4-00c04fd430c8}
+EOF
+
+iamigrate ids assign --in users.cmf.jsonl.gz --out users.ids.cmf.jsonl.gz --mapping mapping.yaml --target auth0
+iamigrate validate --in users.ids.cmf.jsonl.gz --target auth0 --mapping mapping.yaml
+```
+
+
+## Opciones
+
+| Opción | Descripción |
+| --- | --- |
+| `--in` | Archivo de usuarios CMF que se lee; gzip se detecta automáticamente (obligatoria) |
+| `--out` | Archivo de usuarios CMF que se escribe, comprimido con gzip si termina en `.gz`; debe ser distinto de `--in` (obligatoria) |
+| `--mapping` | `mapping.yaml` que contiene la estrategia `ids.target` (obligatoria) |
+| `--target` | Nombre del conector de destino: `auth0` o `firebase` (obligatoria) |
+| `--hooks` | `hooks.yaml` que declara el handler en el que `ids.target` delega la decisión |

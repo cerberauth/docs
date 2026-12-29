@@ -1,0 +1,82 @@
+---
+title: Endpoints de la API
+description: Endpoints HTTP que expone un servidor SCIMply, con sus parámetros de consulta, tipos de contenido y formato de error.
+sidebar:
+  order: 3
+---
+
+Todas las rutas siguientes suponen el `server.base_path` predeterminado, `/scim/v2`. Sustituye el prefijo si configuras otro. En la biblioteca de Go, el mismo prefijo se define con [`WithBasePath`](/es/docs/scimply/library/reference/server-options/#withbasepathpath-string).
+
+Todos los endpoints, incluidos los de descubrimiento, requieren el bearer token cuando `auth.type` es `bearer_token`.
+
+## Descubrimiento
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/scim/v2/ServiceProviderConfig` | Capacidades del servidor y funciones admitidas |
+| `GET` | `/scim/v2/ResourceTypes` | Definiciones de los tipos de recurso registrados |
+| `GET` | `/scim/v2/Schemas` | Todas las definiciones de esquemas |
+| `GET` | `/scim/v2/Schemas/{id}` | Un esquema concreto por su URN |
+
+## Usuarios
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/scim/v2/Users` | Listar usuarios (admite `filter`, `sortBy`, `sortOrder`, `startIndex`, `count`, `attributes`, `excludedAttributes`) |
+| `POST` | `/scim/v2/Users` | Crear un usuario |
+| `GET` | `/scim/v2/Users/{id}` | Obtener un usuario por su ID |
+| `PUT` | `/scim/v2/Users/{id}` | Sustitución completa |
+| `PATCH` | `/scim/v2/Users/{id}` | Actualización parcial |
+| `DELETE` | `/scim/v2/Users/{id}` | Eliminar un usuario |
+| `POST` | `/scim/v2/Users/.search` | Consultar mediante el cuerpo de la solicitud (evita los límites de longitud de las URL) |
+
+## Grupos
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/scim/v2/Groups` | Listar grupos |
+| `POST` | `/scim/v2/Groups` | Crear un grupo |
+| `GET` | `/scim/v2/Groups/{id}` | Obtener un grupo por su ID |
+| `PUT` | `/scim/v2/Groups/{id}` | Sustitución completa |
+| `PATCH` | `/scim/v2/Groups/{id}` | Actualización parcial |
+| `DELETE` | `/scim/v2/Groups/{id}` | Eliminar un grupo |
+| `POST` | `/scim/v2/Groups/.search` | Consultar mediante el cuerpo de la solicitud |
+
+## Bulk
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `POST` | `/scim/v2/Bulk` | Ejecutar varias operaciones en una sola solicitud |
+
+## Parámetros de consulta de los listados
+
+| Parámetro | Descripción |
+|---|---|
+| `filter` | Expresión de filtro de la RFC 7644 |
+| `sortBy` | Nombre del atributo por el que ordenar |
+| `sortOrder` | `ascending` (predeterminado) o `descending` |
+| `startIndex` | Posición inicial en el conjunto de resultados, empezando en 1 (predeterminado: `1`) |
+| `count` | Número máximo de recursos que se devuelven |
+| `attributes` | Lista de atributos que se incluyen, separados por comas |
+| `excludedAttributes` | Lista de atributos que se omiten, separados por comas |
+
+## No admitido
+
+`/Me` responde `501 Not Implemented`, como permite la RFC 7644 §3.11. El servidor independiente solo expone SCIM 2.0. Se puede llegar a un upstream SCIM 1.1 con el [almacén proxy](/es/docs/scimply/guides/choose-a-store/#proxy-hacia-otro-servidor-scim), y atender a clientes SCIM 1.1 es una [función de la biblioteca](/es/docs/scimply/library/guides/scim-1-1/).
+
+## Tipos de contenido
+
+Las solicitudes con cuerpo deben usar `Content-Type: application/scim+json`. El servidor acepta también `application/json`. Las respuestas siempre usan `Content-Type: application/scim+json`.
+
+## Respuestas de error
+
+Los errores siguen el esquema de error de la RFC 7644:
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"],
+  "status": "404",
+  "scimType": "noTarget",
+  "detail": "Resource not found: user-123"
+}
+```

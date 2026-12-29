@@ -1,0 +1,15 @@
+sequenceDiagram
+    autonumber
+    participant B as Navegador
+    participant F as Baffao
+    participant R as Servidor de recursos
+    B->>F: GET /baffao/api/orders/42<br/>Cookie: baffao-session<br/>X-Baffao-CSRF: 1
+    Note over F: Comprueba la cabecera CSRF,<br/>CORS, Sec-Fetch-Site y Origin
+    Note over F: Limita la tasa (por IP y por sesión)
+    Note over F: Carga la sesión
+    Note over F: Selecciona la ruta /orders y sus métodos<br/>Valida la ruta <br/>(sin segmentos con puntos,<br/>separadores codificados<br/>ni barras invertidas)
+    Note over F: Obtiene un token de acceso para la ruta<br/>(en caché, o actualizado<br/>si está a punto de expirar)
+    F->>R: GET https://order-api.example.com/v1/orders/42<br/>Authorization: Bearer access token
+    R-->>F: 200 + cuerpo
+    Note over F: Descarta Set-Cookie y las cabeceras<br/>no permitidas<br/>Transmite la respuesta,<br/>con tamaño limitado
+    F-->>B: 200 + cuerpo

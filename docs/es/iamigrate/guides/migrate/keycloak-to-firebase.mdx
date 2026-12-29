@@ -1,0 +1,149 @@
+---
+title: Migrar de Keycloak a Firebase
+description: Traslada usuarios de Keycloak a Firebase con iamigrate, incluido qué se traslada, cómo se tratan los hashes de contraseñas y los segundos factores, y los pasos para exportar, validar, importar y verificar.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía trata el traslado de usuarios de Keycloak a Firebase: qué se traslada y qué no, cómo se tratan sus contraseñas y segundos factores, y los comandos que hay que ejecutar. Se limita a lo propio de esta pareja. La [guía de exportación de Keycloak](/es/docs/iamigrate/guides/export/keycloak/) y la [guía de importación de Firebase](/es/docs/iamigrate/guides/import/firebase/) cubren cada lado al completo, incluido un ensayo con usuarios sintéticos.
+
+## Qué se traslada
+
+| | De Keycloak a Firebase |
+| --- | --- |
+| **Contraseñas** | No se trasladan: Firebase no puede importar PBKDF2 ni Argon2. Los usuarios restablecen su contraseña. |
+| **Segundos factores** | No se trasladan: los usuarios vuelven a registrarse en Firebase. |
+| **ID de usuario** | El UUID de usuario de Keycloak pasa a ser el `uid` de Firebase, hasta 128 caracteres. |
+
+La exportación de Keycloak deja fuera:
+
+- Pertenencias a grupos y roles
+- Identidades federadas (sociales)
+- Credenciales HOTP, para las que CMF no tiene un tipo
+- Acciones obligatorias, consentimientos y marcas de tiempo
+
+## Antes de empezar
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Acceso por shell al servidor o contenedor de Keycloak para ejecutar `kc.sh export`. La Admin REST API nunca devuelve hashes de contraseñas, así que iamigrate lee una exportación de realm en lugar de una instancia en funcionamiento.
+- **Firebase.** Un proyecto de Firebase con **Authentication** activado y el método de inicio de sesión **Email/Password** habilitado (**usa un proyecto desechable para el ensayo**), además de una clave de cuenta de servicio o un token de acceso OAuth2. La [guía de importación](/es/docs/iamigrate/guides/import/firebase/#1-apunta-iamigrate-al-proyecto) lo explica.
+
+<Aside type="caution">
+  La exportación contiene hashes de contraseñas y datos personales. Escríbela en un lugar con acceso controlado, nunca la subas a un repositorio y elimínala cuando termine la migración.
+</Aside>
+
+## 1. Exporta desde Keycloak
+
+```sh
+# On the Keycloak host, or inside its container
+kc.sh export --dir /tmp/export --realm acme --users realm_file --http-management-port 9001
+
+# Copy the result out, then convert it
+iamigrate export --source keycloak --in ./realm-export --out ./export/
+```
+
+Los usuarios de cuentas de servicio y los usuarios que iamigrate no puede traducir se omiten y se enumeran en `manifest.json`. La [guía de exportación de Keycloak](/es/docs/iamigrate/guides/export/keycloak/#1-exporta-el-realm) explica cómo ejecutar `kc.sh export` junto a un servidor en marcha.
+
+La exportación es una foto fija: los usuarios creados y las contraseñas cambiadas después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio. Busca en `export/manifest.json` los `skipped_records`, porque el comando termina con el estado `0` incluso cuando se omiten usuarios, y los recuentos por algoritmo.
+
+## 2. Resuelve las contraseñas
+
+Firebase importa hashes bcrypt y scrypt, y Keycloak guarda PBKDF2 y Argon2, así que no se puede trasladar ningún hash. Un usuario cuyo hash no se pueda traducir **no se crea en absoluto**, así que elimina todas las contraseñas de la exportación y los usuarios se crearán sin ellas:
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz \
+  | jq -c '.password = null' \
+  | gzip > export/users.ready.cmf.jsonl.gz
+```
+
+Después, esos usuarios tienen que definir una contraseña nueva. Envíales un correo de restablecimiento de contraseña, por ejemplo con `generatePasswordResetLink` del Admin SDK.
+
+En los pasos siguientes, lee desde `export/users.ready.cmf.jsonl.gz`.
+
+## 3. Resuelve los segundos factores
+
+| Segundo factor en la exportación | En Firebase |
+| --- | --- |
+| TOTP (portable) | No se importa. El usuario se crea, figura en `requires_reenrollment` y vuelve a registrarse después de iniciar sesión. |
+| WebAuthn (marcado como no portable) | No se importa. El usuario se crea, figura en el informe para su seguimiento y vuelve a registrarse después de iniciar sesión. |
+| Códigos de recuperación (marcados como no portables) | No se importan. El usuario se crea, figura en el informe para su seguimiento y vuelve a registrarse después de iniciar sesión. |
+
+## 4. Adapta los datos a Firebase
+
+- **Se requiere un correo o un número de teléfono.** Firebase no puede crear un usuario sin ninguno de los dos y notifica `TRANSLATION_ERROR`. Keycloak no exige correo, así que un realm puede tener usuarios que solo inician sesión con un nombre de usuario.
+- **Los nombres de usuario se descartan.** Firebase no permite iniciar sesión con nombre de usuario, así que los usuarios que lo hacían necesitan un correo o un número de teléfono para poder iniciar sesión.
+- **`user_metadata` se descarta.** Firebase no guarda datos libres de perfil. Todos los demás atributos de usuario llegan en `user_metadata`. Mueve a `app_metadata` lo que necesites (pasa a ser custom claims, limitados a 1000 caracteres serializados y sin nombres de claim reservados) o guárdalo en tu propia base de datos.
+- **Nombres e imagen.** `profile.name` (o, si falta, `given_name` y `family_name`) pasa a ser `displayName`, y `profile.picture` pasa a ser `photoURL`.
+
+## 5. Valida contra Firebase
+
+Define el destino en el mapping generado y comprueba la exportación contra lo que puede importar el destino. `validate` no hace llamadas de red:
+
+```sh
+iamigrate map --target firebase --mapping ./export/mapping.yaml
+iamigrate validate --in ./export/users.ready.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target firebase
+```
+
+Corrige en el origen, o en los registros CMF, todos los problemas que notifique y vuelve a ejecutarlo hasta que salga limpio. Revisa también `mapping.yaml`: las claves de metadatos personalizadas se señalan en `manual_steps` para que decidas dónde van, en lugar de adivinarlo.
+
+## 6. Ensaya y después importa
+
+Haz primero un ensayo. Sigue la [guía de importación de Firebase](/es/docs/iamigrate/guides/import/firebase/) con datos de prueba que tengan los mismos algoritmos de hash y segundos factores que tus usuarios, contra un destino desechable, e inicia sesión con algunos de los usuarios (consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Para la ejecución real, apunta iamigrate a Firebase:
+
+```sh
+export FIREBASE_PROJECT_ID=acme-rehearsal
+export GOOGLE_APPLICATION_CREDENTIALS=./service-account.json
+```
+
+Separa un pequeño lote canario, impórtalo y comprueba el resultado antes de importar el resto:
+
+```sh
+gunzip -c export/users.ready.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.ready.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import firebase \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/canary-report.json
+```
+
+Inicia sesión con algunos usuarios canario y después importa el resto:
+
+```sh
+iamigrate import firebase \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/rest-report.json
+```
+
+El comando termina con el estado `0` incluso cuando fallan usuarios. Lee siempre los informes: cada usuario fallido figura en `failed` con un código, y las listas de seguimiento (`requires_password_reset`, `requires_reenrollment`, etc.) indican quién necesita noticias tuyas. La [guía de importación](/es/docs/iamigrate/guides/import/firebase/) explica cada código.
+
+## 7. Verifica
+
+Contrasta el archivo con el destino real. Informa de los usuarios que faltan en él y de las desviaciones en los campos que puede volver a leer:
+
+```sh
+iamigrate diff firebase --in ./export/users.ready.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Aquí no hay ninguna contraseña que probar, así que comprueba en su lugar el camino de restablecimiento: asegúrate de que un usuario de prueba pueda definir una contraseña nueva en Firebase e iniciar sesión.
+
+Firebase conserva el `source_id` como `uid` del usuario, que Firebase limita a 128 caracteres. Si tus aplicaciones hacen referencia a los usuarios por el ID antiguo, conserva esa correspondencia.
+
+## Cambio definitivo
+
+- Congela los cambios en Keycloak, vuelve a exportar e importa el archivo definitivo.
+- Vuelve a conectar lo que la exportación no traslada: las identidades federadas (sociales) y las pertenencias a grupos y roles. Después apunta todas las aplicaciones a Firebase.
+- Explica a los usuarios qué pueden esperar. Tienen que definir una contraseña nueva. Un segundo factor que no se haya trasladado hay que registrarlo de nuevo.
+- Limpia el ensayo. Elimina el proyecto de pruebas, o borra sus usuarios en **Authentication → Users**.
+
+## Ver también
+
+- [Exportar usuarios de Keycloak](/es/docs/iamigrate/guides/export/keycloak/)
+- [Importar usuarios en Firebase](/es/docs/iamigrate/guides/import/firebase/)
+- Referencias de [`export`](/es/docs/iamigrate/reference/cli/export/), [`validate`](/es/docs/iamigrate/reference/cli/validate/) y [`map`](/es/docs/iamigrate/reference/cli/map/)
+- [`import firebase`](/es/docs/iamigrate/reference/cli/import-firebase/) y [`diff firebase`](/es/docs/iamigrate/reference/cli/diff-firebase/)
+- [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)

@@ -1,0 +1,129 @@
+---
+title: Escenarios
+description: Ejecuta subconjuntos de comprobaciones con nombre para distintos tipos de API o contextos
+sidebar:
+  order: 3
+---
+
+Un `Scenario` agrupa un conjunto de comprobaciones con nombre en una sola unidad ejecutable. Usa `RunScenario` cuando quieras ejecutar un subconjunto concreto de comprobaciones — por ejemplo, un escaneo de API REST frente a uno de API GraphQL — sin registrarlas todas en un motor y ejecutarlo todo.
+
+Para una necesidad más ligera — omitir o aislar unas pocas comprobaciones del conjunto ya registrado en el motor para una sola llamada — usa `WithOnly`/`WithExclude` en `Run`; consulta [Seleccionar comprobaciones para una ejecución](/es/docs/harnessx/concepts/#seleccionar-comprobaciones-para-una-ejecución). Recurre a `Scenario` cuando el subconjunto necesite su propio grafo de dependencias o se reutilice en muchas ejecuciones.
+
+## Definir un Scenario
+
+Un `Scenario` es un tipo de valor simple, como `Check` y `Target`:
+
+```go
+type Scenario struct {
+    ID          string
+    Name        string
+    Description string
+    Tags        []string
+    Checks      []Check
+}
+```
+
+Constrúyelo enumerando las comprobaciones que contiene:
+
+```go
+restScenario := harnessx.Scenario{
+    ID:          "rest-api",
+    Name:        "REST API Scan",
+    Description: "Discovers endpoints, verifies auth, validates schema",
+    Tags:        []string{"rest", "openapi"},
+    Checks:      []harnessx.Check{discoveryCheck, authCheck, schemaCheck},
+}
+```
+
+Las comprobaciones de un escenario siguen las mismas reglas de dependencias y concurrencia que en `Run` — `DependsOn`, `Conditions`, `Scope` y los tiempos de espera funcionan de forma idéntica.
+
+## Ejecutar un Scenario
+
+Pasa un `Scenario` a `Engine.RunScenario`:
+
+```go
+engine := harnessx.New(
+    harnessx.WithMaxConcurrency(4),
+    harnessx.WithReporters(myReporter),
+)
+
+summary, err := engine.RunScenario(context.Background(), target, restScenario)
+```
+
+`RunScenario` usa los reporters, los límites de concurrencia y el tiempo de espera por defecto configurados en el motor, pero ignora las comprobaciones registradas mediante `Register` o `WithChecks` — `Scenario.Checks` es totalmente autónomo.
+
+`Reporter.OnScanComplete` se llama siempre antes de retornar, incluso cuando `Scenario.Checks` está vacío.
+
+## Compartir lógica de negocio entre escenarios
+
+La misma `CheckFunc` puede referenciarse desde varios escenarios, y cada uno la conecta en un punto distinto de su grafo de dependencias.
+
+```go
+// Shared function — defined once.
+var checkAuthFn harnessx.CheckFunc = func(ctx context.Context, t harnessx.Target, store harnessx.ResultStore) (harnessx.Result, error) {
+    // verify credentials ...
+    return harnessx.Result{}, nil
+}
+
+// REST: auth runs after endpoint discovery.
+var restAuth = harnessx.Check{
+    ID:        "rest-auth",
+    Scope:     harnessx.ScopeGlobal,
+    DependsOn: []harnessx.CheckID{"rest-discovery"},
+    Run:       checkAuthFn,
+}
+
+// GraphQL: auth runs after schema introspection — different position, same logic.
+var gqlAuth = harnessx.Check{
+    ID:        "gql-auth",
+    Scope:     harnessx.ScopeGlobal,
+    DependsOn: []harnessx.CheckID{"gql-introspection"},
+    Run:       checkAuthFn,
+}
+
+var restScenario = harnessx.Scenario{
+    ID:     "rest-api",
+    Checks: []harnessx.Check{restDiscovery, restAuth, restSchemaCheck},
+}
+
+var gqlScenario = harnessx.Scenario{
+    ID:     "graphql-api",
+    Checks: []harnessx.Check{gqlIntrospection, gqlAuth, gqlDepthCheck},
+}
+```
+
+Ambos escenarios ejecutan `checkAuthFn`, pero a distinta profundidad de dependencias. El motor construye un DAG separado para cada llamada a `RunScenario`, así que el orden es totalmente independiente.
+
+## Seleccionar un escenario en tiempo de ejecución
+
+Un patrón habitual es indexar los escenarios por ID y elegir uno a partir de una opción de CLI o una variable de entorno:
+
+```go
+var scenarios = map[string]harnessx.Scenario{
+    "rest-api":    restScenario,
+    "graphql-api": gqlScenario,
+}
+
+func run(ctx context.Context, target harnessx.Target, scenarioID string) error {
+    scenario, ok := scenarios[scenarioID]
+    if !ok {
+        return fmt.Errorf("unknown scenario: %s", scenarioID)
+    }
+    engine := harnessx.New(harnessx.WithReporters(myReporter))
+    _, err := engine.RunScenario(ctx, target, scenario)
+    return err
+}
+```
+
+## Gestión de errores
+
+`RunScenario` devuelve los mismos errores que `Run`:
+
+| Error | Causa |
+|---|---|
+| `ErrNoChecks` | `Scenario.Checks` está vacío |
+| `ErrDuplicateCheckID` | Dos comprobaciones del escenario comparten el mismo ID |
+| `ErrUnknownDependency` | Una entrada de `DependsOn` referencia una comprobación que no está en el escenario |
+| `ErrCycleDetected` | El grafo de dependencias contiene un ciclo |
+
+Las dependencias deben estar contenidas en el propio escenario. Una comprobación del escenario A no puede depender de una comprobación que solo existe en el escenario B.

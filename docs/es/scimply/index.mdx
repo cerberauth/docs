@@ -1,0 +1,96 @@
+---
+title: Introducción
+description: SCIMply es un servidor SCIM 2.0 independiente. Ejecuta un binario o un contenedor, apúntalo a una base de datos y deja que Okta, Microsoft Entra ID o cualquier cliente SCIM aprovisione a tus usuarios.
+hero:
+  tagline: Un servidor SCIM 2.0 que configuras en lugar de construir. Ejecútalo, apúntalo a una base de datos y tu proveedor de identidad podrá aprovisionar usuarios y grupos.
+  actions:
+    - text: Empezar
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: Desplegar
+      link: ./deployment/docker/
+      icon: rocket
+sidebar:
+  order: 1
+---
+
+import { Aside, Card, CardGrid, LinkCard } from '@/components/docs'
+
+SCIMply es un servidor SCIM 2.0 que se ejecuta como un único binario o contenedor, configurado con un archivo YAML. Habla el protocolo completo ([RFC 7642](https://www.rfc-editor.org/rfc/rfc7642), [7643](https://www.rfc-editor.org/rfc/rfc7643) y [7644](https://www.rfc-editor.org/rfc/rfc7644)), guarda las identidades en la base de datos que elijas y no te obliga a escribir código de aplicación.
+
+<Aside type="tip">
+  ¿Estás escribiendo un servicio en Go y quieres SCIM dentro? Usa la [biblioteca de Go](/es/docs/scimply/library/)
+  sobre la que está construido SCIMply.
+</Aside>
+
+## El problema
+
+Las empresas que compran tu producto esperan que su proveedor de identidad cree, actualice y desactive cuentas automáticamente. Ese protocolo es SCIM, y es un requisito habitual en las revisiones de seguridad empresariales. Cuando falta, las bajas son manuales: una persona que deja la empresa conserva el acceso a tu aplicación hasta que alguien se acuerda de quitárselo.
+
+Añadir SCIM a una aplicación es más trabajo que unos pocos endpoints REST:
+
+- **El protocolo es extenso.** Un servidor conforme necesita `/Users` y `/Groups`, una gramática de filtros, PATCH con expresiones de ruta y semántica atómica, operaciones bulk, paginación, ordenación, ETags y los endpoints de descubrimiento (`ServiceProviderConfig`, `ResourceTypes`, `Schemas`).
+- **Los proveedores de identidad son estrictos y cada uno tiene sus peculiaridades.** Un servidor que está casi bien falla la prueba de aprovisionamiento de Okta o Entra ID de formas que cuesta depurar desde fuera.
+- **Rara vez es tu producto principal.** El esfuerzo recae en el equipo que preferiría estar trabajando en la propia aplicación.
+
+SCIMply saca ese trabajo de tu base de código.
+
+## Cómo lo resuelve SCIMply
+
+SCIMply se sitúa entre el proveedor de identidad y tus datos. El proveedor de identidad habla SCIM con SCIMply por HTTPS con un bearer token. SCIMply valida cada solicitud, la aplica y persiste el resultado en el backend que elijas.
+
+```text
+ Identity provider                SCIMply                      Your data
+ (Okta, Entra ID,   ── SCIM ──▶  validate, authenticate, ──▶  PostgreSQL, MySQL,
+  Google, OneLogin,    HTTPS     filter, PATCH, bulk,          MongoDB, or another
+  JumpCloud, ...)                audit log                     SCIM server
+```
+
+<CardGrid stagger>
+  <Card title="Configuración, no código" icon="setting">
+    Un solo archivo YAML define la dirección de escucha, la autenticación, el
+    almacenamiento, TLS y los registros. Arráncalo con `scimply serve`.
+  </Card>
+  <Card title="Protocolo completo" icon="approve-check">
+    Usuarios, grupos, filtros, PATCH, bulk, ordenación, paginación, ETags y
+    descubrimiento, probados con una batería de conformidad RFC 7644 integrada.
+  </Card>
+  <Card title="Tu base de datos" icon="list-format">
+    PostgreSQL, MySQL/MariaDB o MongoDB. Las identidades aprovisionadas son
+    filas y documentos normales que tu aplicación puede leer.
+  </Card>
+  <Card title="Hecho para operarlo" icon="rocket">
+    Un binario estático y un contenedor distroless, apagado ordenado, registros
+    estructurados, registro de auditoría y exportación OpenTelemetry.
+  </Card>
+</CardGrid>
+
+## Usos habituales
+
+**Añadir aprovisionamiento SCIM a una aplicación.** Ejecuta SCIMply junto a tu aplicación con su propia base de datos PostgreSQL o MongoDB. Los proveedores de identidad de tus clientes aprovisionan en SCIMply y tu aplicación lee de la base de datos los usuarios y grupos resultantes. Consulta [Elegir un almacén](/es/docs/scimply/guides/choose-a-store/) para ver la estructura de datos.
+
+**Hacer de puente con un servicio SCIM 1.1 o heredado.** Usa el almacén `scim` para poner una fachada SCIM 2.0 a un servidor upstream. SCIMply acepta solicitudes SCIM 2.0 y las reenvía al upstream, incluso si es SCIM 1.1. Además añade delante autenticación con bearer token y un registro de auditoría.
+
+**Probar el aprovisionamiento sin un proveedor de identidad real.** El almacén en memoria te da en segundos un servidor SCIM conforme a la especificación, para desarrollo local y CI, cuando construyes un cliente SCIM o una integración. La página del [proveedor SCIM de AUMS](/es/docs/aums/providers/scim/) recomienda justo esto.
+
+## Lo que SCIMply no hace
+
+Conocer los límites de antemano ahorra tiempo:
+
+- **La autenticación es un bearer token estático** (o varios). El servicio no valida tokens OAuth 2.0 ni admite TLS mutuo. Pon un gateway delante si necesitas cualquiera de los dos.
+- **Sirve los recursos estándar**: `User`, `Group` y la extensión Enterprise User. Los tipos de recurso personalizados y las extensiones de esquema están disponibles en la [biblioteca de Go](/es/docs/scimply/library/), no en el archivo YAML.
+- **El almacenamiento usa la estructura integrada.** Asociar atributos SCIM a columnas de un esquema existente es una función de la biblioteca. El servicio guarda cada recurso como un documento JSON.
+- **No envía eventos.** SCIMply recibe el aprovisionamiento. Tu aplicación lee el resultado de la base de datos o de la API SCIM.
+- **No tiene limitación de tasa ni endpoint de estado integrados.** Resuelve ambas cosas en tu proxy inverso u orquestador. Consulta la [lista de comprobación para producción](/es/docs/scimply/deployment/production/).
+
+## Por dónde seguir
+
+<CardGrid>
+  <LinkCard title="Instalar" description="Homebrew, Docker, un binario publicado o go install." href="/es/docs/scimply/installation/" />
+  <LinkCard title="Primeros pasos" description="Ejecuta un servidor y aprovisiona un primer usuario en cinco minutos." href="/es/docs/scimply/getting-started/" />
+  <LinkCard title="Conectar un proveedor de identidad" description="Apunta Okta, Entra ID u otro cliente a tu servidor." href="/es/docs/scimply/guides/connect-an-identity-provider/" />
+  <LinkCard title="Desplegar" description="Docker, Docker Compose con PostgreSQL y Kubernetes." href="/es/docs/scimply/deployment/docker/" />
+  <LinkCard title="Referencia de configuración" description="Todos los campos YAML y sus valores predeterminados." href="/es/docs/scimply/reference/configuration/" />
+  <LinkCard title="Biblioteca de Go" description="Integra SCIM en tu propia aplicación Go." href="/es/docs/scimply/library/" />
+</CardGrid>

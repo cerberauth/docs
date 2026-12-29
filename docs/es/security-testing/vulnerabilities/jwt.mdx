@@ -1,0 +1,28 @@
+---
+title: Vulnerabilidades de JWT
+description: Vulnerabilidades habituales de JSON Web Token y cómo detectarlas con VulnAPI y JWTop.
+sidebar:
+  order: 1
+---
+
+import { VulnerabilityTable } from '@/components/docs'
+
+Los JSON Web Token (JWT) son un estándar muy extendido para representar claims entre dos partes. Sin embargo, una verificación de JWT mal implementada puede dar lugar a varias vulnerabilidades de seguridad críticas.
+
+<VulnerabilityTable tag="jwt" />
+
+## Cómo probar
+
+### Con JWTop
+
+La forma más rápida de probar un servidor en vivo contra todas estas vulnerabilidades a la vez es usar el comando `crack`:
+
+```bash
+jwtop crack $TOKEN --url https://api.example.com/protected
+```
+
+### Con VulnAPI
+
+VulnAPI ejecuta sus comprobaciones de JWT como parte de un [escaneo autenticado](/es/docs/vulnapi/authenticated-scanning/).
+
+Para más detalles sobre cada vulnerabilidad, abre su página en la tabla anterior.

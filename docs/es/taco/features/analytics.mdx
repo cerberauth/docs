@@ -1,0 +1,39 @@
+---
+title: Analítica
+description: Estadísticas agregadas de clientes y usuarios. Requiere el plan Team o Business.
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@/components/docs'
+
+<Aside type="caution">
+  La analítica requiere el **plan Team o Business**. Esta funcionalidad no está
+  disponible en el plan Lite.
+</Aside>
+
+El panel (`/dashboard`) muestra estadísticas agregadas que se calculan de forma programada, no consultas en vivo contra el proveedor:
+
+- **Applications**: número total de clientes OAuth2
+- **Users**: número de cuentas registradas
+- **Active Users (7d / 30d)**: usuarios únicos con actividad en ese periodo
+- **Organizations**: número de organizaciones activas (solo Team/Business)
+
+Los recuentos de clientes se desglosan además por tipo de concesión, tipo de aplicación y clasificación.
+
+## Agregación
+
+Las estadísticas las calcula `POST /api/cron/aggregation`, pensado para llamarse de forma programada (por ejemplo, con un CronJob de Kubernetes o un cron trigger de la plataforma).
+
+| Variable                             | Descripción |
+| ------------------------------------ | ----------- |
+| `STATS_CRON_SECRET`                  | Bearer token obligatorio para el endpoint de agregación |
+| `STATS_AGGREGATION_INTERVAL_MINUTES` | Solo en el plan Business: intervalo mínimo entre ejecuciones (predeterminado `1440`) |
+| `STATS_WEBHOOK_SECRET`               | Necesaria para activar `/api/events/ingest` (se envía como `X-Webhook-Secret` o como bearer token); el endpoint rechaza todas las solicitudes cuando no está definida |
+
+<Aside type="note">
+  Las estadísticas de clientes (recuentos por tipo de concesión, tipo de
+  aplicación y clasificación) proceden de la API de clientes del proveedor. Si
+  el proveedor no está accesible temporalmente durante la agregación, se
+  conservan los valores calculados anteriormente.
+</Aside>

@@ -1,0 +1,92 @@
+---
+title: "Bypass de autenticación"
+description: "Una vulnerabilidad por la que un endpoint que exige autenticación acepta peticiones sin credenciales, permitiendo el acceso sin autenticar."
+vulnerability:
+  finding: "authentication-bypass"
+  severity: "Critical"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"},{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-306: Missing Authentication for Critical Function","href":"https://cwe.mitre.org/data/definitions/306.html"}]
+  checks: {"vulnapi":["broken_authentication.authentication_bypass","discover.accept_unauthenticated"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control","authentication"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+La vulnerabilidad "Authentication Bypass" se produce cuando un endpoint que debería exigir autenticación devuelve una respuesta correcta (2xx) a una petición sin ninguna credencial. VulnAPI la detecta enviando al endpoint una petición sin cabecera `Authorization`, cookies ni otras credenciales, y comprobando si la respuesta indica éxito en lugar de devolver `401 Unauthorized` o `403 Forbidden`.
+
+La respuesta sin autenticar se compara con la autenticada: una redirección (por ejemplo, a una página de inicio de sesión) o una respuesta correcta con otro tipo de contenido (por ejemplo, una página HTML de inicio de sesión servida por una ruta general) cuentan como rechazo. Las operaciones que declaran un requisito de seguridad opcional (`security: [{bearer: []}, {}]`) son públicas por diseño y no se prueban.
+
+## Ejemplo
+
+**Petición normal autenticada** (debe tener éxito):
+```http
+GET /api/users/profile HTTP/1.1
+Authorization: Bearer eyJhbGciOiJSUzI1NiI...
+
+HTTP/1.1 200 OK
+```
+
+**Petición sin autenticar** (debe rechazarse — pero es vulnerable si devuelve 200):
+```http
+GET /api/users/profile HTTP/1.1
+
+HTTP/1.1 200 OK   ← vulnerable!
+```
+
+## ¿Cómo detectarla?
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans broken_authentication.authentication_bypass
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "eyJhbGciOiJSUzUxMiI..." | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans broken_authentication.authentication_bypass --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans broken_authentication.authentication_bypass [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+## ¿Cuál es el impacto?
+
+Si un atacante puede acceder a un endpoint protegido sin ninguna credencial, puede:
+
+- **Acceder a datos sensibles**: leer perfiles de usuario, registros financieros, mensajes privados o cualquier otro dato que devuelva el endpoint
+- **Realizar operaciones privilegiadas**: crear, modificar o borrar recursos sin haber iniciado sesión
+- **Eludir toda la capa de autenticación**: cualquier control de seguridad que dependa de la autenticación queda sin efecto
+- **Enumerar usuarios o datos**: extraer todos los datos de la API sin necesitar una cuenta
+
+La puntuación CVSS 9.3 refleja que es explotable por red sin autenticación previa y que da acceso completo de lectura y escritura.
+
+## ¿Cómo remediarla?
+
+1. **Exige autenticación en todos los endpoints protegidos**: toda ruta que sirva o modifique datos de usuarios debe validar las credenciales antes de procesar la petición.
+
+2. **Devuelve 401 ante las peticiones sin autenticar**: devuelve siempre `401 Unauthorized` (no `200`, `404` ni `500`) cuando no se aporten credenciales válidas. Un `403 Forbidden` es adecuado cuando el usuario está autenticado pero le faltan los permisos necesarios.
+
+3. **Aplica el middleware de autenticación de forma global**: usa un middleware a nivel de gateway o de framework que intercepte todas las peticiones y exija autenticación, en lugar de añadir comprobaciones endpoint por endpoint.
+
+4. **Prueba el acceso sin autenticar en cada endpoint nuevo**: añade un test automático que verifique que cada endpoint protegido devuelve 401 cuando no se aportan credenciales.
+
+```python
+# FastAPI example — require authentication globally
+from fastapi import Depends, HTTPException, Security
+from fastapi.security import HTTPBearer
+
+security = HTTPBearer()
+
+@app.get("/api/users/profile")
+async def get_profile(credentials = Security(security)):
+    # credentials.credentials is the Bearer token
+    user = verify_token(credentials.credentials)
+    return user
+```

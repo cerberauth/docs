@@ -1,0 +1,55 @@
+---
+title: "Firebase Authentication: la sesión no se invalida tras cambiar la contraseña"
+description: "Después de cambiar la contraseña de una cuenta mediante accounts:update, un token de actualización emitido antes del cambio todavía se canjea por nuevos ID token en el servicio Secure Token, así que las sesiones existentes no se invalidan."
+vulnerability:
+  finding: "auth-session-not-invalidated"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-613: Insufficient Session Expiration","href":"https://cwe.mitre.org/data/definitions/613.html"}]
+  capec: [{"text":"CAPEC-60: Reusing Session IDs (aka Session Replay)","href":"https://capec.mitre.org/data/definitions/60.html"}]
+  checks: {"baasguard":["firebase.auth.session_not_invalidated"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication","session-management","input-validation"]
+---
+Después de cambiar la contraseña de una cuenta mediante accounts:update, un token de actualización emitido antes del cambio todavía se canjea por nuevos ID token en el servicio Secure Token, así que las sesiones existentes no se invalidan.
+
+## Ejemplo
+
+Un token de actualización capturado antes de un cambio de contraseña sigue funcionando después:
+
+```bash
+# 1. change the password
+# 2. exchange the old refresh token
+curl -X POST "https://securetoken.googleapis.com/v1/token?key=<api-key>" \
+  -d "grant_type=refresh_token&refresh_token=<old-refresh-token>"
+# → a new ID token is returned
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key>
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Una sesión robada sobrevive al cambio de contraseña que la víctima hizo para recuperar su cuenta, así que el atacante conserva el acceso.
+
+## ¿Cómo remediarla?
+
+Revoca los tokens de actualización del usuario tras un cambio de contraseña o una sospecha de compromiso, y comprueba la revocación en las operaciones sensibles.
+
+```js
+await getAuth().revokeRefreshTokens(uid)
+// on the server, for sensitive requests
+const decoded = await getAuth().verifyIdToken(idToken, /* checkRevoked */ true)
+```

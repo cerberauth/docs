@@ -1,0 +1,45 @@
+---
+title: "Página de error detallada que filtra datos internos"
+description: "Páginas de error del proxy o de sus backends que revelan trazas de pila, rutas de archivos del backend o nombres de host internos."
+vulnerability:
+  finding: "verbose-error-pages"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
+  cwe: [{"text":"CWE-209: Generation of Error Message Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/209.html"}]
+  checks: {"proxyaudit":["proxy.disclosure.verbose_errors"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Páginas de error del proxy o de sus backends que revelan trazas de pila, rutas de archivos del backend o nombres de host internos.
+
+## Ejemplo
+
+Una respuesta de error revela la pila, las rutas de archivos y el host interno:
+
+```http
+HTTP/1.1 500 Internal Server Error
+
+java.lang.NullPointerException
+  at com.acme.billing.InvoiceService.load(InvoiceService.java:88)
+  at /srv/app/releases/20240312/...
+upstream: http://10.0.4.17:8080
+```
+
+## ¿Cuál es el impacto?
+
+Los detalles internos ayudan a un atacante a mapear la infraestructura, identificar software y versiones y preparar ataques más dirigidos.
+
+## ¿Cómo detectarla?
+
+Provoca respuestas de error mediante una ruta inexistente y una petición con una cabecera `Range` mal formada, e inspecciona los cuerpos en busca de trazas de pila, rutas de archivos del backend o nombres de host internos.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Configura páginas de error genéricas en el proxy y en todos los backends; nunca devuelvas trazas de pila ni rutas internas a los clientes.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/verbose-error-pages/) para ver el impacto y cómo la detecta cada herramienta.

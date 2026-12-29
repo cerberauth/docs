@@ -1,0 +1,12 @@
+flowchart LR
+    req(["Petición a los endpoints de comprobación,<br/>cierre de sesión, token o proxy"])
+    checks["<b>Deben superarse todas</b><br/><br/>Cabecera personalizada presente: X-Baffao-CSRF: 1<br/>CORS: solo los orígenes de cors.allowed_origins<br/>Sec-Fetch-Site no es cross-site<br/>Origin permitido (peticiones que modifican estado)<br/>Cookie SameSite=Strict y una sesión válida"]
+    ok(["Atendida"])
+    no(["Rechazada"])
+    req --> checks
+    checks -- "todas las comprobaciones pasan" --> ok
+    checks -- "alguna comprobación falla" --> no
+    classDef good fill:#d3f9d8,stroke:#22c55e,color:#14532d
+    classDef bad fill:#ffc9c9,stroke:#ef4444,color:#7f1d1d
+    class ok good
+    class no bad

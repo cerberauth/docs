@@ -1,0 +1,99 @@
+---
+title: "AWS Cognito"
+description: "Conecta AUMS a AWS Cognito."
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+¿Buscas Taco? Consulta [AWS Cognito para Taco](/es/docs/taco/providers/cognito/).
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad                                          |
+| ----------------------- | ------------------------------------------------------- |
+| Gestión de usuarios     | ✅ Completa                                             |
+| Organizaciones          | ❌ No admitidas                                         |
+| Registros de auditoría  | ❌ No admitidos (usa AWS CloudTrail externamente)       |
+
+<Aside type="caution">
+  Las funcionalidades de gestión de organizaciones (planes Team y Business) no
+  están disponibles con Cognito. Si necesitas organizaciones, cambia a
+  [Auth0](/es/docs/aums/providers/auth0/) o [Firebase](/es/docs/aums/providers/firebase/).
+</Aside>
+
+## Configuración
+
+<Steps>
+
+1. **Crea un User Pool de Cognito**
+
+   En la [consola de AWS](https://console.aws.amazon.com/cognito): **Amazon Cognito → Create user pool**.
+
+   Anota el **User pool ID** (por ejemplo, `us-east-1_xxxxxxxxx`) y la **región**.
+
+2. **Crea un usuario de IAM para AUMS**
+
+   En la [consola de IAM](https://console.aws.amazon.com/iam): **Users → Create user**. Ponle un nombre como `aums-management`.
+
+   Adjunta la siguiente política en línea:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": [
+           "cognito-idp:DescribeUserPool",
+           "cognito-idp:ListUsers",
+           "cognito-idp:AdminGetUser",
+           "cognito-idp:AdminCreateUser",
+           "cognito-idp:AdminUpdateUserAttributes",
+           "cognito-idp:AdminDeleteUser",
+           "cognito-idp:AdminDisableUser",
+           "cognito-idp:AdminEnableUser",
+           "cognito-idp:AdminResetUserPassword",
+           "cognito-idp:AdminSetUserPassword",
+           "cognito-idp:AdminListGroupsForUser",
+           "cognito-idp:ListUsersInGroup",
+           "cognito-idp:AdminAddUserToGroup",
+           "cognito-idp:AdminDeleteUserAttributes"
+         ],
+         "Resource": "arn:aws:cognito-idp:REGION:ACCOUNT_ID:userpool/USER_POOL_ID"
+       }
+     ]
+   }
+   ```
+
+   Sustituye `REGION`, `ACCOUNT_ID` y `USER_POOL_ID` por tus valores.
+
+3. **Crea las claves de acceso**
+
+   En el usuario de IAM: **Security credentials → Create access key**. Elige **Other** como caso de uso.
+
+   Copia el **Access key ID** y el **Secret access key**.
+
+4. **Define las variables de entorno**
+
+   ```bash
+   PROVIDER=cognito
+   COGNITO_REGION=us-east-1
+   COGNITO_USER_POOL_ID=us-east-1_xxxxxxxxx
+   AWS_ACCESS_KEY_ID=your-access-key-id
+   AWS_SECRET_ACCESS_KEY=your-secret-access-key
+   ```
+
+</Steps>
+
+<Aside type="tip">
+  En producción, es preferible un **rol de IAM** con perfiles de instancia (rol
+  de tarea de ECS, rol de instancia de EC2) en lugar de claves de acceso de
+  larga duración. Si usas un rol, omite `AWS_ACCESS_KEY_ID` y
+  `AWS_SECRET_ACCESS_KEY`: el SDK de AWS obtendrá el rol automáticamente.
+</Aside>
+
+## Registros de auditoría
+
+AUMS no muestra los eventos de auditoría de Cognito. Para supervisar la actividad de los usuarios, activa [AWS CloudTrail](https://aws.amazon.com/cloudtrail/) en tu cuenta y filtra por los eventos de `cognito-idp.amazonaws.com`.

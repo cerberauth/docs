@@ -1,0 +1,56 @@
+---
+title: "Firebase Cloud Functions: inyección en consultas de Firestore a partir de entrada sin sanear"
+description: "Unos marcadores de inyección en parámetros que alimentan consultas producen fugas de errores o cambios de comportamiento, lo que indica que las consultas se construyen sin sanear. Solo en modo agresivo, con cargas benignas y sin extracción de datos."
+vulnerability:
+  finding: "functions-query-injection"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-943: Improper Neutralization of Special Elements in Data Query Logic","href":"https://cwe.mitre.org/data/definitions/943.html"}]
+  capec: [{"text":"CAPEC-248: Command Injection","href":"https://capec.mitre.org/data/definitions/248.html"}]
+  checks: {"baasguard":["firebase.functions.query_injection"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-functions","injection"]
+---
+Unos marcadores de inyección en parámetros que alimentan consultas producen fugas de errores o cambios de comportamiento, lo que indica que las consultas se construyen sin sanear. Solo en modo agresivo, con cargas benignas y sin extracción de datos.
+
+## Ejemplo
+
+La entrada de la petición se coloca en una consulta sin comprobarla:
+
+```js
+// vulnerable: the caller controls the field, the operator and the collection
+const { field, value } = req.body
+const snap = await db.collection('users').where(field, '==', value).get()
+// field = "isAdmin" returns privileged records; "../private" reaches another path
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Functions for Firebase:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --aggressive
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Este hallazgo se deduce del comportamiento en caja negra: confírmalo con las reglas de seguridad o la configuración del proyecto.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Un atacante lee o modifica datos que la función no debía exponer, o averigua el esquema a partir de los errores.
+
+## ¿Cómo remediarla?
+
+Nunca construyas rutas de colecciones, nombres de campos u operadores a partir de la entrada. Usa una lista de campos permitidos, valida los tipos y aplica la identidad de quien llama a todas las consultas.
+
+```js
+const allowed = new Set(['displayName', 'city'])
+if (!allowed.has(field)) throw new HttpsError('invalid-argument', 'unsupported field')
+const snap = await db.collection('users').where(field, '==', String(value)).limit(20).get()
+```

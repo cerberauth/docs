@@ -1,0 +1,50 @@
+---
+title: "Oráculo de relleno RSA (ROBOT)"
+description: "El servidor responde de forma distinta a los handshakes con intercambio de claves RSA según el relleno, un oráculo de Bleichenbacher que permite a un atacante descifrar las sesiones con intercambio de claves RSA."
+vulnerability:
+  finding: "tls-robot"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-203: Observable Discrepancy","href":"https://cwe.mitre.org/data/definitions/203.html"}]
+  checks: {"vulnapi":["tls.robot"],"proxyaudit":["proxy.tls.robot"]}
+  cvss: {"score":"8.2","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+El servidor responde de forma distinta a los handshakes con intercambio de claves RSA según el relleno, un oráculo de Bleichenbacher que permite a un atacante descifrar las sesiones con intercambio de claves RSA.
+
+## Ejemplo
+
+El servidor distingue en su gestión de errores entre un relleno PKCS#1 válido y uno no válido, que es el oráculo del ataque ROBOT:
+
+```bash
+$ python3 robot-detect api.example.com
+VULNERABLE! Oracle with different TLS alerts and timing:
+  valid padding → Handshake failure   invalid padding → Connection reset
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Para probar solo esta vulnerabilidad, selecciona sus comprobaciones con `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.robot
+```
+
+### Con ProxyAudit
+
+Escanea el proxy inverso o el API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## ¿Cuál es el impacto?
+
+Un atacante puede descifrar sesiones grabadas con intercambio de claves RSA, o firmar mensajes con la clave del servidor.
+
+## ¿Cómo remediarla?
+
+Desactiva las suites de cifrado con intercambio de claves RSA, o actualiza la biblioteca TLS a una versión con una ruta de descifrado RSA en tiempo constante.

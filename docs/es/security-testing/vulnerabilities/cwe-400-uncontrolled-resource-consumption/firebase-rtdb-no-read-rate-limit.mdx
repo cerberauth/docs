@@ -1,0 +1,48 @@
+---
+title: "Firebase Realtime Database: volcado completo en una sola petición"
+description: "Una lectura de la raíz sin autenticación y sin acotar significa que un solo GET /.json sin filtros devolvería todo el árbol. BaaSGuard confirma el riesgo mediante una lectura shallow y nunca descarga el árbol completo."
+vulnerability:
+  finding: "rtdb-no-read-rate-limit"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.rtdb.no_read_rate_limit"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","realtime-database","rate-limiting"]
+---
+Una lectura de la raíz sin autenticación y sin acotar significa que un solo GET /.json sin filtros devolvería todo el árbol. BaaSGuard confirma el riesgo mediante una lectura shallow y nunca descarga el árbol completo.
+
+## Ejemplo
+
+Una sola petición sin acotar descarga todo el árbol, y Realtime Database no ofrece ningún límite por petición para los datos legibles:
+
+```bash
+curl "https://<project-id>-default-rtdb.firebaseio.com/.json" -o dump.json
+ls -lh dump.json   # the entire database in one response
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Realtime Database:
+
+```bash
+baasguard scan --database-url https://<project-id>-default-rtdb.firebaseio.com
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Las exportaciones grandes se facturan como ancho de banda descargado, así que unas pocas peticiones pueden costar dinero de verdad y ralentizar a todos los clientes. Combinado con una raíz legible, todo el conjunto de datos sale en una sola llamada.
+
+## ¿Cómo remediarla?
+
+Cierra la raíz y expón solo rutas acotadas. Mantén los nodos pequeños, divide las listas grandes y define alertas de presupuesto en el proyecto.
+
+```json
+{ "rules": { ".read": false, "feed": { ".read": "auth != null", ".indexOn": ["createdAt"] } } }
+```

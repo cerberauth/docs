@@ -1,0 +1,51 @@
+---
+title: SCIM 1.1
+description: Atiende a clientes SCIM 1.1 con la capa de conversión de scimply.
+---
+
+El paquete `v1` convierte entre el formato de SCIM 1.1 y la representación interna SCIM 2.0. Los recursos se traducen en la frontera, así que el resto de la biblioteca (almacén, filtros, motor PATCH) trabaja siempre con objetos 2.0.
+
+## Principales diferencias que gestiona
+
+| Ámbito | SCIM 1.1 | SCIM 2.0 |
+|---|---|---|
+| URI del esquema | `urn:scim:schemas:core:1.0` | `urn:ietf:params:scim:schemas:core:2.0:User` |
+| Endpoint del proveedor de servicios | `/ServiceProviderConfigs` (plural) | `/ServiceProviderConfig` |
+| Formato de error | `{"Errors": [{"code": "404", "description": "..."}]}` | `{"status": "404", "detail": "..."}` |
+| Operadores de filtro | Sin `ne`, `ew`, `not`, `[]` | Conjunto completo de operadores |
+| Extensión Enterprise | Promovida a atributos de primer nivel | `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User` |
+| Responsable (manager) | `manager.managerId` | `manager.value` |
+
+## Uso
+
+Importa el paquete `v1` y envuelve tu servidor con el adaptador 1.1:
+
+```go
+import (
+    "github.com/cerberauth/scimply/schema"
+    "github.com/cerberauth/scimply/server"
+    "github.com/cerberauth/scimply/store"
+    scimv1 "github.com/cerberauth/scimply/v1"
+)
+
+reg := schema.NewRegistry()
+reg.RegisterDefaults()
+
+srv, err := server.New(
+    server.WithStore(store.NewMemoryStore()),
+    server.WithSchemaRegistry(reg),
+)
+if err != nil {
+    log.Fatal(err)
+}
+
+// Wrap the 2.0 server to handle 1.1 requests at /scim/v1
+v1Handler := scimv1.NewHandler(srv)
+http.Handle("/scim/v1/", v1Handler)
+http.Handle("/scim/v2/", srv)
+log.Fatal(http.ListenAndServe(":8080", nil))
+```
+
+## Limitaciones de los filtros
+
+Los clientes SCIM 1.1 envían una gramática de filtros restringida. El adaptador `v1` rechaza las solicitudes que usan operadores exclusivos de 2.0 (`ne`, `ew`, `not`, rutas de valor `[]`) y devuelve un 400 con un cuerpo de error en formato 1.1.

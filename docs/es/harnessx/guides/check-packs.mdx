@@ -1,0 +1,78 @@
+---
+title: Paquetes de comprobaciones
+description: Distribuye comprobaciones que otro escáner basado en harnessx pueda incorporar, e incorpóralas
+sidebar:
+  order: 11
+---
+
+## Visión general
+
+Un paquete de comprobaciones es el conjunto de comprobaciones que incluye una herramienta basada en harnessx (jwtop, cache-detective, proxyaudit, ...). Seguir el contrato siguiente permite que cualquier otro escáner registre esas comprobaciones en su propio motor con `harnessx/embed`, sin escribir nada salvo el código que construye el contexto del paquete.
+
+## Contrato
+
+- Los **ID** tienen la forma `<pack>.<snake_case>`: `jwt.alg_none`, `cache.authenticated_cacheable`, `proxy.headers.csp`. Un paquete nunca registra un ID sin prefijo, así que dos paquetes nunca colisionan en un mismo motor.
+- Los **hallazgos** se notifican como `Result.Observations`. `Result.Data` es solo para las comprobaciones dependientes del paquete.
+- Las comprobaciones de **infraestructura interna** (descarga, línea base, contexto) establecen `Internal: true` (`internal: true` en un `check.yaml`). Se ejecutan y sus resultados siguen siendo legibles, pero los reporters y el `ScanSummary` nunca las ven.
+- **Un contexto, una lista.** El paquete exporta un constructor de su contexto (el valor que las comprobaciones leen de `Target.Data`) y una función que devuelve sus comprobaciones. No mantiene estado mutable a nivel de paquete: todo lo que un escaneo modifica vive en el contexto.
+- Las **peticiones** se construyen mediante una factoría de peticiones y se envían a través de un `*probe.Probe` que lleva el contexto, de modo que quien incorpora el paquete controla el método, el cuerpo, las cabeceras, las credenciales, el transporte y la limitación de tasa.
+- Las **dependencias** se leen solo a través del `ResultStore` (`store.Get`, `store.GetForResource`), nunca de variables compartidas.
+
+```go
+package jwtpack
+
+type Context struct {
+  Probe      *probe.Probe
+  NewRequest func(ctx context.Context, token string) (*http.Request, error)
+  Token      string
+}
+
+func NewContext(token string, p *probe.Probe) *Context { ... }
+
+func Checks() []harnessx.Check {
+  return []harnessx.Check{baselineCheck, algNoneCheck}
+}
+```
+
+## Incorporar un paquete
+
+`embed.Checks` envuelve las comprobaciones del paquete para el motor anfitrión:
+
+```go
+checks, err := embed.Checks(jwtpack.Checks(), embed.Options{
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"host.discover"},
+  Skip:      skipUnlessJWT,
+  Context: func(ctx context.Context, target harnessx.Target, resource *harnessx.Resource) (any, error) {
+    return jwtpack.NewContext(tokenOf(resource), probe.New()), nil
+  },
+})
+if err != nil {
+  return err
+}
+engine.Register(checks...)
+```
+
+Lo que hace:
+
+- **Contexto**: `Context` se ejecuta una vez por recurso del anfitrión (o una sola vez en un anfitrión `ScopeGlobal`) en una comprobación interna `<pack>.context`. Cada comprobación envuelta depende de ella y recibe su valor como `Target.Data`. Si se deja en nil, las comprobaciones del paquete reciben el `Target.Data` del anfitrión sin cambios. Si falla o se omite, las comprobaciones del paquete se omiten para ese recurso con el motivo.
+- **Conversión de ámbito**: una comprobación `ScopeGlobal` de un paquete en un anfitrión `ScopePerResource` se ejecuta una vez por recurso, contra `Target{URL: resource.URL}`. Una comprobación `ScopePerResource` de un paquete en un anfitrión `ScopeGlobal` se ejecuta una vez, contra un único recurso (`Options.Resource`, por defecto un GET a la URL del objetivo).
+- **Almacén con ámbito**: una comprobación global de un paquete incorporada por recurso lee los resultados de sus dependencias para el recurso actual mediante `store.Get`. Una comprobación por recurso de un paquete incorporada de forma global ve su único recurso.
+- **Grafo y omisiones**: se conservan `DependsOn`, `Skip`, `Conditions`, `Variants` e `Internal` del paquete. `Options.Skip` y `Options.DependsOn` añaden encima los requisitos del anfitrión.
+- **ID**: `Options.Prefix` y `Options.Rename` cambian de forma coherente cada ID, entrada de `DependsOn`, consulta al almacén y `CheckID` de las observaciones.
+
+Dos paquetes que definen `baseline` se registran uno junto al otro una vez prefijados:
+
+```go
+jwtChecks := embed.MustChecks(jwtpack.Checks(), embed.Options{Prefix: "jwt."})
+cacheChecks := embed.MustChecks(cachepack.Checks(), embed.Options{Prefix: "cache."})
+engine.Register(append(jwtChecks, cacheChecks...)...)
+```
+
+Usa `embed.Select(pack, ids...)` para quedarte solo con algunas comprobaciones de un paquete junto con todo aquello de lo que dependen.
+
+## Ejecutar una comprobación fuera del motor
+
+`Check.Invoke` ejecuta cualquier comprobación una vez, incluida la expansión en variantes con su propio `VariantMode`, `VariantConcurrency` y `VariantTimeout`, y `AggregateAttempts` combina los intentos igual que el motor. Un adaptador nunca tiene que copiar la lógica de variantes del motor.
+
+Consulta [`examples/check-pack`](https://github.com/cerberauth/harnessx/tree/main/examples/check-pack) para ver un paquete ejecutable incorporado en un anfitrión por recurso.

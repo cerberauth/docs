@@ -1,0 +1,64 @@
+---
+title: catalog
+description: Explora sin conexión las comprobaciones que ejecuta jwtop y los hallazgos que notifican.
+sidebar:
+  order: 10
+---
+
+Explora las comprobaciones que ejecuta jwtop y los hallazgos que notifican, con su severidad, vector CVSS y clasificación CWE, CAPEC y OWASP. No necesita acceso a la red.
+
+En una terminal, `jwtop catalog` abre un explorador interactivo (disponible también como `jwtop catalog browse`). En scripts, usa los subcomandos siguientes.
+
+## Uso
+
+```sh
+jwtop catalog
+jwtop catalog checks [flags]
+jwtop catalog findings [flags]
+jwtop catalog show <check-or-finding-id> [--json]
+```
+
+## checks
+
+Enumera las comprobaciones. Los filtros de hallazgos (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) conservan las comprobaciones que notifican algún hallazgo que coincida. `check` se acepta como alias.
+
+| Opción | Descripción |
+|---|---|
+| `--all` | Incluye las comprobaciones internas |
+| `--cwe` | Conserva los hallazgos con este CWE (por ejemplo, `CWE-345` o `345`) |
+| `--json` | Imprime JSON |
+| `--min-cvss` | Conserva los hallazgos con al menos esta puntuación CVSS |
+| `--owasp` | Conserva los hallazgos con esta categoría OWASP (por ejemplo, `API2:2023`) |
+| `-s, --search` | Conserva las entradas cuyo ID, nombre, descripción, etiquetas o clasificación contengan este texto |
+| `--severity` | Conserva los hallazgos con esta severidad (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserva las entradas con esta etiqueta |
+
+## findings
+
+Enumera los hallazgos que pueden notificar las comprobaciones. `finding` se acepta como alias.
+
+| Opción | Descripción |
+|---|---|
+| `--cwe` | Conserva los hallazgos con este CWE (por ejemplo, `CWE-345` o `345`) |
+| `--json` | Imprime JSON |
+| `--min-cvss` | Conserva los hallazgos con al menos esta puntuación CVSS |
+| `--owasp` | Conserva los hallazgos con esta categoría OWASP (por ejemplo, `API2:2023`) |
+| `-s, --search` | Conserva las entradas cuyo ID, nombre, descripción, etiquetas o clasificación contengan este texto |
+| `--severity` | Conserva los hallazgos con esta severidad (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserva las entradas con esta etiqueta |
+
+```sh
+jwtop catalog findings --severity high --json
+```
+
+## show
+
+Describe una comprobación o un hallazgo a partir de su ID.
+
+| Opción | Descripción |
+|---|---|
+| `--json` | Imprime JSON |
+
+```sh
+jwtop catalog show <check-or-finding-id>
+```

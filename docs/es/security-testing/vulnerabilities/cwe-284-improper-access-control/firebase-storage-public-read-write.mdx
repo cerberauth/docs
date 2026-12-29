@@ -1,0 +1,63 @@
+---
+title: "Firebase Cloud Storage: lectura y escritura públicas"
+description: "Prueba si un bucket de Cloud Storage se puede listar o escribir sin autenticación (allow read, write: if true), exponiendo archivos almacenados o aceptándolos de cualquiera."
+vulnerability:
+  finding: "storage-public-read-write"
+  severity: "Critical"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-116: Excavation","href":"https://capec.mitre.org/data/definitions/116.html"}]
+  checks: {"baasguard":["firebase.storage.public_read_write"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","public-access"]
+---
+Prueba si un bucket de Cloud Storage se puede listar o escribir sin autenticación (allow read, write: if true), exponiendo archivos almacenados o aceptándolos de cualquiera.
+
+## Ejemplo
+
+Una regla de Storage que lo permite todo deja que cualquiera liste y escriba en el bucket:
+
+```txt
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if true;
+    }
+  }
+}
+
+$ curl "https://firebasestorage.googleapis.com/v0/b/<bucket>/o"
+$ curl -X POST "https://firebasestorage.googleapis.com/v0/b/<bucket>/o?name=pwned.html" \
+    -H "Content-Type: text/html" --data-binary @pwned.html
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Storage for Firebase:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Cualquiera puede descargar todos los archivos, subir contenido bajo tu dominio para phishing o alojar malware y sobrescribir archivos existentes. Los costes de almacenamiento y de salida de datos recaen en ti.
+
+## ¿Cómo remediarla?
+
+Deniega por defecto y permite cada ruta a su propietario, con límites de tamaño y de tipo de contenido.
+
+```txt
+match /users/{userId}/{file=**} {
+  allow read: if request.auth != null && request.auth.uid == userId;
+  allow write: if request.auth != null && request.auth.uid == userId
+               && request.resource.size < 5 * 1024 * 1024
+               && request.resource.contentType.matches('image/.*');
+}
+```

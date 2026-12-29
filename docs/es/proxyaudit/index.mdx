@@ -1,0 +1,101 @@
+---
+title: Introducción
+description: ProxyAudit es un DAST de código abierto que escanea proxies inversos y gateways de API en busca de configuraciones de seguridad incorrectas.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+¡Te damos la bienvenida a la documentación de ProxyAudit!
+
+## ¿Qué es ProxyAudit?
+
+ProxyAudit es un DAST de código abierto que comprueba si un proxy inverso o un gateway de API está configurado de forma segura. Informa de cada configuración incorrecta encontrada con su nivel de riesgo, puntuación CVSS 4.0, CWE y categoría OWASP.
+
+ProxyAudit cubre aquello de lo que es responsable un proxy situado delante de tus servicios:
+* **TLS y transporte**: versión del protocolo, robustez del cifrado y secreto perfecto hacia adelante, cadena de certificados, caducidad y nombre de host, OCSP stapling, redirección a HTTPS y HSTS.
+* **Cabeceras HTTP de seguridad**: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, divulgación de banners, atributos de las cookies y CORS.
+* **Límites de confianza de las cabeceras**: tratamiento de X-Forwarded-For, X-Real-IP, True-Client-IP, X-Forwarded-Host y `Forwarded`, inyección en la cabecera Host y omisión del control de acceso basado en IP.
+* **Exposición y omisiones**: páginas de error demasiado detalladas, interfaces de administración y de estado expuestas, listado de directorios, exposición de archivos de configuración, omisión de la normalización de rutas, request smuggling, SSRF, falta de limitación de tasa, comportamiento de la caché y filtrado del WAF.
+
+Las comprobaciones son de solo lectura de forma predeterminada. Las de envenenamiento de caché y engaño de caché colocan contenido en una caché compartida, por lo que solo se ejecutan con `--aggressive`.
+
+## Instalación
+
+Antes de hacer tu primer escaneo con ProxyAudit, tienes que descargarlo e instalarlo. Sigue las instrucciones de la página de [instalación](/es/docs/proxyaudit/installation/).
+
+<Aside type="tip">¿Todo listo para escanear? Sigue la guía del [primer escaneo](/es/docs/proxyaudit/first-scan/).</Aside>
+
+## Uso
+
+### Escanear un proxy
+
+Para escanear un proxy inverso o un gateway de API, ejecuta el siguiente comando:
+
+```bash
+proxyaudit scan [URL]
+```
+
+Sustituye `[URL]` por la URL que sirve el proxy, por ejemplo `https://proxy.example.com`.
+
+### Indicar el motor del proxy
+
+ProxyAudit detecta el motor del proxy. Para forzarlo, pasa `--engine` con `nginx`, `traefik`, `envoy`, `caddy` o `haproxy`:
+
+```bash
+proxyaudit scan [URL] --engine traefik
+```
+
+### Ejecutar las comprobaciones agresivas
+
+```bash
+proxyaudit scan [URL] --aggressive
+```
+
+## Salida
+
+`proxyaudit scan` imprime un informe con todas las configuraciones incorrectas detectadas. A continuación se muestra un ejemplo resumido:
+
+```
+Reverse Proxy Security Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://proxy.example.com/
+  Tool:       proxyaudit 0.4.0
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         0
+  MEDIUM       0
+  LOW          1
+  INFO         0
+
+LOW FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Server header discloses software name and version
+    CWE:        CWE-200 – Exposure of Sensitive Information
+    CVSS 4.0:   3.1  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N
+    OWASP:      API7:2023
+```
+
+Consulta la referencia de [formatos de salida](/es/docs/proxyaudit/reference/output-formats/) para conocer los campos del informe, los formatos JSON, SARIF y otros, y la integración con CI/CD.
+
+## Vulnerabilidades detectadas
+
+Todas las vulnerabilidades que detecta el proyecto se enumeran en esta página: [vulnerabilidades de proxies inversos detectadas](/es/docs/proxyaudit/vulnerabilities/).
+
+> En futuras versiones se añadirán más vulnerabilidades. Si tienes sugerencias o quieres solicitar que se incluyan otras vulnerabilidades, abre una issue o envía una pull request.
+
+## Opciones adicionales
+
+Consulta la [referencia de la CLI](/es/docs/proxyaudit/reference/cli/) para ver la documentación completa de los comandos.
+
+## Telemetría
+
+La CLI recopila datos de uso anónimos para ayudar a mejorar la herramienta: qué comando se ejecutó, los nombres (nunca los valores) de las opciones usadas, cómo terminó el comando y cuánto tardó, la versión de la CLI, el sistema operativo y la arquitectura, y el uso básico de recursos; con qué frecuencia se escribió mal un comando (nunca lo que escribiste) y si se produjo un fallo inesperado (nunca el mensaje del fallo); además de algunos recuentos que nunca contienen tus datos de entrada: el motor indicado con `--engine`, el resultado de cada comprobación (superada, vulnerable, omitida o error, con el nombre y la severidad de la comprobación), cuánto tardó cada comprobación y cuántos hallazgos de cada severidad notifica cada escaneo. Las ejecuciones interactivas incluyen además un identificador aleatorio de instalación y de sesión, el shell y el emulador de terminal en los que la ejecutas (de una lista fija) y si su salida se redirige por una tubería; las ejecuciones en CI son totalmente anónimas. Nunca se recopilan los objetivos, las respuestas ni las evidencias. Puedes desactivar la telemetría con la opción `--sqa-opt-out` o definiendo `DO_NOT_TRACK=1` (o `ARGVIO_DISABLED=1`).
+
+## Aviso legal
+
+Este escáner se proporciona únicamente con fines educativos e informativos. No debe usarse con fines maliciosos ni para atacar ningún sistema sin la debida autorización. Respeta siempre la seguridad y la privacidad de los demás.

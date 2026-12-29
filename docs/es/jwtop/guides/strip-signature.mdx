@@ -1,0 +1,62 @@
+---
+title: Eliminar la firma de un token
+description: Produce un token sin firma o con alg=none para probar la lógica de validación de firmas.
+---
+
+Algunas pruebas de seguridad requieren tokens sin una firma válida, por ejemplo para comprobar que tu servidor rechaza los tokens sin firmar o para probar su comportamiento cuando `alg` es `"none"`. `jwtop sign --alg none` cubre este caso.
+
+## Producir un token con alg=none
+
+```sh
+jwtop sign $TOKEN --alg none
+```
+
+El token resultante tiene el campo `alg` de la cabecera establecido en `"none"` y un segmento de firma vacío:
+
+```
+eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJ1c2VyLTQyIn0.
+```
+
+No hace falta ninguna opción `--secret` ni `--key`.
+
+## Cuándo usarlo
+
+**Probar que tu servidor rechaza alg=none**
+
+Una biblioteca de JWT bien configurada debe rechazar los tokens con `alg=none` salvo que se haya configurado explícitamente para permitirlos. Úsalo para verificar que tu servidor actúa correctamente:
+
+```sh
+UNSIGNED=$(jwtop sign $TOKEN --alg none)
+
+# Expect a 401
+curl -si -H "Authorization: Bearer $UNSIGNED" https://api.example.com/me \
+  | head -1
+```
+
+**Comprobar la validación de claims con independencia de la firma**
+
+Si quieres probar la lógica de análisis de claims (token caducado, emisor incorrecto, etc.) en un contexto en el que la comprobación de la firma ya está desactivada en tu entorno de pruebas:
+
+```sh
+jwtop sign $TOKEN --alg none
+```
+
+## Diferencia entre alg=none y una firma vacía
+
+| | `--alg none` | `WithoutSignature` (biblioteca) |
+|---|---|---|
+| Campo `alg` de la cabecera | Cambia a `"none"` | Sin cambios |
+| Segmento de firma | Vacío | Vacío |
+
+Desde la CLI, usa `--alg none`. El método `WithoutSignature` de `editor.TokenEditor` está disponible en la biblioteca de Go cuando necesitas conservar el alg de la cabecera:
+
+```go
+import "github.com/cerberauth/jwtop/jwt/editor"
+
+te, _ := editor.NewTokenEditor(existingToken)
+noSig, err := te.WithoutSignature()
+```
+
+## Nota de seguridad
+
+Un servidor en producción nunca debe aceptar tokens con `alg=none`. Esta función está pensada únicamente para pruebas de seguridad y desarrollo local.

@@ -1,0 +1,196 @@
+---
+title: "Inyección de la cabecera KID en JWT"
+description: "La inyección de la cabecera KID en JWT se produce cuando el parámetro de cabecera `kid` (Key ID) se pasa sin sanear a una consulta de base de datos o a una búsqueda en el sistema de archivos, lo que permite a los atacantes falsificar tokens de confianza."
+vulnerability:
+  finding: "jwt-kid-injection"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-345: Insufficient Verification of Data Authenticity","href":"https://cwe.mitre.org/data/definitions/345.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"},{"text":"CAPEC-66: SQL Injection","href":"https://capec.mitre.org/data/definitions/66.html"}]
+  checks: {"vulnapi":["jwt.kid_path_traversal","jwt.kid_sql_injection"],"jwtop":["jwt.kid_path_traversal","jwt.kid_sql_injection"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","injection","key-injection"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+El campo de cabecera JWT `kid` (Key ID) sirve para indicar al servidor qué clave usar para verificar la firma. Cuando este valor se pasa sin sanear a una consulta de base de datos o a una búsqueda en el sistema de archivos, los atacantes pueden inyectar una carga que haga que el servidor use una clave controlada por ellos, lo que en la práctica les permite falsificar tokens arbitrarios.
+
+## Ejemplo
+
+### VulnAPI
+
+Este es un JWT válido firmado con HS256:
+
+```
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+```
+
+#### Variante de inyección SQL
+
+El atacante crea un token con una cabecera `kid` que inyecta en la consulta de búsqueda de la clave y lo vuelve a firmar con el valor que se consigue que devuelva la consulta (`secret`):
+
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT",
+  "kid": "' UNION SELECT 'secret' FROM tokens WHERE '1'='1"
+}
+```
+
+#### Variante de path traversal
+
+El atacante define `kid` como `/dev/null` y vuelve a firmar el token con un secreto HMAC vacío. Si el servidor lee la clave de firma de la ruta que indica `kid`, recibe cero bytes:
+
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT",
+  "kid": "/dev/null"
+}
+```
+
+### JWTop
+
+Este es un JWT válido firmado con HS256:
+
+```
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c
+```
+
+#### Variante de inyección SQL
+
+El atacante crea un token con una cabecera `kid` que inyecta en la consulta de búsqueda de la clave y lo vuelve a firmar con el valor que se consigue que devuelva la consulta (`secret`):
+
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT",
+  "kid": "' UNION SELECT 'secret' FROM tokens WHERE '1'='1"
+}
+```
+
+#### Variante de path traversal
+
+El atacante define `kid` como `/dev/null` y vuelve a firmar el token con un secreto HMAC vacío. Si el servidor lee la clave de firma de la ruta que indica `kid`, recibe cero bytes:
+
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT",
+  "kid": "/dev/null"
+}
+```
+
+#### Variante de inyección de comandos
+
+El atacante define `kid` con una carga de metacaracteres de shell y vuelve a firmar el token con un secreto HMAC vacío. Si el servidor invoca el shell con el valor de `kid` para localizar un archivo de clave (p. ej. `openssl ... -in keys/$kid.pem`), el comando inyectado se ejecuta en el servidor:
+
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT",
+  "kid": "; id"
+}
+```
+
+#### Variante de inyección LDAP
+
+El atacante define `kid` con una carga de metacaracteres de filtro LDAP y vuelve a firmar el token con un secreto HMAC vacío. Si el servidor interpola el valor de `kid` en un filtro de búsqueda LDAP para resolver una clave de firma (p. ej. `(&(objectClass=key)(kid=$kid))`), el término de filtro inyectado puede hacer que la búsqueda coincida con una entrada no prevista:
+
+```json
+{
+  "alg": "HS256",
+  "typ": "JWT",
+  "kid": "*)(uid=*))(|(uid=*"
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI prueba dos variantes de este ataque:
+
+- **Inyección SQL** — inyecta una carga SQL en `kid` (p. ej. `' UNION SELECT 'secret' ...`) para que la base de datos devuelva un valor conocido como clave. Como el nombre de la tabla vulnerable depende del servidor, VulnAPI prueba por turnos varios nombres habituales (`jwk`, `keys`, `jwt_keys`, `api_keys`, `secrets`, `users`) y se detiene en el primero que tenga éxito.
+- **Path traversal** — define `kid` como una ruta del sistema de archivos como `/dev/null` para que el servidor lea un archivo vacío como clave, que se puede hacer coincidir con un secreto HMAC vacío. VulnAPI prueba `/dev/null` con varias profundidades de `../`, un bypass con separador duplicado (`....//`) para los filtros que eliminan un solo `../`, y el dispositivo `NUL` de Windows.
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer eyJhbGciOiJIUzI1NiI..." --scans jwt.kid_injection
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "eyJhbGciOiJIUzI1NiI..." | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.kid_injection --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJIUzI1NiI..." --scans jwt.kid_injection [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con JWTop
+
+JWTop prueba cuatro variantes de este ataque:
+
+- **Inyección SQL** — inyecta una carga SQL en `kid` (p. ej. `' UNION SELECT 'secret' ...`) para que la base de datos devuelva un valor conocido como clave.
+- **Path traversal** — define `kid` como una ruta del sistema de archivos como `/dev/null` para que el servidor lea un archivo vacío como clave, que se puede hacer coincidir con un secreto HMAC vacío.
+- **Inyección de comandos** — define `kid` con una carga de metacaracteres de shell (p. ej. `; id`, `$(id)`) dirigida a servidores que invocan el shell con el valor de `kid` para localizar un archivo de clave.
+- **Inyección LDAP** — define `kid` con una carga de metacaracteres de filtro LDAP (p. ej. `*)(uid=*`) dirigida a servidores que usan el valor de `kid` en una búsqueda LDAP para resolver una clave de firma.
+
+Si quieres probar si tu servidor es vulnerable a la vulnerabilidad "JWT KID Injection", puedes usar el comando `crack`:
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+> La sonda de servidor de `crack` solo cubre por ahora las variantes de inyección SQL y path traversal. La inyección de comandos y la inyección LDAP solo están disponibles como exploit — genera el token de abajo y pruébalo manualmente contra tu servidor.
+
+Para generar un token con una carga de inyección en `kid`, usa el comando `exploit kidinjection`:
+
+<Tabs>
+  <TabItem label="Inyección SQL">
+```bash
+jwtop exploit kidinjection [token] --mode sql
+```
+  </TabItem>
+  <TabItem label="Path traversal">
+```bash
+jwtop exploit kidinjection [token] --mode path
+```
+  </TabItem>
+  <TabItem label="Inyección de comandos">
+```bash
+jwtop exploit kidinjection [token] --mode command
+jwtop exploit kidinjection [token] --mode command --all  # try every shell payload variant
+```
+  </TabItem>
+  <TabItem label="Inyección LDAP">
+```bash
+jwtop exploit kidinjection [token] --mode ldap
+jwtop exploit kidinjection [token] --mode ldap --all  # try every LDAP payload variant
+```
+  </TabItem>
+  <TabItem label="Carga personalizada">
+```bash
+jwtop exploit kidinjection [token] --mode raw --kid "' OR 1=1 --" --secret "mysecret"
+```
+  </TabItem>
+</Tabs>
+
+## ¿Cuál es el impacto?
+
+Un ataque de inyección en KID con éxito permite a un atacante falsificar un JWT que el servidor acepta como legítimo. Esto puede conducir a un bypass total de la autenticación, a una escalada de privilegios o a la suplantación de cualquier usuario del sistema.
+
+## ¿Cómo remediarla?
+
+- **Valida el valor de `kid`** antes de usarlo — rechaza los valores que contengan metacaracteres SQL, separadores de ruta o caracteres fuera de una lista de permitidos segura (p. ej. solo alfanuméricos y guiones).
+- **Usa consultas parametrizadas** al buscar claves por `kid` en una base de datos para evitar la inyección SQL.
+- **Nunca leas material de claves de rutas de archivo controladas por el usuario** — guarda las claves en un almacén seguro y usa `kid` solo como identificador opaco que el servidor asocia a una clave conocida.
+- **Fija en el código o en una lista de permitidos los valores de `kid` admitidos** siempre que sea posible.

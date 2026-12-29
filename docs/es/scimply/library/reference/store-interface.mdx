@@ -1,0 +1,64 @@
+---
+title: Interfaz del almacén
+description: ResourceStore, la abstracción central de la persistencia SCIM en scimply.
+---
+
+`store.ResourceStore` es la interfaz que debe implementar todo backend. El servidor delega en ella toda la persistencia.
+
+## Interfaz
+
+```go
+type ResourceStore interface {
+    Create(ctx context.Context, resourceType string, res *resource.Resource) (*resource.Resource, error)
+    Get(ctx context.Context, resourceType string, id string) (*resource.Resource, error)
+    List(ctx context.Context, resourceType string, params ListParams) (*ListResult, error)
+    Replace(ctx context.Context, resourceType string, id string, res *resource.Resource) (*resource.Resource, error)
+    Patch(ctx context.Context, resourceType string, id string, ops []resource.PatchOp) (*resource.Resource, error)
+    Delete(ctx context.Context, resourceType string, id string) error
+}
+```
+
+## ListParams
+
+```go
+type ListParams struct {
+    Filter             resource.FilterExpression // nil = match all
+    SortBy             string
+    SortOrder          SortOrder                 // SortAscending | SortDescending
+    StartIndex         int                       // 1-based (default: 1)
+    Count              int                       // 0 = server default
+    Attributes         []string
+    ExcludedAttributes []string
+}
+```
+
+## ListResult
+
+```go
+type ListResult struct {
+    Resources         []*resource.Resource
+    TotalResults      int
+    StartIndex        int
+    ItemsPerPage      int
+    NeedsClientFilter bool // Deprecated: ignored by the server
+}
+```
+
+`NeedsClientFilter` está obsoleto y el servidor lo ignora. El almacén debe devolver la página final con un `TotalResults` correcto. Un almacén que no pueda traducir `params.Filter` a una consulta nativa debe usar `store.NewClientFilter(params, maxScan)` para filtrar, ordenar y paginar dentro del proceso: pasa todos los recursos candidatos a `Add` y devuelve `Result()`. Consulta la [guía del almacén personalizado](/es/docs/scimply/library/guides/custom-store/#delegar-la-evaluación-de-filtros).
+
+## Errores centinela
+
+| Centinela | Estado HTTP |
+|---|---|
+| `store.ErrNotFound` | 404 Not Found |
+| `store.ErrConflict` | 409 Conflict |
+
+## Almacenes integrados
+
+| Paquete | Descripción |
+|---|---|
+| `store.NewMemoryStore()` | En memoria y seguro para el uso concurrente. Adecuado para desarrollo y pruebas. |
+| `connector/postgres` | PostgreSQL con pgx/v5, con los datos en una columna JSONB |
+| `connector/mysql` | MySQL/MariaDB con `database/sql`, con una columna JSON |
+| `connector/mongodb` | MongoDB con traducción de filtros a BSON |
+| `connector/scim` | Proxy SCIM a SCIM: reenvía las operaciones a un servidor SCIM upstream |

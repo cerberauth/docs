@@ -1,0 +1,41 @@
+---
+title: "Confusión de host virtual mediante una cabecera Host manipulada"
+description: "Una cabecera Host aportada por el cliente enruta la petición a un host virtual o backend distinto, posiblemente interno."
+vulnerability:
+  finding: "virtual-host-confusion"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-441: Unintended Proxy or Intermediary ('Confused Deputy')","href":"https://cwe.mitre.org/data/definitions/441.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.vhost_confusion"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+Una cabecera Host aportada por el cliente enruta la petición a un host virtual o backend distinto, posiblemente interno.
+
+## Ejemplo
+
+La cabecera `Host` selecciona un host virtual que no está pensado para ser público:
+
+```bash
+curl https://203.0.113.10/ -H "Host: admin.internal.example.com" -k
+curl https://app.example.com/ -H "Host: localhost"
+```
+
+## ¿Cuál es el impacto?
+
+Los backends internos o de administración que nunca debían estar expuestos a internet quedan accesibles a través del proxy público.
+
+## ¿Cómo detectarla?
+
+A diferencia de las comprobaciones anteriores basadas en reflexión, esta envía como cabecera `Host` una lista fija de nombres de host internos y de administración habituales (p. ej. `internal-admin.local`) y compara el cuerpo de la respuesta con el de una petición de referencia hecha con el propio host del objetivo — una prueba directa de si la cabecera `Host` aportada por el cliente puede enrutar la petición a un backend distinto (posiblemente interno), y no solo un indicio de que en algún sitio se confía en la cabecera.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Enruta según el SNI o el listener por el que se recibió realmente la conexión (o una lista explícita de hosts virtuales permitidos), no según la cabecera `Host` aportada por el cliente.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/virtual-host-confusion/) para ver el impacto y cómo la detecta cada herramienta.

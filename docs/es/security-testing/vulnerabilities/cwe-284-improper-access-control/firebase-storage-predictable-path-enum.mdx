@@ -1,0 +1,53 @@
+---
+title: "Firebase Cloud Storage: enumeración de rutas predecibles"
+description: "Los objetos en rutas predecibles (profile.jpg, users/1/avatar.png) se pueden obtener directamente sin autenticación, así que los archivos privados se pueden enumerar adivinando rutas. Solo en modo agresivo; obtiene metadatos, no bytes, con un límite estricto de peticiones."
+vulnerability:
+  finding: "storage-predictable-path-enum"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
+  cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"}]
+  capec: [{"text":"CAPEC-127: Directory Indexing","href":"https://capec.mitre.org/data/definitions/127.html"}]
+  checks: {"baasguard":["firebase.storage.predictable_path_enum"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage"]
+---
+Los objetos en rutas predecibles (profile.jpg, users/1/avatar.png) se pueden obtener directamente sin autenticación, así que los archivos privados se pueden enumerar adivinando rutas. Solo en modo agresivo; obtiene metadatos, no bytes, con un límite estricto de peticiones.
+
+## Ejemplo
+
+Los archivos con un nombre adivinable se pueden obtener sin ninguna credencial:
+
+```bash
+for id in 1 2 3 4 5; do
+  curl -sI "https://firebasestorage.googleapis.com/v0/b/<bucket>/o/users%2F$id%2Favatar.png?alt=media" | head -1
+done
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Storage for Firebase:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Los ID secuenciales y los nombres estándar permiten a los atacantes enumerar y descargar archivos privados, como documentos o fotos, de intento en intento.
+
+## ¿Cómo remediarla?
+
+No confíes en rutas difíciles de adivinar. Exige autenticación y propiedad en las reglas para todos los archivos privados, y usa además identificadores aleatorios.
+
+```txt
+match /users/{userId}/{file=**} {
+  allow read: if request.auth.uid == userId;
+}
+```

@@ -1,0 +1,41 @@
+---
+title: "Directory Traversal"
+description: "Un parámetro de ruta permite a quien llama leer archivos fuera del directorio que la aplicación pretendía exponer."
+vulnerability:
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
+  capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
+  checks: {}
+  tags: ["path-traversal"]
+---
+El directory traversal, o path traversal, se produce cuando la entrada del usuario se usa para construir una ruta de archivo sin normalizarla ni confinarla a un directorio permitido. Secuencias como `../`, sus variantes codificadas y las rutas absolutas escapan de él.
+
+## Ejemplo
+
+Un parámetro de ruta alcanza un archivo fuera del directorio previsto:
+
+```bash
+$ curl "https://api.example.com/files?name=../../../../etc/passwd"
+root:x:0:0:root:/root:/bin/bash
+$ curl "https://api.example.com/files?name=..%2f..%2f..%2fetc%2fpasswd"
+```
+
+## ¿Cuál es el impacto?
+
+Un atacante lee archivos arbitrarios a los que la aplicación tiene acceso: configuración, código fuente, credenciales, archivos del sistema.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI incluye Directory Traversal en sus [vulnerabilidades de API](/es/docs/vulnapi/vulnerabilities/), pero todavía no tiene un escaneo automático para ella. Pruébala manualmente.
+
+### Con ProxyAudit
+
+ProxyAudit prueba la capa de proxy en busca de [traversal mediante alias de nginx](/es/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/nginx-alias-traversal/) y de [bypass por normalización de rutas](/es/docs/security-testing/vulnerabilities/cwe-284-improper-access-control/path-normalization-access-control-bypass/). No prueba los endpoints de la aplicación.
+
+## ¿Cómo remediarla?
+
+No construyas rutas de archivo a partir de la entrada del usuario. Cuando sea inevitable, resuelve la ruta final, comprueba que se queda dentro del directorio base permitido y rechaza cualquier otra cosa. Es preferible usar identificadores que correspondan a archivos en lugar de nombres de archivo.

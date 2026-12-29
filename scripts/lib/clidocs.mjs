@@ -33,9 +33,10 @@ const heading = (line) => line.match(/^(#{1,6})\s+(.*?)\s*$/)
 export const normalizeHeading = (text) =>
   text.replace(/`/g, '').trim().toLowerCase()
 
-const defaultColumn = /^(default|par défaut|défaut)$/i
+const defaultColumn =
+  /^(default|par défaut|défaut|predeterminad[oa]|por defecto)$/i
 const mention =
-  /\((?:default|par défaut|défaut)[: ]+`([^`]*)`|\(`([^`]*)` (?:par défaut|by default)\)/i
+  /\((?:default|par défaut|défaut|(?:de forma )?predeterminad[oa]|por defecto)[: ]+`([^`]*)`|\(`([^`]*)` (?:par défaut|by default|por defecto|predeterminad[oa])\)/i
 
 // readTables returns every table of flags of a page, with the section (the
 // last level 2 heading) it sits in.
@@ -59,7 +60,10 @@ export function readTables(source) {
     const start = index
     while (index + 1 < lines.length && lines[index + 1].startsWith('|')) index++
     const header = splitRow(lines[start])
-    if (!/^(flag|option)s?$/i.test(header[0].replace(/`/g, ''))) continue
+    if (
+      !/^(flags?|options?|opción|opciones)$/i.test(header[0].replace(/`/g, ''))
+    )
+      continue
     const column = header.findIndex((cell) => defaultColumn.test(cell))
     const rows = []
     for (let row = start + 2; row <= index; row++) {

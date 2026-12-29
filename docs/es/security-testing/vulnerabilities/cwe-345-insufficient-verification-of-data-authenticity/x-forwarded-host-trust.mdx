@@ -1,0 +1,43 @@
+---
+title: "Valor de X-Forwarded-Host de confianza"
+description: "La aplicación construye URL absolutas a partir de una cabecera X-Forwarded-Host aportada por el cliente."
+vulnerability:
+  finding: "x-forwarded-host-trust"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.x_forwarded_host"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["header-trust"]
+---
+La aplicación construye URL absolutas a partir de una cabecera X-Forwarded-Host aportada por el cliente.
+
+## Ejemplo
+
+La aplicación confía en `X-Forwarded-Host` para construir URL absolutas, y un atacante puede definirla cuando el proxy no la sobrescribe:
+
+```bash
+curl https://app.example.com/ -H "X-Forwarded-Host: evil.example"
+# <link rel="canonical" href="https://evil.example/">, redirects and emailed links point to evil.example
+```
+
+## ¿Cuál es el impacto?
+
+Los enlaces de restablecimiento de contraseña, las redirecciones y los enlaces canónicos pueden apuntarse a un host controlado por el atacante, y una caché puede almacenar la respuesta envenenada.
+
+## ¿Cómo detectarla?
+
+La comprobación envía en la cabecera un valor marcador distintivo y no enrutable, y lo busca en el cuerpo o en las cabeceras de la respuesta. Una respuesta sin reflexión no demuestra que la cabecera se trate de forma segura, así que considera el resultado un indicio que investigar.
+
+Envía un `X-Forwarded-Host` falsificado y comprueba si se refleja — p. ej. en una cabecera `Location` de redirección o en un enlace canónico, lo que indicaría un problema de confianza del tipo envenenamiento de la cabecera host (enlaces de restablecimiento de contraseña, envenenamiento de caché).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+No uses el `X-Forwarded-Host` aportado por el cliente para construir URL absolutas salvo que lo defina (y no se pueda sustituir) el propio proxy.
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/x-forwarded-host-trust/) para ver el impacto y cómo la detecta cada herramienta.

@@ -1,0 +1,51 @@
+---
+title: "Falta la cabecera X-Content-Type-Options"
+description: "La respuesta no define X-Content-Type-Options: nosniff, así que los navegadores pueden adivinar un tipo de contenido distinto del declarado."
+vulnerability:
+  finding: "missing-x-content-type-options"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_content_options_missing"],"proxyaudit":["proxy.headers.content_type_options"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers","input-validation"]
+---
+Sin `X-Content-Type-Options: nosniff`, algunos navegadores inspeccionan el contenido de una respuesta y pueden tratar un texto o JSON subido como HTML o script.
+
+## Ejemplo
+
+Sin `nosniff`, un navegador puede tratar un archivo de texto subido como un script o una página:
+
+```http
+HTTP/2 200
+content-type: text/plain
+# missing: x-content-type-options: nosniff
+# a file served as text/plain that contains <script> may be sniffed and rendered as HTML
+```
+
+## ¿Cuál es el impacto?
+
+Un contenido servido como datos inofensivos puede interpretarse como un tipo ejecutable, lo que convierte una subida de archivos o un valor reflejado en cross-site scripting. VulnAPI lo notifica como Informativo y ProxyAudit lo puntúa con 5.1.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+El escaneo `misconfiguration.http_headers` notifica `X-Content-Type-Options Header Not Set`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Con ProxyAudit
+
+Comprueba la presencia de `X-Content-Type-Options: nosniff`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Añade `X-Content-Type-Options: nosniff` a todas las respuestas.

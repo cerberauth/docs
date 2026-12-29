@@ -1,0 +1,137 @@
+---
+title: Configuración
+description: Referencia completa de las variables de entorno de Taco, agrupadas por categoría.
+sidebar:
+  order: 1
+---
+
+import { Aside } from '@/components/docs'
+
+Toda la configuración se hace con variables de entorno. Esta página cubre Taco. Los ajustes de cada proveedor se documentan en su propia página dentro de [Proveedores](/es/docs/taco/providers/).
+
+## Núcleo
+
+| Variable                         | Obligatoria | Predeterminado       | Descripción |
+| -------------------------------- | ----------- | -------------------- | ----------- |
+| `BASE_URL`                       | ✅          | —                    | URL pública de la instancia (por ejemplo, `https://taco.example.com`) |
+| `AUTH_SECRET`                    | ✅          | —                    | Secreto aleatorio de 32 bytes para firmar las sesiones. Genéralo con `openssl rand -base64 32` |
+
+<Aside type="caution">
+  `PLAN_TIER` debe coincidir con la imagen de Docker que estés usando. El plan
+  queda fijado en la imagen al compilarla.
+</Aside>
+
+## Base de datos
+
+| Variable                | Obligatoria | Predeterminado | Descripción |
+| ----------------------- | ----------- | ------------ | ----------- |
+| `DATABASE_URL`          | ✅          | —            | Cadena de conexión de PostgreSQL (por ejemplo, `pgsql://user:pass@host:5432/taco`) |
+| `DATABASE_DIALECT`      | —           | `postgresql` | Dialecto de la base de datos. Solo se admite `postgresql` |
+| `DATABASE_CLIENT`       | —           | `postgresql` | Cliente de base de datos. Solo se admite `postgresql` |
+
+## Correo
+
+| Variable       | Obligatoria | Predeterminado | Descripción |
+| -------------- | ----------- | -------------- | ----------- |
+| `EMAIL_FROM`   | ✅          | —              | Dirección del remitente (por ejemplo, `Taco <noreply@example.com>`) |
+| `EMAIL_SERVER` | ✅          | —              | Cadena de conexión SMTP (por ejemplo, `smtps://user:pass@smtp.example.com`) |
+
+## Inicio de sesión OIDC / SSO (opcional)
+
+Protege el panel con tu propio proveedor OpenID Connect. Funciona con cualquier proveedor de identidad que cumpla el estándar.
+
+| Variable                               | Obligatoria | Predeterminado         | Descripción |
+| -------------------------------------- | ----------- | ---------------------- | ----------- |
+| `AUTH_CLIENT_OPENID_CONFIGURATION_URL` | —           | —                      | URL de descubrimiento OIDC (por ejemplo, `https://oauth.example.com`) |
+| `AUTH_CLIENT_ID`                       | —           | —                      | ID de cliente OIDC |
+| `AUTH_CLIENT_SECRET`                   | —           | —                      | Secreto de cliente OIDC |
+| `AUTH_CLIENT_SCOPE`                    | —           | `openid profile email` | Scopes OIDC separados por espacios |
+
+## Tareas programadas
+
+| Variable       | Obligatoria | Predeterminado | Descripción |
+| -------------- | ----------- | -------------- | ----------- |
+| `CRON_ENABLED` | —           | `true`         | El servidor ejecuta él mismo sus tareas programadas (entrega de webhooks cada minuto, retención y caducidad cada día a las 03:17 UTC, y el escaneo de postura de seguridad cada día a las 03:00 UTC), y una vez al arrancar salvo que se hayan ejecutado en el último minuto o en las últimas 24 horas. `false` las detiene en ese proceso, por ejemplo en una réplica que no deba ejecutarlas |
+
+## Webhooks
+
+| Variable                          | Obligatoria | Predeterminado | Descripción |
+| --------------------------------- | ----------- | -------------- | ----------- |
+| `WEBHOOK_ALLOW_PRIVATE_ADDRESSES` | —           | `false`        | Permite [webhooks](/es/docs/taco/features/webhooks/) a URL `http` y a direcciones de redes privadas. Solo para instancias autoalojadas con administradores de confianza |
+
+## Autenticación de la API pública
+
+Taco expone una API REST pública en `/api/v1` ([referencia](/es/docs/taco/api/)). Es un servidor de recursos con bearer token: valida los tokens emitidos por un servidor de autorización externo y nunca emite los suyos. La API está disponible en los planes Team y Business.
+
+| Variable                               | Obligatoria    | Predeterminado | Descripción |
+| -------------------------------------- | -------------- | -------------- | ----------- |
+| `API_AUTH_MODE`                        | ✅             | —              | `jwt` u `opaque` |
+| `API_AUTH_ISSUER`                      | ✅             | —              | URL del emisor del servidor de autorización |
+| `API_AUTH_AUDIENCE`                    | ✅             | —              | Claim `aud` esperado en los tokens de acceso entrantes (modo `jwt`) |
+| `API_AUTH_JWKS_URI`                    | con `jwt`      | —              | Endpoint JWKS que se usa para verificar las firmas de los tokens |
+| `API_AUTH_INTROSPECTION_URL`           | con `opaque`   | —              | Endpoint de introspección de la RFC 7662 |
+| `API_AUTH_INTROSPECTION_CLIENT_ID`     | con `opaque`   | —              | ID de cliente con el que el producto se autentica en el endpoint de introspección |
+| `API_AUTH_INTROSPECTION_CLIENT_SECRET` | con `opaque`   | —              | Secreto de cliente para el endpoint de introspección |
+| `API_AUTH_SCOPE_CLAIM`                 | —              | `scope`        | Claim (JWT) o campo de la introspección que se lee como lista de scopes separados por espacios |
+| `API_AUTH_ALLOW_INSECURE_REQUESTS`     | —              | `false`        | **Solo para desarrollo**: permite que las URL de `API_AUTH_ISSUER`, JWKS e introspección sean `http://` en lugar de `https://`. No depende de `NODE_ENV` (que `next start` fuerza a `production`): hay que definirla explícitamente. |
+
+## Comprobaciones de estado
+
+Taco expone dos endpoints de sondeo sin autenticación para orquestadores (Kubernetes, ECS, balanceadores de carga).
+
+- `GET /health`: liveness. Siempre devuelve `200 { "status": "ok" }` mientras el proceso atienda solicitudes. No comprueba dependencias: úsalo para las sondas de arranque y de liveness.
+- `GET /health/ready`: readiness. Devuelve `200 { "status": "ok" }` solo cuando la base de datos es accesible, el subsistema de inicio de sesión está bien configurado y se puede acceder al `PROVIDER` configurado (hace una llamada real contra el proveedor y obtiene un token cuando el proveedor lo exige). Devuelve `503 { "status": "unavailable" }` si falla alguna comprobación. La respuesta nunca indica qué comprobación ha fallado ni ningún detalle del error (eso solo se registra en el servidor), para que la sonda no sirva para reconocer la infraestructura interna.
+
+No hace falta ninguna variable de entorno para activar estos endpoints: comprueban la configuración existente de la aplicación.
+
+## Selección del proveedor
+
+| Variable               | Obligatoria | Predeterminado | Descripción |
+| ---------------------- | ----------- | -------------- | ----------- |
+| `PROVIDER`             | ✅          | —              | Backend de aprovisionamiento: `ory`, `auth0`, `entra`, `okta`, `keycloak`, `cognito` o `rfc7592`. Antes `OPENID_PROVIDER`, que se sigue aceptando (obsoleta) |
+| `TACO_READ_ONLY`       | —           | `false`        | `true` hace que el despliegue sea de solo lectura: Taco nunca escribe en el proveedor de identidad (crear, actualizar, eliminar, clonar, rotar el secreto, desactivar, API). Las escrituras se rechazan con `403`, la interfaz oculta los controles, `/api/v1/capabilities` indica `readOnly: true` y las llamadas a la API de aprovisionamiento responden `403 read_only`. Los escaneos, las exportaciones y la asignación de propietarios siguen funcionando. Consulta las [credenciales de solo lectura](/es/docs/taco/read-only-credentials/) |
+| `PROVIDER_CLIENTS_MAX` | —           | `1000`         | Número máximo de clientes que Taco lista del proveedor de una vez (lista Applications, exportación CSV, estadísticas, extracción de API). Taco sigue la paginación del proveedor hasta este tope |
+
+## Autenticación en la API de administración del proveedor
+
+Credenciales genéricas que usa Taco para llamar a la API de administración del proveedor seleccionado. No hacen falta con Auth0, Entra ID, Okta, Keycloak ni AWS Cognito, que usan sus propias variables específicas (ver más abajo).
+
+| Variable                             | Obligatoria               | Predeterminado       | Descripción |
+| ------------------------------------ | ------------------------- | -------------------- | ----------- |
+| `OPENID_PROVIDER_AUTH_TYPE`          | —                         | —                    | `none` o `client_credentials` |
+| `OPENID_PROVIDER_AUTH_ISSUER`        | con `client_credentials`  | —                    | Emisor del endpoint de token que se usa para obtener tokens de acceso de administrador |
+| `OPENID_PROVIDER_AUTH_CLIENT_ID`     | con `client_credentials`  | —                    | ID del cliente de administración |
+| `OPENID_PROVIDER_AUTH_CLIENT_SECRET` | con `client_credentials`  | —                    | Secreto del cliente de administración |
+| `OPENID_PROVIDER_AUTH_TOKEN_METHOD`  | —                         | `client_secret_post` | `client_secret_post` o `client_secret_basic` |
+| `OPENID_PROVIDER_AUTH_SCOPE`         | —                         | —                    | Scope que se solicita para el token de acceso de administrador |
+| `OPENID_PROVIDER_AUTH_AUDIENCE`      | —                         | —                    | Audiencia que se solicita para el token de acceso de administrador |
+
+Las variables específicas de cada proveedor (`ORY_ADMIN_URL`, `AUTH0_DOMAIN`, `ENTRA_*`, `OKTA_*`, `KEYCLOAK_*`, `COGNITO_*`, `RFC7592_BASE_URL`) se documentan en cada [página de proveedor](/es/docs/taco/providers/). `ORY_ADMIN_URL` se llamaba antes `ORY_BASE_URL`, y `KEYCLOAK_CLIENT_ID|SECRET` eran `KEYCLOAK_ADMIN_CLIENT_ID|SECRET`; los nombres antiguos se siguen aceptando (obsoletos).
+
+## Agregación de estadísticas (planes Team y Business)
+
+| Variable                             | Obligatoria | Predeterminado | Descripción |
+| ------------------------------------ | ----------- | -------------- | ----------- |
+| `STATS_CRON_SECRET`                  | ✅          | —              | Bearer token que exige `POST /api/cron/aggregation` |
+| `STATS_AGGREGATION_INTERVAL_MINUTES` | —           | `1440`         | Solo en el plan Business: intervalo de agregación en minutos |
+| `STATS_WEBHOOK_SECRET`               | —           | —              | Secreto compartido para `POST /api/events/ingest` (cabecera `X-Webhook-Secret` o bearer token). Si no está definido, el endpoint rechaza todas las solicitudes |
+
+## Enrutamiento de organizaciones en la API pública
+
+| Variable                           | Obligatoria | Predeterminado | Descripción |
+| ---------------------------------- | ----------- | -------------- | ----------- |
+| `API_DEFAULT_ORGANIZATION_ENABLED` | —           | `false`        | Activa las rutas abreviadas sin prefijo (por ejemplo, `GET /api/v1/registrations`), que obtienen la organización de la asignación de organización predeterminada del llamante |
+
+<Aside type="caution">
+  La organización nunca se lee del token. Cada solicitud debe indicarla
+  explícitamente (`/api/v1/organizations/{organizationId}/...`) o basarse en la
+  asignación de organización predeterminada configurada para cada sujeto en
+  **Settings → Organization → API Access**.
+</Aside>
+
+<Aside type="tip">
+  ¿Lo ejecutas en local? Usa `docker-compose.dev.yml` junto con un archivo
+  compose de proveedor (`docker-compose.hydra.yml` o
+  `docker-compose.rfc7592.yml`) para tener un proveedor funcionando sin cuentas
+  externas.
+</Aside>

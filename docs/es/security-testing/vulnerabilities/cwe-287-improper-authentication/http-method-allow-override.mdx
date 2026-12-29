@@ -1,0 +1,70 @@
+---
+title: "Sobrescritura del método HTTP activada"
+description: "La sobrescritura del método HTTP es una funcionalidad que permite a los clientes sustituir el método HTTP por defecto de una petición. Los atacantes pueden explotarla para eludir controles de seguridad y realizar acciones no autorizadas en el servidor."
+vulnerability:
+  finding: "http-method-allow-override"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"},{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  cves: [{"text":"CVE-2023-30845","href":"https://www.cve.org/CVERecord?id=CVE-2023-30845"},{"text":"CVE-2023-29003","href":"https://www.cve.org/CVERecord?id=CVE-2023-29003"},{"text":"CVE-2019-19326","href":"https://www.cve.org/CVERecord?id=CVE-2019-19326"}]
+  checks: {"vulnapi":["misconfiguration.http_method_override","misconfiguration.http_method_override_authentication_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["http-methods","access-control"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+La sobrescritura del método HTTP es una funcionalidad que permite a los clientes sustituir el método HTTP por defecto de una petición. Se usa habitualmente para realizar acciones en el servidor con métodos HTTP distintos de GET y POST, como PUT, DELETE, PATCH, etc. Normalmente se implementa mediante cabeceras personalizadas o parámetros de consulta que especifican el método HTTP que se quiere usar.
+
+Los atacantes pueden explotar esta funcionalidad para eludir controles de seguridad y realizar acciones no autorizadas en el servidor.
+
+## Ejemplo
+
+Una cabecera convierte un `POST` en el método que bloquean las reglas de acceso:
+
+```bash
+curl -X DELETE https://api.example.com/users/42                          # 403
+curl -X POST https://api.example.com/users/42 -H "X-HTTP-Method-Override: DELETE"   # 204
+```
+
+## ¿Cuál es el impacto?
+
+Los atacantes pueden explotar esta funcionalidad para eludir controles de seguridad y realizar acciones no autorizadas en el servidor. Algunos de los ataques habituales que se pueden hacer con la sobrescritura del método HTTP son:
+- Ataques CSRF
+- Bypass de la autenticación
+- Bypass de los controles de acceso
+
+## ¿Cómo detectarla?
+
+Si quieres probar solo los problemas "HTTP Method Allow Override Enabled", puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_method_override
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans misconfiguration.http_method_override
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql --scans misconfiguration.http_method_override [url]
+```
+  </TabItem>
+</Tabs>
+
+Por defecto, la comprobación solo envía métodos seguros (`GET`, `HEAD`, `OPTIONS`) por la red: un servidor que ignore la cabecera de sobrescritura ejecuta el método que recibe, con credenciales válidas. Pasa `--allow-unsafe-methods` para probar también `POST`, `PUT`, `PATCH` y `DELETE`, solo contra un entorno en el que estas peticiones sean inofensivas.
+
+## ¿Cómo remediarla?
+
+Para remediar este problema, debes desactivar la sobrescritura del método HTTP en la API o en el proxy intermedio. Puedes hacerlo configurando el servidor para que solo acepte los métodos HTTP esperados (GET, POST, PUT, DELETE, etc.) y rechace cualquier otro que no esté permitido expresamente.
+
+Si no puedes desactivar la sobrescritura del método HTTP, asegúrate de implementar controles de acceso y validaciones adecuados para impedir acciones no autorizadas, y de que la sobrescritura del método no afecte a los controles. La forma habitual de hacerlo es realizar las comprobaciones antes de aplicar la sobrescritura.
+
+## Referencias
+
+- [X-HTTP-Method](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-odata/bdbabfa6-8c4a-4741-85a9-8d93ffd66c41)
+- [Artículo sobre la sobrescritura del método HTTP](https://www.sidechannel.blog/en/http-method-override-what-it-is-and-how-a-pentester-can-use-it/)

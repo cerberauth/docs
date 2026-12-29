@@ -1,0 +1,46 @@
+---
+title: "stale-while-revalidate / stale-if-error no respetadas"
+description: "La caché frontal declara stale-while-revalidate o stale-if-error pero no se comporta como declara."
+vulnerability:
+  finding: "stale-directives-not-honored"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.stale_serving"]}
+  tags: ["caching"]
+---
+Las directivas `stale-while-revalidate` y `stale-if-error` ([RFC 5861](https://www.rfc-editor.org/rfc/rfc5861)) permiten a una caché servir contenido obsoleto mientras lo actualiza en segundo plano, o cuando el origen está fallando. No basta con declararlas: la caché frontal tiene que respetarlas.
+
+## Ejemplo
+
+El origen declara directivas para servir contenido obsoleto, pero la caché devuelve un fallo (miss) y espera al origen en lugar de servir la copia obsoleta:
+
+```http
+Cache-Control: max-age=60, stale-while-revalidate=300, stale-if-error=86400
+# after 61 s with the origin down: expected a stale 200, got 502
+```
+
+## ¿Cuál es el impacto?
+
+Los visitantes esperan a una consulta síncrona al origen, o reciben un `5xx` durante un fallo del origen, cuando las directivas declaradas prometían una respuesta obsoleta.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+Solo se ejecuta contra un recurso que ya declare una de las dos directivas. Para `stale-while-revalidate`, solicita el recurso una vez como referencia, espera a la ventana de obsolescencia (limitada por `--stale-window-max-wait`, por defecto `30s`) y comprueba que se sirve rápidamente una respuesta obsoleta y que se produce una actualización en segundo plano. No respetarla es de severidad Baja.
+
+`stale-if-error` solo se prueba con `--aggressive`: la comprobación envía una cabecera de sonda (`X-Cache-Detective-Simulate-Error`) que un origen instrumentado puede usar para simular un fallo. Un origen real la ignora, en cuyo caso el resultado queda sin concluir. Un `5xx` en lugar de la última respuesta correcta conocida es de severidad Media.
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## ¿Cómo remediarla?
+
+Activa la función de la CDN para servir contenido obsoleto de modo que coincida con las directivas, o elimina las directivas que la caché no admita.
+
+## Referencias
+
+- [RFC 5861: extensiones de HTTP Cache-Control para contenido obsoleto](https://www.rfc-editor.org/rfc/rfc5861)

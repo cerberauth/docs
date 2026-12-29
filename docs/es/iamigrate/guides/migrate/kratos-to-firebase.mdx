@@ -1,0 +1,147 @@
+---
+title: Migrar de Ory Kratos a Firebase
+description: Traslada usuarios de Ory Kratos a Firebase con iamigrate, incluido qué se traslada, cómo se tratan los hashes de contraseñas y los segundos factores, y los pasos para exportar, validar, importar y verificar.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía trata el traslado de usuarios de Ory Kratos a Firebase: qué se traslada y qué no, cómo se tratan sus contraseñas y segundos factores, y los comandos que hay que ejecutar. Se limita a lo propio de esta pareja. La [guía de exportación de Ory Kratos](/es/docs/iamigrate/guides/export/kratos/) y la [guía de importación de Firebase](/es/docs/iamigrate/guides/import/firebase/) cubren cada lado al completo, incluido un ensayo con usuarios sintéticos.
+
+## Qué se traslada
+
+| | De Ory Kratos a Firebase |
+| --- | --- |
+| **Contraseñas** | Se conservan en parte: se importan los hashes bcrypt. Los usuarios con Argon2 deben restablecer su contraseña. |
+| **Segundos factores** | No se exportan: los usuarios vuelven a registrarse en Firebase. |
+| **ID de usuario** | El UUID de identidad de Kratos pasa a ser el `uid` de Firebase, hasta 128 caracteres. |
+
+La exportación de Ory Kratos deja fuera:
+
+- Todos los traits salvo `email`, `username` y `phone`: nombres y traits personalizados, así que `profile` queda vacío
+- MFA (TOTP, códigos de recuperación y WebAuthn)
+- Vínculos de inicio de sesión social
+- Direcciones de recuperación y marcas de tiempo
+
+## Antes de empezar
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Una instancia autoalojada a cuya **Admin API** puedas acceder, normalmente en el puerto `4434`. iamigrate la llama sin credenciales, así que los proyectos de Ory Network todavía no se admiten.
+- **Firebase.** Un proyecto de Firebase con **Authentication** activado y el método de inicio de sesión **Email/Password** habilitado (**usa un proyecto desechable para el ensayo**), además de una clave de cuenta de servicio o un token de acceso OAuth2. La [guía de importación](/es/docs/iamigrate/guides/import/firebase/#1-apunta-iamigrate-al-proyecto) lo explica.
+
+<Aside type="caution">
+  La exportación contiene hashes de contraseñas y datos personales. Escríbela en un lugar con acceso controlado, nunca la subas a un repositorio y elimínala cuando termine la migración.
+</Aside>
+
+## 1. Exporta desde Ory Kratos
+
+```sh
+export KRATOS_ADMIN_URL=http://127.0.0.1:4434
+
+iamigrate export --source kratos --out ./export/
+```
+
+Las identidades sin hash de contraseña se omiten y se enumeran en `manifest.json`.
+
+La exportación es una foto fija: los usuarios creados y las contraseñas cambiadas después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio. Busca en `export/manifest.json` los `skipped_records`, porque el comando termina con el estado `0` incluso cuando se omiten usuarios, y los recuentos por algoritmo.
+
+## 2. Resuelve las contraseñas
+
+Ory Kratos guarda bcrypt y Argon2, y Firebase solo importa bcrypt. Un usuario cuyo hash no se pueda traducir **no se crea en absoluto**, así que ocúpate de los usuarios con Argon2 antes de importar.
+
+| Hash en la exportación | Firebase |
+| --- | --- |
+| bcrypt | Se importa como hashes `BCRYPT`. |
+| Argon2 | **No admitido.** El usuario no se crea: no supera `validate` y la importación notifica `TRANSLATION_ERROR`. |
+
+`manifest.json` muestra cuántos usuarios tienen cada algoritmo. Si alguno tiene Argon2, elimina su contraseña para que se cree sin ella:
+
+```sh
+gunzip -c export/users.cmf.jsonl.gz \
+  | jq -c 'if .password.algorithm == "argon2" then .password = null else . end' \
+  | gzip > export/users.ready.cmf.jsonl.gz
+```
+
+Después, esos usuarios tienen que definir una contraseña nueva. Envíales un correo de restablecimiento de contraseña, por ejemplo con `generatePasswordResetLink` del Admin SDK.
+
+En los pasos siguientes, lee desde `export/users.ready.cmf.jsonl.gz`.
+
+## 3. Adapta los datos a Firebase
+
+- **Se requiere un correo o un número de teléfono.** Firebase no puede crear un usuario sin ninguno de los dos y notifica `TRANSLATION_ERROR`. Una identidad que inicie sesión solo con un nombre de usuario no tiene ninguno.
+- **Los nombres de usuario se descartan.** Firebase no permite iniciar sesión con nombre de usuario, así que los usuarios que lo hacían necesitan un correo o un número de teléfono para poder iniciar sesión.
+- **`user_metadata` se descarta.** Firebase no guarda datos libres de perfil. `metadata_admin` pasa a ser `app_metadata` y `metadata_public` pasa a ser `user_metadata`. Mueve a `app_metadata` lo que necesites (pasa a ser custom claims, limitados a 1000 caracteres serializados y sin nombres de claim reservados) o guárdalo en tu propia base de datos.
+- **Sin nombres.** Kratos no exporta `profile`, así que los usuarios de Firebase no reciben `displayName`.
+- **Números de teléfono.** El trait `phone` se traslada como número de teléfono. Firebase lo necesita en formato E.164, que `validate` comprueba.
+
+## 4. Valida contra Firebase
+
+Define el destino en el mapping generado y comprueba la exportación contra lo que puede importar el destino. `validate` no hace llamadas de red:
+
+```sh
+iamigrate map --target firebase --mapping ./export/mapping.yaml
+iamigrate validate --in ./export/users.ready.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml --target firebase
+```
+
+Corrige en el origen, o en los registros CMF, todos los problemas que notifique y vuelve a ejecutarlo hasta que salga limpio. Revisa también `mapping.yaml`: las claves de metadatos personalizadas se señalan en `manual_steps` para que decidas dónde van, en lugar de adivinarlo.
+
+## 5. Ensaya y después importa
+
+Haz primero un ensayo. Sigue la [guía de importación de Firebase](/es/docs/iamigrate/guides/import/firebase/) con datos de prueba que tengan los mismos algoritmos de hash que tus usuarios, contra un destino desechable, e inicia sesión con algunos de los usuarios (consulta [Generar datos de prueba](/es/docs/iamigrate/guides/generate-test-fixtures/)).
+
+Para la ejecución real, apunta iamigrate a Firebase:
+
+```sh
+export FIREBASE_PROJECT_ID=acme-rehearsal
+export GOOGLE_APPLICATION_CREDENTIALS=./service-account.json
+```
+
+Separa un pequeño lote canario, impórtalo y comprueba el resultado antes de importar el resto:
+
+```sh
+gunzip -c export/users.ready.cmf.jsonl.gz | head -n 100 | gzip > export/canary.cmf.jsonl.gz
+gunzip -c export/users.ready.cmf.jsonl.gz | tail -n +101 | gzip > export/rest.cmf.jsonl.gz
+
+iamigrate import firebase \
+  --in ./export/canary.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/canary-report.json
+```
+
+Inicia sesión con algunos usuarios canario y después importa el resto:
+
+```sh
+iamigrate import firebase \
+  --in ./export/rest.cmf.jsonl.gz \
+  --mapping ./export/mapping.yaml \
+  --report ./export/rest-report.json
+```
+
+El comando termina con el estado `0` incluso cuando fallan usuarios. Lee siempre los informes: cada usuario fallido figura en `failed` con un código, y las listas de seguimiento (`requires_password_reset`, `requires_reenrollment`, etc.) indican quién necesita noticias tuyas. La [guía de importación](/es/docs/iamigrate/guides/import/firebase/) explica cada código.
+
+## 6. Verifica
+
+Contrasta el archivo con el destino real. Informa de los usuarios que faltan en él y de las desviaciones en los campos que puede volver a leer:
+
+```sh
+iamigrate diff firebase --in ./export/users.ready.cmf.jsonl.gz --mapping ./export/mapping.yaml
+```
+
+Que un usuario aparezca no demuestra que el hash de su contraseña se haya traducido correctamente. Antes de exportar, crea en Ory Kratos unos cuantos usuarios de prueba con contraseñas que conozcas, uno por cada algoritmo de hash de `manifest.json`, e inicia sesión con cada uno en Firebase después de importar: con el endpoint `accounts:signInWithPassword` de Identity Toolkit y la Web API key del proyecto, como muestra la guía de importación de Firebase.
+
+Firebase conserva el `source_id` como `uid` del usuario, que Firebase limita a 128 caracteres. Si tus aplicaciones hacen referencia a los usuarios por el ID antiguo, conserva esa correspondencia.
+
+## Cambio definitivo
+
+- Congela los cambios en Ory Kratos, vuelve a exportar e importa el archivo definitivo.
+- Vuelve a conectar lo que la exportación no traslada: los vínculos de inicio de sesión social y lo que hubiera en traits distintos de `email`, `username` y `phone`. Después apunta todas las aplicaciones a Firebase.
+- Explica a los usuarios qué pueden esperar. Los usuarios cuyo hash se haya importado conservan su contraseña. Los demás necesitan restablecerla. Los segundos factores no se exportan, así que los usuarios vuelven a registrarlos.
+- Limpia el ensayo. Elimina el proyecto de pruebas, o borra sus usuarios en **Authentication → Users**.
+
+## Ver también
+
+- [Exportar usuarios de Ory Kratos](/es/docs/iamigrate/guides/export/kratos/)
+- [Importar usuarios en Firebase](/es/docs/iamigrate/guides/import/firebase/)
+- Referencias de [`export`](/es/docs/iamigrate/reference/cli/export/), [`validate`](/es/docs/iamigrate/reference/cli/validate/) y [`map`](/es/docs/iamigrate/reference/cli/map/)
+- [`import firebase`](/es/docs/iamigrate/reference/cli/import-firebase/) y [`diff firebase`](/es/docs/iamigrate/reference/cli/diff-firebase/)
+- [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/)

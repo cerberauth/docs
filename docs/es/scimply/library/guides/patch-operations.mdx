@@ -1,0 +1,68 @@
+---
+title: Operaciones PATCH
+description: Actualiza parcialmente recursos SCIM con la semántica PATCH de la RFC 7644 §3.5.2.
+---
+
+scimply implementa la especificación PATCH completa de la RFC 7644 §3.5.2 con atomicidad: o todas las operaciones tienen éxito o no se aplica ninguna.
+
+## Formato de la solicitud
+
+```http
+PATCH /scim/v2/Users/123
+Content-Type: application/scim+json
+Authorization: Bearer <token>
+
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+  "Operations": [
+    { "op": "replace", "path": "active", "value": false },
+    { "op": "add", "path": "emails", "value": [{ "type": "home", "value": "home@example.com" }] },
+    { "op": "remove", "path": "phoneNumbers[type eq \"fax\"]" }
+  ]
+}
+```
+
+## Operaciones
+
+### `add`
+
+Añade un valor a un atributo simple o multivaluado.
+
+```json
+{ "op": "add", "path": "nickName", "value": "Babs" }
+{ "op": "add", "path": "emails", "value": [{ "type": "other", "value": "other@example.com" }] }
+```
+
+Sin `path`, combina el objeto `value` con el recurso:
+
+```json
+{ "op": "add", "value": { "nickName": "Babs", "active": true } }
+```
+
+### `replace`
+
+Sustituye un atributo concreto o un elemento filtrado de un atributo multivaluado.
+
+```json
+{ "op": "replace", "path": "active", "value": false }
+{ "op": "replace", "path": "name.familyName", "value": "Jensen" }
+{ "op": "replace", "path": "emails[type eq \"work\"].value", "value": "work@example.com" }
+```
+
+### `remove`
+
+Elimina un atributo o un elemento filtrado de un atributo multivaluado.
+
+```json
+{ "op": "remove", "path": "nickName" }
+{ "op": "remove", "path": "emails[type eq \"home\"]" }
+{ "op": "remove", "path": "members[value eq \"user-456\"]" }
+```
+
+## Atomicidad
+
+Todas las operaciones de una misma solicitud PATCH se aplican de forma atómica. Si falla alguna (por ejemplo, por una ruta no válida o un tipo que no coincide), ninguna surte efecto y el almacén devuelve el recurso original sin cambios.
+
+## Implementación en el almacén
+
+El paquete `resource` resuelve las operaciones PATCH antes de que lleguen al almacén. El almacén recibe un `[]resource.PatchOp` ya calculado y es responsable de aplicarlo de forma transaccional. El almacén en memoria integrado aplica todas las operaciones atómicamente en memoria. Los conectores SQL y MongoDB envuelven las operaciones en una transacción.

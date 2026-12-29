@@ -1,0 +1,42 @@
+---
+title: "Definición OpenAPI descubrible"
+description: "La API publica su definición OpenAPI (Swagger) en una ruta conocida que cualquiera puede descargar."
+vulnerability:
+  finding: "discoverable-openapi"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.discoverable_openapi"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["openapi","information-disclosure"]
+---
+Una definición OpenAPI servida en una ruta como `/openapi.json` o `/swagger.json` documenta todas las operaciones, parámetros y esquemas de la API. Es útil para los consumidores, pero en una API que no está pensada para ser pública entrega al atacante un mapa completo de la superficie de ataque.
+
+## Ejemplo
+
+La definición se publica en una ruta que todos los escáneres prueban:
+
+```bash
+$ curl -s https://api.example.com/openapi.json | head
+{ "openapi": "3.0.3", "paths": { "/admin/users": { "delete": { ... } } } }
+# also tried: /swagger.json, /v3/api-docs, /api-docs, /swagger-ui/
+```
+
+## ¿Cuál es el impacto?
+
+El reconocimiento se vuelve trivial: las operaciones ocultas o internas, los nombres de parámetros y los modelos de datos aparecen en un solo archivo.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+El escaneo de descubrimiento `discover.well_known_paths` busca definiciones OpenAPI y otras rutas habituales. Se ejecuta con `vulnapi discover` y puede incluirse en los comandos de escaneo.
+
+```bash
+vulnapi discover api [url]
+```
+
+## ¿Cómo remediarla?
+
+Publica la definición solo cuando la API deba documentarse públicamente. En caso contrario, quítala de producción o exige autenticación, y asegúrate de que las operaciones no documentadas estén protegidas como las demás.

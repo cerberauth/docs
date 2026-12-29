@@ -1,0 +1,106 @@
+---
+title: "JWT con firma nula"
+description: "La vulnerabilidad de firma nula en JWT se produce cuando un JSON Web Token (JWT) carece de la parte de la firma, lo que permite a los atacantes manipular el contenido del token."
+vulnerability:
+  finding: "jwt-null-signature"
+  severity: "Critical"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-327: Use of a Broken or Risky Cryptographic Algorithm","href":"https://cwe.mitre.org/data/definitions/327.html"},{"text":"CWE-345: Insufficient Verification of Data Authenticity","href":"https://cwe.mitre.org/data/definitions/345.html"}]
+  capec: [{"text":"CAPEC-475: Signature Spoofing by Improper Validation","href":"https://capec.mitre.org/data/definitions/475.html"}]
+  cves: [{"text":"CVE-2020-28042","href":"https://www.cve.org/CVERecord?id=CVE-2020-28042"}]
+  checks: {"vulnapi":["jwt.null_signature"],"jwtop":["jwt.null_signature"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","signature-verification"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+La vulnerabilidad "JWT Null Signature" se produce cuando un JSON Web Token (JWT) carece de la parte de la firma, lo que permite a los atacantes manipular el contenido del token y puede provocar accesos no autorizados y manipulación de datos.
+
+Esta vulnerabilidad es parecida a la de "JWT Blank Secret", pero en este caso el token no tiene parte de firma, lo que facilita a los atacantes manipular su contenido.
+
+## Ejemplo
+
+Este es un JWT válido firmado con el algoritmo RS512:
+
+```bash
+eyJhbGciOiJSUzUxMiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiaWF0IjoxNTE2MjM5MDIyfQ.MnECRBSUQEi8GjiAyWHPhPhhpzCiMLldkq-N_VS-iwI08c4xEVUhT1Xrx9kNGuwusiQuLI3AOBTPwtbdaasQDCOpF0nxxQNKkufJYFds61ooFZfXCuRyXe1yGnXPRzTfgr5YVe9-T8_JDccx5JP70d9hoO4DU4GNYQMvrOQl4xu8DEyyDT2hsjyTbrodVhrV9znMfEBCsYPPLI-Q-HYLquGThPdJe2kBNA-CiLRV6Mwzji67cTd_4P_oUHKXsAxMqVpo-xC2xiVpO2P9X1__uXrRrfiNFUur4B71UMgGYJ2z_cQqwFfSXz9glBIf_-BJU10Rkmyo2ew862d7WsHx8g
+```
+
+Este JWT decodificado contiene las siguientes partes:
+
+```json
+{
+  "alg": "RS512",
+  "typ": "JWT"
+}
+```
+
+```json
+{
+  "sub": "1234567890",
+  "iat": 1516239022
+}
+```
+
+El siguiente JWT tiene la firma eliminada (ataque de firma nula):
+
+```bash
+eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJleHAiOjE3MjkxNTU4MDksImlhdCI6MTcyOTE1MjIwOSwibmFtZSI6IkpvaG4gRG9lIiwic3ViIjoiMmNiMzA3YmEtYmI0Ni00MTk0LTg1NGYtNDc3NDA0NmQ5YzliIn0.
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Si quieres probar solo la vulnerabilidad "JWT Null Signature", puedes usar el siguiente comando:
+
+<Tabs>
+  <TabItem label="cURL">
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans jwt.null_signature
+```
+  </TabItem>
+  <TabItem label="OpenAPI">
+```bash
+echo "eyJhbGciOiJSUzUxMiI..." | vulnapi scan openapi [OpenAPI_Path_Or_URL] --scans jwt.null_signature --token-stdin
+```
+  </TabItem>
+  <TabItem label="GraphQL">
+```bash
+vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans jwt.null_signature [url]
+```
+  </TabItem>
+</Tabs>
+
+VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con JWTop
+
+Si quieres probar si tu servidor es vulnerable a la vulnerabilidad "JWT Null Signature", puedes usar el comando `crack`:
+
+```bash
+jwtop crack [token] --url [url]
+```
+
+Para generar un token con firma nula, usa el comando `exploit nullsig`:
+
+```bash
+jwtop exploit nullsig [token]
+```
+
+## ¿Cuál es el impacto?
+
+Firmar un JWT con una firma nula tiene un impacto importante en la seguridad del token. Una firma nula significa que no hay ninguna parte de firma, lo que lo hace vulnerable a la manipulación y al acceso no autorizado.
+
+Manipulando el contenido del token, los atacantes pueden obtener acceso no autorizado a datos sensibles, suplantar usuarios y realizar otras actividades maliciosas.
+
+## ¿Cómo remediarla?
+
+Para remediar la vulnerabilidad "JWT Null Signature", debes asegurarte de que todos los JWT se verifiquen con una firma válida antes de procesarlos.
+
+Estas son algunas buenas prácticas:
+- Usa siempre un algoritmo criptográfico robusto como HS512, RS512 o EdDSA para firmar los JWT.
+- Asegúrate de que la clave secreta usada para firmar los JWT se guarde de forma segura y no quede expuesta a usuarios no autorizados.
+- Implementa una validación y un saneamiento adecuados de la entrada para impedir que los atacantes inyecten contenido malicioso en los JWT.
+- Vigila y audita periódicamente los JWT para detectar accesos no autorizados o intentos de manipulación.

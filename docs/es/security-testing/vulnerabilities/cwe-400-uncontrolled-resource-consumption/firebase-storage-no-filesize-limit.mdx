@@ -1,0 +1,51 @@
+---
+title: "Firebase Cloud Storage: sin límite de tamaño de archivo"
+description: "Se acepta una única subida de tamaño limitado (1 MB, no ilimitada) donde se esperaba un límite pequeño, lo que indica que las reglas de Storage no restringen el tamaño de los objetos — un vector de DoS de almacenamiento y costes. Solo en modo agresivo; el objeto se borra de inmediato."
+vulnerability:
+  finding: "storage-no-filesize-limit"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  capec: [{"text":"CAPEC-125: Flooding","href":"https://capec.mitre.org/data/definitions/125.html"}]
+  checks: {"baasguard":["firebase.storage.no_filesize_limit"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["firebase","cloud-storage","denial-of-service"]
+---
+Se acepta una única subida de tamaño limitado (1 MB, no ilimitada) donde se esperaba un límite pequeño, lo que indica que las reglas de Storage no restringen el tamaño de los objetos — un vector de DoS de almacenamiento y costes. Solo en modo agresivo; el objeto se borra de inmediato.
+
+## Ejemplo
+
+Las reglas aceptan una subida de cualquier tamaño:
+
+```bash
+dd if=/dev/zero bs=1M count=1000 | curl -X POST ".../o?name=users%2F<uid>%2Fbig.bin" \
+  -H "Authorization: Firebase <id-token>" --data-binary @-
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Cloud Storage for Firebase:
+
+```bash
+baasguard scan --storage-bucket <project-id>.appspot.com --aggressive
+```
+
+Esta comprobación envía cargas intrusivas y limitadas, y solo se ejecuta con `--aggressive`. Los datos canario que escribe se borran después, salvo que se defina `--no-cleanup`.
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Una sola cuenta puede llenar el bucket e inflar los costes de almacenamiento y ancho de banda, lo que es un ataque de denial-of-wallet.
+
+## ¿Cómo remediarla?
+
+Define un tamaño máximo en las reglas y añade cuotas por usuario, con alertas de presupuesto.
+
+```txt
+allow write: if request.auth.uid == userId
+             && request.resource.size < 10 * 1024 * 1024;
+```

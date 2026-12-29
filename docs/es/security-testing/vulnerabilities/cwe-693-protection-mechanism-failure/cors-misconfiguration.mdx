@@ -1,0 +1,64 @@
+---
+title: "Configuración incorrecta de CORS"
+description: "Cabeceras de Cross-Origin Resource Sharing que reflejan orígenes arbitrarios, permiten credenciales con un comodín, aceptan el origen null o faltan en una API."
+vulnerability:
+  finding: "cors-misconfiguration"
+  severity: "High"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"},{"text":"CWE-346: Origin Validation Error","href":"https://cwe.mitre.org/data/definitions/346.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_wildcard"],"proxyaudit":["proxy.headers.cors"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cors"]
+---
+CORS indica a los navegadores qué orígenes pueden leer las respuestas de un servidor. Una política permisiva permite que un sitio web malicioso, visitado por un usuario autenticado, lea de la API los datos de ese usuario.
+
+## Ejemplo
+
+La API refleja cualquier origen y permite credenciales, así que un sitio malicioso puede leer la respuesta de un visitante con sesión iniciada:
+
+```http
+GET /api/me HTTP/1.1
+Origin: https://evil.example
+Cookie: session=<victim>
+
+HTTP/1.1 200 OK
+Access-Control-Allow-Origin: https://evil.example
+Access-Control-Allow-Credentials: true
+```
+
+## ¿Cuál es el impacto?
+
+El caso más grave es un `Origin` arbitrario reflejado en `Access-Control-Allow-Origin` junto con `Access-Control-Allow-Credentials: true`. Entonces cualquier sitio web puede enviar peticiones con credenciales y leer las respuestas. Las cabeceras CORS ausentes o con comodín son informativas.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI notifica como Informativas la falta de la cabecera `Access-Control-Allow-Origin` y una permisiva, y como Alta un `Origin` arbitrario reflejado con `Access-Control-Allow-Credentials: true`. Forman parte del escaneo `misconfiguration.http_headers`; la reflexión tiene su propio ID, `misconfiguration.http_headers_cors_origin_reflection`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Con ProxyAudit
+
+Envía peticiones entre orígenes a una lista fija de rutas habituales de API y de cuentas con un `Origin` falsificado (un origen marcador controlado por el atacante y el origen literal `null`) más una petición preflight `OPTIONS`, e inspecciona directamente las cabeceras de respuesta `Access-Control-*`. Marca:
+
+- un `Origin` arbitrario reflejado en `Access-Control-Allow-Origin` combinado con `Access-Control-Allow-Credentials: true`,
+- un comodín `Access-Control-Allow-Origin: *` combinado con `Access-Control-Allow-Credentials: true`,
+- que se acepte el origen literal `null`,
+- un preflight que conceda acceso con credenciales a un origen arbitrario,
+- un `Access-Control-Max-Age` superior al tiempo que cualquiera de los principales navegadores cachea un preflight (2 horas).
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Valida `Origin` contra una lista explícita de permitidos y nunca lo reflejes literalmente. Nunca combines un origen comodín con `Access-Control-Allow-Credentials: true`, nunca trates `null` como un origen válido y da a `Access-Control-Max-Age` un valor corto elegido a conciencia.
+
+## Referencias
+
+- [MDN: Cross-Origin Resource Sharing](https://developer.mozilla.org/en-US/docs/Web/HTTP/CORS)

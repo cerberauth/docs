@@ -1,0 +1,159 @@
+---
+title: Opciones del servidor
+description: Todas las opciones funcionales WithX para configurar un servidor scimply.
+---
+
+`server.New` acepta cero o más valores `Option`. Todas las opciones son opcionales salvo `WithStore` y `WithSchemaRegistry`.
+
+## Obligatorias
+
+### `WithStore(s store.ResourceStore)`
+
+Define el backend de persistencia. Debe implementar `store.ResourceStore`.
+
+```go
+server.WithStore(store.NewMemoryStore())
+```
+
+### `WithSchemaRegistry(reg *schema.Registry)`
+
+Define el registro de esquemas que determina qué tipos de recurso se exponen.
+
+```go
+reg := schema.NewRegistry()
+reg.RegisterDefaults()
+server.WithSchemaRegistry(reg)
+```
+
+## Enrutamiento
+
+### `WithBasePath(path string)`
+
+Monta todos los endpoints SCIM bajo un prefijo de URL. Se eliminan las barras finales.
+
+```go
+server.WithBasePath("/scim/v2")
+// Exposes: /scim/v2/Users, /scim/v2/Groups, /scim/v2/ServiceProviderConfig, ...
+```
+
+Predeterminado: sin prefijo (endpoints en `/Users`, `/Groups`, etc.).
+
+### `WithBaseURL(baseURL string)`
+
+URL absoluta pública de la raíz SCIM, que se usa en las cabeceras `Location` y en `meta.location`. Defínela en producción: de lo contrario, las ubicaciones se construyen con la cabecera `Host` de la solicitud, que controlan los clientes y que detrás de un proxy inverso suele ser incorrecta.
+
+```go
+server.WithBaseURL("https://idp.example.com/scim/v2")
+```
+
+## Autenticación
+
+### `WithBearerTokens(tokens ...string)`
+
+Acepta las solicitudes que lleven cualquiera de los bearer tokens estáticos indicados. Los tokens se comparan en tiempo constante.
+
+```go
+server.WithBearerTokens(os.Getenv("SCIM_TOKEN"))
+```
+
+### `WithBearerTokenAuth(fn func(token string) (bool, error))`
+
+Valida los bearer tokens con una función propia. `fn` recibe el token sin el prefijo `Bearer `. Usa una comparación en tiempo constante (`crypto/subtle`) al comprobar secretos.
+
+```go
+server.WithBearerTokenAuth(func(token string) (bool, error) {
+    return lookupToken(ctx, token)
+})
+```
+
+### `WithAuthFunc(fn AuthFunc)`
+
+Hook de autenticación de bajo nivel: recibe el `*http.Request` completo. Úsalo para cabeceras con claves de API, mTLS o cualquier esquema que necesite acceder a la solicitud más allá de la cabecera Authorization.
+
+```go
+server.WithAuthFunc(func(r *http.Request) (bool, error) {
+    return r.Header.Get("X-Api-Key") == "secret", nil
+})
+```
+
+## Contraseñas
+
+Los atributos declarados con `returned: "never"` (como `password`) nunca se incluyen en las respuestas.
+
+### `WithPasswordHasher(fn PasswordHasher)`
+
+Calcula el hash del atributo `password` antes de que llegue al almacén en las operaciones de creación, sustitución y patch, para que no se persistan contraseñas en texto plano.
+
+```go
+server.WithPasswordHasher(func(ctx context.Context, password string) (string, error) {
+    h, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+    return string(h), err
+})
+```
+
+## Paginación
+
+### `WithDefaultPageSize(n int)`
+
+Define el tamaño de página que se usa cuando el cliente no indica `count`. Predeterminado: `100`.
+
+### `WithMaxPageSize(n int)`
+
+Limita el tamaño de página, pida lo que pida el cliente. Predeterminado: `1000`.
+
+## Bulk
+
+### `WithMaxBulkOps(n int)`
+
+Número máximo de operaciones permitidas en una sola solicitud `POST /Bulk`. Predeterminado: `1000`.
+
+### `WithMaxBulkPayloadSize(n int64)`
+
+Tamaño máximo en bytes del cuerpo de una solicitud `POST /Bulk`, que se anuncia como `bulk.maxPayloadSize`. Las solicitudes mayores se rechazan con `413`. Predeterminado: `1048576`.
+
+Las operaciones bulk solo pueden dirigirse a endpoints de recursos (`/Users`, `/Users/{id}`); las rutas anidadas de `/Bulk`, de descubrimiento y `.search` se rechazan con `400 invalidPath`.
+
+## Límites de las solicitudes
+
+### `WithMaxBodySize(n int64)`
+
+Tamaño máximo en bytes del cuerpo de las solicitudes que no son bulk. Las solicitudes mayores se rechazan con `413`. Predeterminado: `1048576`.
+
+## Registros
+
+### `WithLogger(l *slog.Logger)`
+
+Define el logger estructurado que se usa para los registros de solicitudes. Predeterminado: `slog.Default()`.
+
+```go
+server.WithLogger(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+```
+
+### `WithAuditLogger(l audit.Logger)`
+
+Define el logger de auditoría de las modificaciones SCIM (crear, sustituir, patch, eliminar). El paquete `audit` proporciona `audit.NewJSONLogger(w)` y `audit.Noop()`.
+
+```go
+import "github.com/cerberauth/scimply/audit"
+
+server.WithAuditLogger(audit.NewJSONLogger(os.Stdout))
+```
+
+Predeterminado: `audit.Noop()`.
+
+## Descubrimiento
+
+### `WithServiceProviderConfig(spc *schema.ServiceProviderConfig)`
+
+Sustituye el `ServiceProviderConfig` que devuelve el endpoint de descubrimiento. De forma predeterminada, el servidor genera uno que refleja sus capacidades reales.
+
+```go
+server.WithServiceProviderConfig(&schema.ServiceProviderConfig{
+    Patch:          schema.Supported{Supported: true},
+    Bulk:           schema.BulkConfig{Supported: false},
+    Filter:         schema.FilterConfig{Supported: true, MaxResults: 200},
+    ChangePassword: schema.Supported{Supported: false},
+    Sort:           schema.Supported{Supported: true},
+    ETag:           schema.Supported{Supported: true},
+})
+```

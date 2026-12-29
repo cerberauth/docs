@@ -1,0 +1,171 @@
+---
+title: Descubrimiento de recursos
+description: Descubre y escanea varios recursos por objetivo
+sidebar:
+  order: 2
+---
+
+## Visión general
+
+El descubrimiento de recursos te permite:
+1. Descubrir recursos en una comprobación global (p. ej., enumerar todos los endpoints de la API)
+2. Repartir comprobaciones por recurso para validar cada uno de forma independiente
+3. Paralelizar la validación entre recursos
+
+## Descubrir recursos
+
+Una comprobación global emite objetos `Resource`:
+
+```go
+checkDiscoverEndpoints := harnessx.Check{
+  ID:    "discover-endpoints",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // Fetch API spec or crawl the service
+    endpoints := []harnessx.Resource{
+      {
+        ID:   "/api/users",
+        Type: "endpoint",
+        Metadata: map[string]any{
+          "method": "GET",
+        },
+      },
+      {
+        ID:   "/api/posts",
+        Type: "endpoint",
+        Metadata: map[string]any{
+          "method": "GET",
+        },
+      },
+    }
+
+    return harnessx.Result{
+      Passed:    true,
+      Resources: endpoints,
+    }, nil
+  },
+}
+```
+
+## Validar por recurso
+
+Una comprobación por recurso se ejecuta una vez para cada recurso:
+
+```go
+checkValidateEndpoint := harnessx.Check{
+  ID:        "validate-endpoint",
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"discover-endpoints"},
+  RunResource: func(ctx context.Context, target harnessx.Target, res harnessx.Resource) (harnessx.Result, error) {
+    // res is one endpoint from discovery
+    method := res.Metadata["method"].(string)
+    endpoint := res.ID
+
+    // Validate this endpoint
+    // e.g., check for authentication, rate limiting, CORS headers
+
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+## Ejecución paralela por recurso
+
+El motor reparte en paralelo las comprobaciones por recurso:
+
+```go
+//  discover-endpoints (global) → 2 endpoints
+//  ↓
+//  validate-endpoint (per-resource) → runs 2x in parallel (bounded by MaxResourceConcurrency)
+```
+
+La concurrencia se controla con:
+
+```go
+engine := harnessx.New(
+  harnessx.WithMaxResourceConcurrency(5),  // Max 5 per-resource checks at once
+)
+```
+
+## Listas de recursos vacías
+
+Si una comprobación de descubrimiento no encuentra recursos, las comprobaciones por recurso que dependen de ella se omiten, con `Result.SkipReason` establecido en `"no resources discovered"`:
+
+```go
+if discovery returns Resources: []Resource{} {
+  // Per-resource checks are skipped
+  // Result.Skipped = true, Result.SkipReason = "no resources discovered"
+}
+```
+
+Una comprobación por recurso sin `DependsOn` nunca puede ver un recurso, porque los recursos solo los descubren los niveles anteriores. Siempre se omite, y su `SkipReason` lo indica.
+
+## Patrones habituales
+
+### Descubrimiento en varios niveles
+
+```go
+// Level 0: Discover services
+checkDiscoverServices := harnessx.Check{
+  ID:    "discover-services",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    return harnessx.Result{
+      Passed: true,
+      Resources: []harnessx.Resource{
+        {ID: "service-a"},
+        {ID: "service-b"},
+      },
+    }, nil
+  },
+}
+
+// Level 1: Validate each service (per-resource check)
+checkValidateService := harnessx.Check{
+  ID:        "validate-service",
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"discover-services"},
+  RunResource: func(ctx context.Context, target harnessx.Target, res harnessx.Resource) (harnessx.Result, error) {
+    service := res.ID
+    // Validate service
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+
+// Level 2: For each service, discover its endpoints
+checkDiscoverEndpoints := harnessx.Check{
+  ID:        "discover-endpoints",
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"validate-service"},
+  RunResource: func(ctx context.Context, target harnessx.Target, res harnessx.Resource) (harnessx.Result, error) {
+    service := res.ID
+    // Discover endpoints in this service
+    return harnessx.Result{
+      Passed: true,
+      Resources: []harnessx.Resource{
+        {ID: service + ":/api/users"},
+        {ID: service + ":/api/posts"},
+      },
+    }, nil
+  },
+}
+
+// Level 3: Validate each endpoint
+checkValidateEndpoint := harnessx.Check{
+  ID:        "validate-endpoint",
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"discover-endpoints"},
+  RunResource: func(ctx context.Context, target harnessx.Target, res harnessx.Resource) (harnessx.Result, error) {
+    endpoint := res.ID
+    // Validate endpoint
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+## Buenas prácticas
+
+- Mantén rápidas las comprobaciones de descubrimiento (están en la ruta crítica)
+- Incluye en los recursos suficientes metadatos para que los usen las comprobaciones posteriores
+- Usa los ID de recurso de forma coherente (p. ej., usa siempre la ruta completa o siempre la relativa)
+- Prueba con 0 recursos para asegurarte de que las comprobaciones por recurso manejan bien el caso vacío

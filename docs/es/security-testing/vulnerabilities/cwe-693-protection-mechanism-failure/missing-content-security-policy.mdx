@@ -1,0 +1,54 @@
+---
+title: "Falta la cabecera Content-Security-Policy"
+description: "La respuesta no tiene ninguna cabecera Content-Security-Policy que restrinja desde dónde se pueden cargar scripts, estilos y otros recursos."
+vulnerability:
+  finding: "missing-content-security-policy"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_csp_missing"],"proxyaudit":["proxy.headers.csp"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers"]
+---
+Una Content-Security-Policy indica al navegador en qué fuentes de scripts, estilos, marcos y otros recursos puede confiar. Sin ella, el navegador ejecuta todo lo que contenga la página.
+
+## Ejemplo
+
+Sin una política, un script inyectado se ejecuta con los mismos derechos que la página:
+
+```http
+HTTP/2 200
+content-type: text/html
+# missing: content-security-policy: default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'
+```
+
+## ¿Cuál es el impacto?
+
+Una política limita el daño del cross-site scripting y de la inyección de contenido. Sin ella, basta un solo fallo de inyección para que un atacante ejecute scripts arbitrarios en la sesión del usuario.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+El escaneo `misconfiguration.http_headers` notifica la falta de la cabecera `Content-Security-Policy`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Con ProxyAudit
+
+Comprueba la presencia de una cabecera `Content-Security-Policy`.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Añade una `Content-Security-Policy` que restrinja las fuentes de scripts, estilos y recursos a lo que la aplicación necesita realmente. Empieza en modo solo informe para ver qué se rompe y después aplícala.
+
+## Referencias
+
+- [MDN: Content-Security-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP)

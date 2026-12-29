@@ -1,0 +1,50 @@
+---
+title: "Falta la cabecera Strict-Transport-Security"
+description: "La respuesta no define una cabecera Strict-Transport-Security, o define una débil, así que los navegadores no recuerdan que deben usar solo HTTPS."
+vulnerability:
+  finding: "missing-hsts"
+  severity: "Info"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"},{"text":"CWE-319: Cleartext Transmission of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/319.html"}]
+  checks: {"vulnapi":["misconfiguration.http_headers_hsts_missing"],"proxyaudit":["proxy.tls.hsts"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["security-headers","tls"]
+---
+HTTP Strict Transport Security (HSTS) indica al navegador que contacte con un host solo por HTTPS durante un periodo determinado. Sin él, un usuario que escriba una URL `http://` o siga un enlace antiguo puede ser interceptado antes de la redirección a HTTPS.
+
+## Ejemplo
+
+Una respuesta sin `Strict-Transport-Security` permite a un atacante en la red degradar la primera petición a HTTP:
+
+```http
+HTTP/2 200
+content-type: text/html
+# missing: strict-transport-security: max-age=63072000; includeSubDomains; preload
+```
+
+## ¿Cuál es el impacto?
+
+Reduce el riesgo de ataques de degradación de protocolo y de secuestro de cookies en redes no fiables. El hallazgo es informativo: merece la pena corregirlo, pero no es explotable por sí solo.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+El escaneo `misconfiguration.http_headers` notifica `HSTS Header Not Set`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers
+```
+
+### Con ProxyAudit
+
+La comprobación `proxy.tls.hsts` verifica que la cabecera `Strict-Transport-Security` tenga un `max-age` de al menos 180 días, `includeSubDomains` y `preload`. Forma parte de las [comprobaciones TLS](/es/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/tls/) de ProxyAudit.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Redirige HTTP a HTTPS y envía `Strict-Transport-Security: max-age=31536000; includeSubDomains` en las respuestas HTTPS. Añade `preload` solo cuando todos los subdominios se sirvan por HTTPS.

@@ -1,0 +1,120 @@
+---
+title: Buenas prácticas de seguridad con JWT
+description: Buenas prácticas para implementar de forma segura JSON Web Tokens (JWT) en tus API.
+---
+
+Los JSON Web Tokens (JWT) se usan de forma generalizada para la autenticación y la autorización en las API. Cuando se implementan mal, se convierten en una superficie de ataque de severidad alta. Esta guía recoge las buenas prácticas más importantes y enlaza cada punto con el escaneo de VulnAPI correspondiente.
+
+## Usa algoritmos de firma robustos
+
+Prefiere algoritmos asimétricos (RS256, ES256) en sistemas distribuidos donde varios servicios verifican tokens pero solo uno los emite. Así la clave privada nunca sale del emisor.
+
+- **Recomendados**: RS256, RS384, RS512, ES256, ES384
+- **Aceptables en sistemas de un solo servicio**: HS256, HS384, HS512 (con un secreto robusto; ver más abajo)
+- **No usar nunca**: `alg: none` en producción
+
+Usar `alg: none` elimina toda protección criptográfica y hace que falsificar tokens sea trivial. VulnAPI lo detecta con el escaneo [`jwt.alg_none`](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-alg-none/).
+
+## Usa un secreto aleatorio de al menos 256 bits para HMAC
+
+Cuando uses algoritmos HMAC (HS256/HS384/HS512), la clave secreta debe ser:
+
+- Datos aleatorios criptográficamente seguros de al menos 256 bits (32 bytes)
+- Ni una palabra de diccionario, ni un valor predeterminado conocido, ni una cadena adivinable
+- No una cadena vacía
+
+Los escaneos [`jwt.blank_secret`](/es/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-blank-secret/) y [`jwt.weak_secret`](/es/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-weak-secret/) detectan los tokens firmados con secretos vacíos o débiles.
+
+```bash
+# Generate a secure 256-bit secret (Linux/macOS)
+openssl rand -base64 32
+```
+
+## Verifica siempre las firmas en el servidor
+
+Nunca confíes en un JWT sin verificar su firma con la clave correcta. Omitir la verificación de la firma es uno de los errores de implementación más peligrosos.
+
+VulnAPI lo detecta con el escaneo [`jwt.not_verified`](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-not-verified/) (CVSS 9.3).
+
+```python
+# Python example using PyJWT — always pass algorithms explicitly
+import jwt
+payload = jwt.decode(token, public_key, algorithms=["RS256"])
+```
+
+## Rechaza los tokens sin firma
+
+Algunas bibliotecas de JWT aceptan tokens cuyo segmento de firma está vacío (firma nula). Configura siempre tu biblioteca para exigir una firma válida y no vacía.
+
+VulnAPI lo detecta con el escaneo [`jwt.null_signature`](/es/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/jwt-null-signature/).
+
+## Nunca obtengas claves a partir de la cabecera del token
+
+La clave de verificación debe proceder de la configuración del servidor, nunca del propio token. Un atacante controla todas las cabeceras, así que confiar en `jwk`, `jku`, `x5c` o `x5u` le permite firmar con una clave generada por él. Si necesitas rotar claves, resuelve `kid` contra un conjunto de claves de confianza en el servidor y, cuando la obtención dinámica sea inevitable, valida `jku`/`x5u` contra una lista estricta de URL conocidas permitidas.
+
+VulnAPI detecta estos casos con los escaneos [`jwt.jwk_injection`](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-jwk-injection/), [`jwt.jku_injection`](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-jku-injection/), [`jwt.x5c_injection`](/es/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/jwt-x5c-injection/) y [`jwt.x5u_injection`](/es/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/jwt-x5u-injection/).
+
+## Impón una única familia de algoritmos esperada
+
+Fija exactamente los algoritmos que esperas. Aceptar la cabecera `alg` del token habilita el ataque de [confusión de algoritmos](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-algorithm-confusion/) (un token asimétrico vuelto a firmar como HMAC con la clave pública) y, en verificadores ECDSA sobre entornos de ejecución vulnerables, el ataque de [firma psíquica](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-psychic-signature/) (CVE-2022-21449).
+
+VulnAPI detecta estos casos con los escaneos [`jwt.hmac_confusion`](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-algorithm-confusion/) y [`jwt.psychic_signature`](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/jwt-psychic-signature/).
+
+## Valida los claims estándar
+
+Después de verificar la firma, valida estos claims antes de confiar en cualquier dato del payload:
+
+| Claim | Descripción | Acción |
+|-------|-------------|--------|
+| `iss` | Emisor: quién creó el token | Rechazar si no procede de un emisor de confianza |
+| `aud` | Audiencia: a quién va dirigido el token | Rechazar si tu servicio no es la audiencia prevista |
+| `exp` | Momento de expiración | Rechazar si la hora actual es posterior a `exp` |
+| `nbf` | No antes de | Rechazar si la hora actual es anterior a `nbf` |
+| `sub` | Sujeto: a quién representa el token | Comprobar que el usuario aún existe y está activo |
+
+No validar `iss` y `aud` permite [ataques de retransmisión entre servicios](/es/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/jwt-cross-service-relay-attack/).
+
+VulnAPI detecta los servidores que omiten la validación de `exp` con el escaneo [`jwt.timestamp_tampering`](/es/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-timestamp-tampering/), que se ejecuta con tokens HMAC una vez que se conoce el secreto de firma (descifrado por `jwt.weak_secret` o indicado con `--jwt-secret`).
+
+## Valida los tipos y longitudes de los claims antes de usarlos
+
+No des por hecho que un claim que esperas que sea una cadena corta realmente lo es: un claim decodificado y pasado directamente a la lógica de la aplicación (una plantilla, una consulta SQL, un comando de shell) sin comprobar su tipo o longitud puede tumbar el servidor, filtrar una traza de pila o permitir una inyección si llega con un tipo inesperado, como una cadena desmesurada o como `null`.
+
+VulnAPI lo detecta con el escaneo [`jwt.fuzz`](/es/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/jwt-claim-fuzzing/), que muta cada claim y señala las respuestas que difieren de la referencia.
+
+## Usa tokens de vida corta con rotación de refresh tokens
+
+Los tokens de acceso de vida corta limitan el daño que puede causar un token robado:
+
+- **Tokens de acceso**: de 5 a 15 minutos
+- **Refresh tokens**: de horas a días, de un solo uso (rótalos en cada uso)
+
+Rota los refresh tokens en cada uso para detectar el robo de tokens (si se presenta un refresh token ya usado, revoca la sesión completa).
+
+## Nunca uses `alg: none` en producción
+
+La especificación de JWT permite `alg: none` para tokens no protegidos (por ejemplo, mensajes intercambiados localmente). Ningún endpoint de API en producción debe aceptarlo jamás.
+
+Refuerza tu biblioteca de JWT para que rechace `none` explícitamente:
+
+```go
+// Go example using golang-jwt
+token, err := jwt.Parse(tokenString, keyFunc, jwt.WithValidMethods([]string{"RS256", "ES256"}))
+```
+
+## Almacena los tokens de forma segura en el cliente
+
+| Almacenamiento | Riesgo de XSS | Riesgo de CSRF | Recomendación |
+|---------|----------|-----------|----------------|
+| `localStorage` | Alto (legible desde JS) | Ninguno | Evitar para tokens sensibles |
+| `sessionStorage` | Alto (legible desde JS) | Ninguno | Evitar para tokens sensibles |
+| Cookie `HttpOnly` | Ninguno (no legible desde JS) | Medio (mitigar con SameSite) | **Preferida** |
+| Memoria (variable de JS) | Bajo | Ninguno | Aceptable para SPA |
+
+En aplicaciones web, prefiere cookies `HttpOnly; Secure; SameSite=Strict`. Consulta [Configuración incorrecta de cookies HTTP](/es/docs/security-testing/vulnerabilities/cwe-16-configuration/http-cookies/) para ver las comprobaciones relacionadas.
+
+## Referencias
+
+- [OWASP JWT Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_for_Java_Cheat_Sheet.html)
+- [RFC 7519 — JSON Web Token](https://datatracker.ietf.org/doc/html/rfc7519)
+- [Auth0 — JWT Best Practices](https://auth0.com/docs/secure/tokens/token-best-practices)

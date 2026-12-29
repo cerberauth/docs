@@ -1,0 +1,66 @@
+---
+title: Inspeccionar un JWT desconocido
+description: Decodifica y lee la cabecera y los claims de un JWT sin necesitar la clave de firma.
+---
+
+Cuando recibes un JWT de un servicio de terceros, de un registro o de una sesión de depuración, a menudo quieres leer su contenido antes de tener la clave de firma o de conocer el algoritmo. `jwtop decode` lo hace sin ningún material criptográfico.
+
+## Con la CLI
+
+```sh
+jwtop decode <token>
+```
+
+Ejemplo: inspeccionar un token a partir de una variable de entorno:
+
+```sh
+jwtop decode $ACCESS_TOKEN
+```
+
+Salida:
+
+```
+Header:
+{
+  "alg": "RS256",  // Algorithm — how the token is signed (or "none")
+  "typ": "JWT",  // Type — media type of the token, typically "JWT"
+  "kid": "abc123"  // Key ID — hints which key was used to sign the token
+}
+
+Claims:
+{
+  "sub": "user-42",  // Subject — the principal the token is about
+  "iss": "https://auth.example.com",  // Issuer — who created and signed the token
+  "aud": "api.example.com",  // Audience — intended recipient(s) of the token
+  "exp": 1740000000,  // Expiration Time — token must be rejected after this time — 2025-02-19T22:40:00Z (some time ago)
+  "iat": 1739996400,  // Issued At — when the token was created — 2025-02-19T21:40:00Z (some time ago)
+  "roles": ["admin", "editor"]
+}
+
+Signature:
+<base64url>
+
+⚠ Token is EXPIRED (expired some time ago)
+```
+
+De forma predeterminada, `jwtop decode` añade una breve descripción a cada campo registrado de la cabecera o de los claims que reconoce, justo al lado del valor, como un `// comentario` en línea: no hace falta consultar una tabla aparte. `exp`/`nbf`/`iat` muestran además una fecha legible junto al valor Unix en bruto, y después de la firma se imprime una línea con el estado de expiración. Los claims personalizados propios de la aplicación (como `roles` arriba) se dejan tal cual.
+
+Esta salida anotada no es JSON válido (los comentarios no forman parte de la gramática de JSON). Pasa `--raw` para obtener JSON válido sin comentarios ni estado de expiración, por ejemplo para pasarlo a `jq` o a otra herramienta:
+
+```sh
+jwtop decode --raw $ACCESS_TOKEN
+```
+
+## En qué fijarse
+
+| Campo | Descripción |
+|---|---|
+| `alg` | Algoritmo de firma: determina qué tipo de clave se usa para la verificación |
+| `kid` | ID de clave: úsalo con un endpoint JWKS para obtener la clave pública correcta |
+| `exp` | Momento de expiración (Unix): comprueba si el token aún es válido |
+| `iss` | Emisor: confirma el origen del token |
+| `sub` | Sujeto: la entidad principal a la que representa el token |
+
+## Siguiente paso
+
+Cuando conozcas el algoritmo y tengas la clave, usa [`jwtop verify`](/es/docs/jwtop/reference/cli/verify/) para confirmar la firma.

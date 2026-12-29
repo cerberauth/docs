@@ -1,0 +1,50 @@
+---
+title: "TLS sin confidencialidad directa (forward secrecy)"
+description: "El servidor negocia intercambios de claves sin confidencialidad directa, o con grupos Diffie-Hellman inferiores a 2048 bits, así que una clave privada robada descifra las sesiones grabadas."
+vulnerability:
+  finding: "tls-forward-secrecy-missing"
+  severity: "Medium"
+  tools: ["vulnapi","proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-326: Inadequate Encryption Strength","href":"https://cwe.mitre.org/data/definitions/326.html"}]
+  checks: {"vulnapi":["tls.forward_secrecy_missing"],"proxyaudit":["proxy.tls.cipher_strength"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls"]
+---
+El servidor negocia intercambios de claves sin confidencialidad directa, o con grupos Diffie-Hellman inferiores a 2048 bits, así que una clave privada robada descifra las sesiones grabadas.
+
+## Ejemplo
+
+Todas las suites que acepta el servidor son de intercambio de claves RSA o usan un grupo Diffie-Hellman débil:
+
+```bash
+$ nmap --script ssl-enum-ciphers -p 443 api.example.com | grep -E "TLS_RSA_|dh"
+TLS_RSA_WITH_AES_128_GCM_SHA256     # no ECDHE or DHE
+Diffie-Hellman Parameters: Bits: 1024
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Para probar solo esta vulnerabilidad, selecciona sus comprobaciones con `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans tls.forward_secrecy_missing
+```
+
+### Con ProxyAudit
+
+Escanea el proxy inverso o el API gateway:
+
+```bash
+proxyaudit scan [url]
+```
+
+## ¿Cuál es el impacto?
+
+El tráfico grabado puede descifrarlo más adelante cualquiera que obtenga la clave privada del servidor.
+
+## ¿Cómo remediarla?
+
+Prefiere el intercambio de claves ECDHE, desactiva el intercambio de claves RSA estático, usa grupos Diffie-Hellman de al menos 2048 bits o apóyate en TLS 1.3, que siempre tiene confidencialidad directa.

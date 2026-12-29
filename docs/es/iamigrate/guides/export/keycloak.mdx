@@ -1,0 +1,186 @@
+---
+title: Exportar usuarios de Keycloak
+description: Exporta a CMF con iamigrate usuarios y hashes de contraseñas desde una exportación de realm de Keycloak, y conoce qué se queda fuera.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía explica cómo exportar los usuarios de un realm de Keycloak al Canonical Migration Format (CMF), comprobar el resultado y prepararlo para importarlo en otro proveedor.
+
+## Cómo funciona la exportación desde Keycloak
+
+La Admin REST API de Keycloak nunca devuelve el `secretData` de una credencial, así que no hay forma de leer los hashes de contraseñas de una instancia en funcionamiento. En su lugar, `iamigrate export --source keycloak` lee una exportación de realm hecha con `kc.sh export` (la salida `--file`/`--dir` del propio comando de exportación de Keycloak), que sí incluye las credenciales.
+
+Apunta `--in` a una de estas dos cosas:
+
+- Un único archivo de realm, generado con `kc.sh export --realm <name> --file realm.json --users same_file`.
+- Un directorio, generado con `kc.sh export --realm <name> --dir ./export --users realm_file` (o `different_files`). iamigrate lee todos sus archivos `*-realm.json` y `*-users-*.json`.
+
+Cada usuario se convierte en un registro CMF. Los usuarios de cuentas de servicio (que pertenecen a un cliente, no a una persona) y los que no se pueden traducir se omiten y se enumeran en `manifest.json` en lugar de hacer fallar la exportación.
+
+## Requisitos previos
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Acceso por shell al servidor o contenedor de Keycloak para ejecutar `kc.sh export`.
+
+<Aside type="caution">
+  La exportación contiene hashes de contraseñas y datos personales. Escríbela en un lugar con acceso controlado y elimínala (junto con la exportación del realm de la que procede) cuando termine la migración.
+</Aside>
+
+## 1. Exporta el realm
+
+Ejecuta `kc.sh export` en el host de Keycloak o dentro de su contenedor. Keycloak no debe tener otro proceso usando la misma base de datos mientras se ejecuta el comando de exportación independiente; si lo ejecutas junto a un servidor en marcha, usa otro puerto de administración:
+
+```sh
+# Inside the Keycloak container, e.g. `docker exec -it <container> sh`
+/opt/keycloak/bin/kc.sh export --dir /tmp/export --realm acme \
+  --users realm_file --http-management-port 9001
+
+# Copy it out
+docker cp <container>:/tmp/export ./realm-export
+```
+
+## 2. Ejecuta la exportación
+
+```sh
+iamigrate export --source keycloak --in ./realm-export --out ./export/
+```
+
+```
+exported 1250 users -> export/users.cmf.jsonl.gz (3 skipped)
+```
+
+El comando escribe:
+
+```
+export/
+├── users.cmf.jsonl.gz   # one CMF user per exported user
+├── manifest.json        # counts per hash algorithm, plus skipped users
+└── mapping.yaml         # scaffolded mapping, with no target set yet
+```
+
+La exportación es una foto del momento en que ejecutaste `kc.sh export`. Los usuarios creados y las contraseñas cambiadas después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio.
+
+## 3. Revisa el manifiesto
+
+```sh
+cat export/manifest.json
+```
+
+```json
+{
+  "record_count": 1250,
+  "hash_algorithm_counts": {
+    "argon2": 120,
+    "pbkdf2": 1130
+  },
+  "skipped_records": [
+    {
+      "source_id": "b2b6b7b0-2f0a-4f0a-9b0a-2f0a4f0a9b0a",
+      "reason": "service account user of client \"admin-cli\""
+    }
+  ]
+}
+```
+
+- **`hash_algorithm_counts`** indica qué algoritmos debe aceptar el destino. Un realm con los ajustes de hash predeterminados de Keycloak tiene `argon2`; los realms más antiguos, o con una política de contraseñas personalizada, pueden tener `pbkdf2` con cualquiera de los tres digests.
+- **`skipped_records`** enumera, por ID de usuario de Keycloak, los usuarios que no están en `users.cmf.jsonl.gz`.
+
+<Aside type="caution">
+  El comando termina con el estado `0` incluso cuando se omiten usuarios. Revisa siempre `skipped_records`.
+</Aside>
+
+| Motivo de la omisión | Causa |
+| --- | --- |
+| `service account user of client "..."` | El usuario es la cuenta de servicio de un cliente, no una persona; nunca se migra |
+| `password credential has no secretData (export with kc.sh export, not the Admin API)` | La entrada procede de la Admin API en lugar de `kc.sh export` |
+| `unrecognized password hash format: ...` | El `credentialData.algorithm` de la credencial no es `pbkdf2`/`pbkdf2-sha256`/`pbkdf2-sha512`/`argon2`: un `PasswordHashProvider` personalizado en el realm de origen |
+
+Los usuarios omitidos no se migran. Si los necesitas en el destino, vuelve a crearlos allí y haz que definan una contraseña.
+
+## 4. Entiende qué se exporta
+
+### Se exporta
+
+| Campo de Keycloak | Campo de CMF |
+| --- | --- |
+| `id` | `source_id` |
+| `username` | `username`, salvo que sea igual al correo o al teléfono (un realm que usa "email as username" no recibe un `username` redundante) |
+| `email` | `emails[0]`, marcado como principal; verificado si `emailVerified` |
+| `attributes.phoneNumber` | `phones[0]`, marcado como principal; verificado si `attributes.phoneNumberVerified` es `"true"` |
+| `firstName` / `lastName` | `profile.given_name` / `family_name`, y su concatenación como `profile.name` |
+| `attributes.locale` / `picture` | `profile.locale` / `picture` |
+| Todas las demás entradas de `attributes` | `user_metadata` |
+| `enabled: false` | `blocked: true` |
+| `secretData`/`credentialData` de la credencial de contraseña | `password`, con el algoritmo y los parámetros descodificados del hash |
+| Una credencial `otp` con `subType: totp` | un factor de MFA `totp`, `portable: true` |
+| Credenciales `webauthn`/`webauthn-passwordless` | un factor de MFA `webauthn`, `portable: false` |
+| Credencial `recovery-authn-codes` | un factor de MFA `recovery_codes`, `portable: false` |
+
+El UUID de usuario de Keycloak pasa a ser `source_id`, y es al que hacen referencia los informes de importación. Algunos destinos lo reutilizan como ID de usuario; por ejemplo, Auth0 lo convierte en `auth0|<uuid>`.
+
+### No se exporta
+
+- **Pertenencias a grupos y roles.** No se leen los roles de realm ni de cliente, ni la pertenencia a grupos; este conector aún no admite organizaciones ni roles.
+- **Identidades federadas o sociales** (`federatedIdentities`, por ejemplo, una cuenta de Google vinculada).
+- **Credenciales HOTP.** Solo las credenciales OTP de tipo TOTP se convierten en un factor de MFA; una basada en contador (`subType: hotp`) se omite sin avisar, ya que CMF no tiene un tipo HOTP.
+- **Acciones obligatorias**, **consentimientos** y **marcas de tiempo** como la fecha de creación.
+
+Si necesitas algo de esto, extráelo tú de la exportación del realm (es un archivo JSON normal) y combínalo con los registros CMF antes de importar.
+
+## 5. Prepara la importación
+
+`mapping.yaml` se genera con `target: ""`. Define el destino antes de validar con él:
+
+```sh
+iamigrate map --target <target> --mapping ./export/mapping.yaml
+```
+
+Después comprueba la exportación contra las capacidades del destino. No se hace ninguna llamada de red:
+
+```sh
+iamigrate validate --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml --target <target>
+```
+
+A partir de ahí, sigue la guía de importación de tu destino:
+
+- [Importar usuarios en Auth0](/es/docs/iamigrate/guides/import/auth0/)
+- [Importar usuarios en Ory Kratos](/es/docs/iamigrate/guides/import/kratos/)
+- [Importar usuarios en Keycloak](/es/docs/iamigrate/guides/import/keycloak/), por ejemplo para pasar de un realm o instancia de Keycloak a otro
+
+## Ensaya con datos de prueba
+
+Para probar la exportación sin una instancia real, importa un conjunto de datos de prueba en un Keycloak desechable (consulta [Importar usuarios en Keycloak](/es/docs/iamigrate/guides/import/keycloak/)), exporta el realm con `kc.sh export` y ejecuta `iamigrate export` sobre él:
+
+```sh
+iamigrate testdata generate --count 50 --hash pbkdf2:digest=sha256,iterations=27500 --hash argon2 --out ./fixtures/
+iamigrate import keycloak --in ./fixtures/users.cmf.jsonl.gz \
+  --url http://127.0.0.1:8080 --realm acme --username admin --password admin
+
+# inside the Keycloak container:
+kc.sh export --dir /tmp/export --realm acme --users realm_file --http-management-port 9001
+docker cp <container>:/tmp/export ./realm-export
+
+iamigrate export --source keycloak --in ./realm-export --out ./export/
+```
+
+Todos los usuarios de prueba vuelven con los mismos identificadores y hash de contraseña, pero con un UUID de Keycloak como `source_id` y sin datos de grupos ni roles. Esa es la pérdida de datos que se describe en el [paso 4](#4-entiende-qué-se-exporta).
+
+## Otras herramientas para exportar desde Keycloak
+
+Esto es lo que además puede exportar usuarios de un realm, quién lo mantiene y hasta dónde llega.
+
+| Herramienta | La mantiene | Qué hace | Limitaciones |
+| --- | --- | --- | --- |
+| [`kc.sh export`](https://www.keycloak.org/server/importExport) | Keycloak (oficial) | Exporta un realm y sus usuarios, credenciales incluidas, de forma predeterminada en archivos separados de 50 usuarios. | La documentación de Keycloak pide detener antes el servidor, porque si no la exportación no es coherente. Ejecutado junto a un servidor en marcha (26.7.4 sobre Postgres), escribió los archivos completos pero terminó con 1 y "Address already in use" en el puerto de administración. La salida tiene el formato propio de Keycloak. |
+| Exportación parcial de la Admin Console | Keycloak (oficial) | Exporta la configuración del realm con el servidor en marcha. | Nunca incluye usuarios y enmascara las credenciales y los secretos. |
+| Admin REST API | Keycloak (oficial) | Lista los usuarios y sus atributos. | Nunca devuelve el hash de una credencial, así que no puede leer contraseñas. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Lee un `kc.sh export` y escribe CMF, sin contactar con el servidor. | Solo hashes `pbkdf2` y `argon2` (se omiten las credenciales de un proveedor de hash personalizado), y sin roles, grupos ni identidades federadas. Se omiten las credenciales HOTP. |
+
+La exportación del propio Keycloak contiene todo lo que hay en un realm, así que úsala para pasar de un servidor Keycloak a otro. iamigrate lee esa misma exportación y convierte los usuarios en un archivo que puede recibir cualquier destino.
+
+## Ver también
+
+- [Referencia de `export`](/es/docs/iamigrate/reference/cli/export/)
+- [Referencia de `map`](/es/docs/iamigrate/reference/cli/map/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)

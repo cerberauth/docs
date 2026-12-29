@@ -1,0 +1,37 @@
+---
+title: "Divulgación de IP privadas"
+description: "Las respuestas de la API revelan direcciones de red privadas de sistemas internos."
+vulnerability:
+  severity: "Low"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {}
+  tags: ["information-disclosure"]
+---
+Las direcciones privadas (RFC 1918) pueden aparecer en cabeceras de respuesta, mensajes de error y cuerpos, por ejemplo en una cabecera `Location`, una traza de pila o un campo de depuración.
+
+## Ejemplo
+
+Una respuesta o una redirección filtra una dirección de la red interna:
+
+```http
+HTTP/1.1 302 Found
+Location: http://10.0.4.17:8080/login
+
+{"error":"upstream 192.168.1.20:5432 refused connection"}
+```
+
+## ¿Cuál es el impacto?
+
+Las direcciones revelan la estructura de la red interna y ayudan a un atacante a dirigirse contra los servicios internos, en particular mediante SSRF.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI incluye Private IP Disclosure en sus [vulnerabilidades de API](/es/docs/vulnapi/vulnerabilities/), pero todavía no tiene un escaneo automático para ella. Pruébala manualmente.
+
+## ¿Cómo remediarla?
+
+Devuelve mensajes de error genéricos, elimina en el borde las direcciones internas de cabeceras y cuerpos, y desactiva la salida de depuración en producción.

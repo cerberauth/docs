@@ -1,0 +1,14 @@
+sequenceDiagram
+    autonumber
+    participant B as Navegador
+    participant F as Baffao
+    participant U as Tu aplicación
+    B->>F: GET /dashboard<br/>Cookie: baffao-session
+    alt Sin sesión
+        F-->>B: Navegación: 302 a /baffao/auth/login<br/>Otra petición: 401 unauthenticated
+    else Sesión encontrada
+        Note over F: Elimina toda cabecera x-baffao-* entrante<br/>Añade x-baffao-sub, x-baffao-email, …<br/>y opcionalmente x-baffao-identity (JWT firmado)
+        F->>U: GET /dashboard + cabeceras de identidad
+        U-->>F: 200 + cuerpo
+        F-->>B: 200 + cuerpo
+    end

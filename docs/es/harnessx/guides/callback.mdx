@@ -1,0 +1,96 @@
+---
+title: Callbacks fuera de banda
+description: Confirma que un objetivo hizo una petición saliente a una URL proporcionada por el escáner
+sidebar:
+  order: 12
+---
+
+## Visión general
+
+Algunas vulnerabilidades solo se manifiestan cuando el objetivo se conecta al exterior: una cabecera JWT `jku` / `x5u` que el servidor descarga, un SSRF a través de un proxy, una URL de webhook. El paquete `callback` entrega a cada sonda una URL única e indica a la comprobación si el objetivo la solicitó.
+
+```go
+type Collector interface {
+  NewToken(checkID, resourceID string) (url, id string)
+  Received(ctx context.Context, id string) (Hit, bool)
+  Handle(id string, h http.Handler) error
+  Close() error
+}
+
+func WaitReceived(ctx context.Context, c Collector, id string, timeout time.Duration) (Hit, bool)
+```
+
+Un `Hit` contiene la hora, la dirección de origen, el método, la ruta, las cabeceras y el cuerpo de la petición hasta un límite (64 KiB por defecto). `Hit.String()` está listo para usarse como evidencia en un informe.
+
+## Usarlo en una comprobación
+
+Pasa el colector a través del contexto del paquete, nunca mediante una variable a nivel de paquete, y omite la comprobación cuando no haya ninguno configurado:
+
+```go
+func(ctx context.Context, target harnessx.Target, store harnessx.ResultStore) (harnessx.Result, error) {
+  pack := target.Data.(*Context)
+  if pack.Callback == nil {
+    return harnessx.Result{Skipped: true, SkipReason: "no callback collector configured"}, nil
+  }
+  u, id := pack.Callback.NewToken("proxy.ssrf.open_forward_proxy", "")
+  sendProbePointingAt(ctx, target, u)
+
+  hit, ok := callback.WaitReceived(ctx, pack.Callback, id, 5*time.Second)
+  if !ok {
+    return harnessx.Result{}, nil
+  }
+  return harnessx.Result{Observations: []harnessx.Observation{{
+    Title:    "Target fetched the callback URL",
+    Evidence: hit.String(),
+  }}}, nil
+}
+```
+
+`WaitReceived` retorna en cuanto llega la petición; las comprobaciones nunca hacen esperas con sleep.
+
+## Listener integrado
+
+`Listen` ejecuta un servidor HTTP dentro del escáner. Se detiene cuando su contexto finaliza o con `Close`.
+
+```go
+l, err := callback.Listen(ctx, callback.ListenerOptions{
+  Addr:      ":8089",
+  PublicURL: "http://scanner.example.com:8089",
+})
+```
+
+`Handle` sirve contenido en una URL de token, como el conjunto de claves al que apunta una cabecera `jku` falsificada. Las peticiones a tokens desconocidos reciben un 404 y no se registran.
+
+## Cliente de sondeo
+
+Cuando el escáner no puede aceptar conexiones entrantes, ejecuta un colector en algún sitio que el objetivo pueda alcanzar y apunta un `Poller` hacia él:
+
+```go
+p := callback.NewPoller(callback.PollerOptions{
+  BaseURL: "https://oob.example.com",
+  Header:  http.Header{"Authorization": {"Bearer " + token}},
+})
+```
+
+El colector debe:
+
+1. Registrar toda petición cuya ruta empiece por `/<id>` bajo `BaseURL`.
+2. Responder a `GET <PollURL>?id=<id>` (`PollURL` es por defecto `<BaseURL>/hits`) con `200` y un array JSON de hits, el más antiguo primero, `[]` cuando no haya ninguno:
+
+```json
+[{"time": "2026-01-02T15:04:05Z", "remote_addr": "203.0.113.7:51234", "method": "GET",
+  "path": "/<id>/jwks.json", "headers": {"User-Agent": ["Go-http-client/1.1"]},
+  "body": "", "body_truncated": false}]
+```
+
+Solo `time`, `remote_addr`, `method` y `path` son obligatorios. Un poller no puede servir contenido: `Handle` devuelve `ErrHandleUnsupported`.
+
+## Requisitos de red
+
+- La URL de callback debe ser accesible **desde el objetivo**, no solo desde el escáner. `127.0.0.1` solo sirve para un objetivo en el mismo host. Para un objetivo remoto, escucha en una interfaz pública y abre el puerto, usa un túnel, o ejecuta un colector y usa el poller.
+- Define `PublicURL` con la dirección que usa el objetivo cuando difiera de la dirección de escucha (NAT, proxy inverso, túnel).
+- El filtrado de salida en el lado del objetivo produce falsos negativos: la ausencia de un hit significa «no confirmado», no «no vulnerable».
+
+## Autorización
+
+Las sondas fuera de banda hacen que el objetivo envíe peticiones a infraestructura que tú controlas y pueden atravesar redes de terceros. Ejecútalas solo contra sistemas que estés autorizado a probar y mantén privado el colector: los hits pueden contener cabeceras, tokens y cuerpos de petición del objetivo.

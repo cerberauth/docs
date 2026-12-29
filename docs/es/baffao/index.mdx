@@ -1,0 +1,112 @@
+---
+title: Introducción
+description: Baffao es un backend de OAuth 2.0 y OpenID Connect para aplicaciones de navegador. Inicia la sesión de los usuarios, guarda los tokens en el servidor y entrega al navegador una cookie, siguiendo la RFC 10017.
+hero:
+  tagline: Mantén los tokens OAuth fuera del navegador. Baffao inicia la sesión de los usuarios, guarda sus tokens en el servidor y entrega a tu frontend una cookie HttpOnly.
+  actions:
+    - text: Empezar
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: Ver en GitHub
+      link: https://github.com/cerberauth/baffao
+      icon: github
+      variant: minimal
+sidebar:
+  order: 1
+---
+
+import { Aside, Card, CardGrid, LinkCard } from '@/components/docs'
+
+Baffao es un servidor que se sitúa entre una aplicación de navegador y tu servidor de autorización OAuth 2.0 / OpenID Connect. Él es el cliente OAuth, así que el navegador nunca lo es. Implementa los patrones de backend de la [RFC 10017 / BCP 212, "OAuth 2.0 for Browser-Based Applications"](https://www.rfc-editor.org/rfc/rfc10017.html), como un servidor listo para desplegar (`baffao-server`).
+
+## El problema
+
+Una aplicación de página única que inicia la sesión de los usuarios con OAuth suele acabar con los tokens de acceso y actualización en la memoria de JavaScript o en `localStorage`. Cualquier script que se ejecute en la página puede leerlos: un fallo XSS, una dependencia npm comprometida, una extensión de navegador maliciosa. Un token de actualización robado permite al atacante mantener el acceso desde su propia máquina mucho después de que el usuario cierre la pestaña.
+
+La guía de seguridad actual para aplicaciones de navegador, la RFC 10017 (BCP 212), recomienda **no entregar ningún token al navegador**. Hacerlo correctamente es más que una redirección de inicio de sesión:
+
+- **El flujo de inicio de sesión tiene muchas comprobaciones.** PKCE, un `state` de un solo uso, un `nonce` de OIDC, el parámetro `iss` de la RFC 9207 contra la confusión de servidores de autorización, la validación del ID Token y una sesión nueva tras cada inicio de sesión.
+- **Las cookies y el CSRF requieren cuidado.** Cookies `HttpOnly` con prefijo `__Host-`, `SameSite`, una cabecera de petición personalizada, CORS y comprobaciones de `Sec-Fetch-Site` y `Origin`.
+- **La gestión de tokens tiene estado.** Actualización antes de expirar, rotación, actualizaciones concurrentes entre instancias, tokens con scopes reducidos y revocación al cerrar sesión.
+- **Un proxy hacia tus API es un riesgo de SSRF.** Es fácil equivocarse con el path traversal, las redirecciones abiertas y las cabeceras filtradas.
+
+Baffao reúne todo esto una sola vez, para que cada aplicación no tenga que rehacerlo.
+
+## Cómo lo resuelve Baffao
+
+Sin Baffao, el navegador es el cliente OAuth y guarda los tokens. Con Baffao, el navegador solo tiene una cookie que no puede leer, y Baffao es el cliente OAuth.
+
+![Sin Baffao, el JavaScript del navegador guarda los tokens de acceso y actualización, así que cualquier script de la página puede robarlos. Con Baffao, el navegador solo tiene una cookie HttpOnly, y Baffao guarda los tokens, habla con el servidor de autorización y llama a tus API.](./architecture-overview.svg)
+
+Baffao hace entonces el trabajo que antes vivía en tu frontend:
+
+1. **Inicia la sesión del usuario.** Ejecuta el flujo de código de autorización con PKCE contra tu servidor de autorización, valida el ID Token y crea una sesión en el servidor.
+2. **Guarda los tokens.** Los tokens de acceso y actualización se almacenan cifrados, se actualizan antes de expirar y se revocan al cerrar sesión. Nunca llegan al navegador (salvo en el patrón Token-Mediating Backend, ver más abajo).
+3. **Entrega una cookie al navegador.** Una cookie `__Host-Http-baffao-session` que es `Secure`, `HttpOnly` y `SameSite=Strict`.
+4. **Llama a tus API en nombre del navegador.** El frontend llama a `/baffao/api/orders/42`. Baffao comprueba la petición, añade el token de acceso y la reenvía a la API upstream que hayas permitido.
+
+<CardGrid stagger>
+  <Card title="Sin tokens en JavaScript" icon="approve-check">
+    Los tokens de acceso y actualización se quedan en el servidor, cifrados en reposo. Un fallo XSS ya no puede exfiltrarlos.
+  </Card>
+  <Card title="Seguro por defecto" icon="setting">
+    Cliente confidencial, PKCE S256, cookies `__Host-`, cabecera CSRF en cada petición, CORS estricto y límites de tasa. Los ajustes inseguros requieren `dev_mode`.
+  </Card>
+  <Card title="Tres patrones de la RFC 10017" icon="random">
+    Backend For Frontend, Token-Mediating Backend o solo sesión. Elige uno con un único ajuste `mode`.
+  </Card>
+  <Card title="Ejecútalo donde quieras" icon="rocket">
+    Un único servidor estático gobernado por un archivo JSON, con almacenamiento en memoria, Redis o PostgreSQL y métricas de Prometheus.
+  </Card>
+</CardGrid>
+
+## Tres patrones, un solo ajuste `mode`
+
+La RFC 10017 describe varias arquitecturas. Baffao implementa las tres que usan un backend. Se diferencian en lo que reciben el navegador y tu aplicación.
+
+![Los tres modos. Backend For Frontend: el navegador envía una cookie a Baffao, que llama a los servidores de recursos con un token bearer. Token-Mediating Backend: Baffao devuelve tokens de acceso de corta duración y el navegador llama directamente a los servidores de recursos. Solo sesión: Baffao reenvía las peticiones a tu aplicación con cabeceras de identidad o un JWT firmado.](./three-modes.svg)
+
+| | Backend For Frontend (`bff`) | Token-Mediating Backend (`tmb`) | Solo sesión (`session`) |
+|---|---|---|---|
+| RFC 10017 | §6.1, recomendado | §6.2 | §7.1 |
+| El navegador recibe | Una cookie. Las respuestas de la API a través del proxy. | Una cookie y tokens de acceso de corta duración bajo petición. | Una cookie. |
+| Tokens en JavaScript | Nunca | Solo tokens de acceso, nunca de actualización | Nunca |
+| Quién llama a la API | Baffao, en nombre del navegador | El navegador, directamente | Tu aplicación |
+| Elígelo cuando | Una aplicación de página única llama a API protegidas con OAuth | El frontend deba llamar directamente a los servidores de recursos | Una aplicación renderizada en el servidor solo necesite saber quién es el usuario |
+
+¿No tienes claro cuál encaja? Consulta [Elegir un patrón](/es/docs/baffao/choose-a-pattern/).
+
+## Usos habituales
+
+**Protege una aplicación de página única.** Ejecuta Baffao en el mismo origen que tu aplicación de React, Vue o Angular, define tus API como rutas del proxy y sustituye tu biblioteca cliente de OAuth por tres llamadas `fetch`. Consulta [Primeros pasos](/es/docs/baffao/getting-started/).
+
+**Añade inicio de sesión con OpenID Connect a una aplicación que no quieres modificar.** Coloca Baffao en modo de sesión delante de una aplicación renderizada en el servidor o heredada. La aplicación recibe `x-baffao-sub`, otros claims permitidos o un JWT firmado de corta duración que puede verificar, y deja de ocuparse del inicio de sesión.
+
+## Lo que Baffao no hace
+
+Conocer los límites de antemano ahorra tiempo:
+
+- **No impide que un JavaScript malicioso use la sesión.** El código que se ejecute en el origen de tu aplicación puede seguir enviando peticiones mientras la página esté abierta (la RFC 10017 lo llama client hijacking). Baffao limita el daño con rutas de proxy acotadas y límites de tasa, pero solo evitar el XSS lo detiene. Consulta el [modelo de amenazas](/es/docs/baffao/threat-model/).
+- **No es un servidor de autorización.** Tú aportas un servidor que hable OpenID Connect u OAuth 2.0 con descubrimiento de metadatos (Baffao se prueba con Ory Hydra) y registras Baffao como cliente confidencial. Consulta la [lista de comprobación del servidor de autorización](/es/docs/baffao/authorization-server-checklist/).
+- **Es un servidor de autorización por instancia**, con una sola URI de redirección. Ejecuta una instancia por cada servidor de autorización.
+- **No aloja tu frontend**, aunque puede servir archivos estáticos desde el mismo origen en configuraciones sencillas.
+- **Los tokens vinculados al remitente (DPoP), CIBA, `private_key_jwt`, mTLS, PAR y JAR** no están en la distribución de código abierto. Están en Baffao Enterprise.
+
+<Aside type="tip">
+  Baffao debe servirse desde el **mismo origen** que tu frontend, por ejemplo `https://app.example.com` tanto para la aplicación como para `/baffao/*`. Así la protección de cookies, CORS y CSRF se mantiene sencilla y estricta.
+</Aside>
+
+## Por dónde seguir
+
+<CardGrid>
+  <LinkCard title="Primeros pasos" description="Ejecuta Baffao e inicia la sesión de un usuario desde tu frontend en pocos minutos." href="/es/docs/baffao/getting-started/" />
+  <LinkCard title="Cómo funciona" description="El flujo de inicio de sesión, las llamadas a API, los tokens, las sesiones y las defensas CSRF, paso a paso." href="/es/docs/baffao/how-it-works/" />
+  <LinkCard title="Elegir un patrón" description="BFF, Token-Mediating Backend o modo de sesión: una guía de decisión." href="/es/docs/baffao/choose-a-pattern/" />
+  <LinkCard title="Referencia de configuración" description="Todas las opciones, valores por defecto y variables de entorno." href="/es/docs/baffao/configuration/" />
+  <LinkCard title="Modelo de amenazas" description="Qué ataques detiene Baffao y qué sigue siendo responsabilidad tuya." href="/es/docs/baffao/threat-model/" />
+</CardGrid>
+
+## Licencia
+
+Publicado bajo la licencia Apache, versión 2.0, o la licencia MIT, a tu elección.

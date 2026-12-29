@@ -1,0 +1,48 @@
+---
+title: "Response splitting mediante una entrada fuera de la clave"
+description: "Una secuencia CRLF en una entrada fuera de la clave se refleja como una cabecera de respuesta independiente, y la caché la repite a otros usuarios."
+vulnerability:
+  finding: "response-splitting-via-cache"
+  severity: "Critical"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-113: Improper Neutralization of CRLF Sequences in HTTP Headers ('HTTP Request/Response Splitting')","href":"https://cwe.mitre.org/data/definitions/113.html"}]
+  capec: [{"text":"CAPEC-34: HTTP Response Splitting","href":"https://capec.mitre.org/data/definitions/34.html"}]
+  checks: {"cache-detective":["cache.response_splitting"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["cache-poisoning","caching"]
+---
+import { Aside } from '@/components/docs'
+
+El HTTP response splitting se produce cuando un valor codificado con CRLF que refleja la aplicación se escribe como una cabecera de respuesta literal e independiente. Si llega por una entrada fuera de la clave, la caché almacena después la cabecera inyectada.
+
+## Ejemplo
+
+Un CRLF en una entrada fuera de la clave cierra el bloque de cabeceras, y el resto se cachea como respuesta para otros usuarios:
+
+```bash
+curl "https://app.example.com/" -H $'X-Forwarded-Host: a.example\r\nSet-Cookie: session=attacker'
+# the cache stores a response with an injected Set-Cookie header
+```
+
+## ¿Cuál es el impacto?
+
+El atacante controla las cabeceras de respuesta, y posiblemente el cuerpo, de lo que otros usuarios reciben para esa URL.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+<Aside type="caution">
+  Esta comprobación solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+Inyecta un fragmento de cabecera o de ruta codificado con CRLF en una entrada fuera de la clave y comprueba si se refleja como una cabecera de respuesta literal e independiente. Se ejecuta después de la comprobación de inyección de cabeceras fuera de la clave, porque ambas manipulan las mismas entradas sobre el mismo recurso en vivo.
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Rechaza o elimina CR y LF de cualquier valor que se escriba en una cabecera de respuesta, usa las API del framework que lo hacen por defecto e incluye en la clave o elimina las entradas fuera de ella implicadas.

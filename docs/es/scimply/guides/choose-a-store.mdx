@@ -1,0 +1,141 @@
+---
+title: Elegir un almacén
+description: Elige dónde guarda SCIMply los usuarios y grupos aprovisionados. PostgreSQL, MySQL, MongoDB, un proxy SCIM o memoria, con la estructura de datos que puede leer tu aplicación.
+sidebar:
+  order: 1
+---
+
+import { Aside, Tabs, TabItem } from '@/components/docs'
+
+La sección `store` de la configuración determina dónde persiste SCIMply los usuarios y grupos.
+
+| Almacén    | `store.type` | Úsalo para                                                                  |
+| ---------- | ------------ | --------------------------------------------------------------------------- |
+| En memoria | `memory`     | Desarrollo, pruebas y demos. Los datos se pierden al reiniciar. Es el predeterminado. |
+| PostgreSQL | `postgres`   | Producción, cuando tu aplicación ya usa PostgreSQL.                         |
+| MySQL      | `mysql`      | Producción sobre MySQL o MariaDB.                                           |
+| MongoDB    | `mongodb`    | Producción sobre MongoDB.                                                   |
+| Proxy SCIM | `scim`       | Ponerse delante de un servidor SCIM existente, incluido uno SCIM 1.1.       |
+
+Todos los campos se enumeran en la [referencia de configuración](/es/docs/scimply/reference/configuration/#almacén).
+
+## Almacenes en base de datos
+
+<Tabs syncKey="store">
+  <TabItem label="PostgreSQL">
+
+```yaml
+store:
+  type: postgres
+  postgres:
+    dsn: "postgres://scim:secret@db:5432/scimdb?sslmode=require"
+    table_prefix: "scim_"
+    auto_migrate: true
+```
+
+  </TabItem>
+  <TabItem label="MySQL / MariaDB">
+
+```yaml
+store:
+  type: mysql
+  mysql:
+    dsn: "scim:secret@tcp(db:3306)/scimdb?parseTime=true"
+    table_prefix: "scim_"
+    auto_migrate: true
+```
+
+  </TabItem>
+  <TabItem label="MongoDB">
+
+```yaml
+store:
+  type: mongodb
+  mongodb:
+    uri: "mongodb://scim:secret@mongo:27017"
+    database: "scimdb"
+    collection_prefix: "scim_"
+    auto_migrate: true
+```
+
+  </TabItem>
+</Tabs>
+
+<Aside type="caution">
+  `auto_migrate` es `false` de forma predeterminada, y en ese caso SCIMply no
+  crea tablas ni colecciones. Ponlo en `true` en el primer arranque para que las
+  cree. En los almacenes SQL solo crea lo que falta, así que dejarlo activado es
+  seguro. Después puedes desactivarlo y ejecutar el servicio con una cuenta de
+  base de datos sin permisos sobre el esquema.
+</Aside>
+
+<Aside type="note">
+  La cadena de conexión se lee del archivo de configuración tal como está
+  escrita. No se expanden las variables de entorno que contenga. Guarda el
+  archivo en un almacén de secretos, por ejemplo en un Secret de Kubernetes, en
+  lugar de en el control de versiones. Solo los tokens de autenticación pueden
+  venir de variables de entorno o de archivos; consulta
+  [Autenticación y seguridad](/es/docs/scimply/guides/authentication-and-security/).
+</Aside>
+
+### La estructura de datos
+
+Cada tipo de recurso tiene su propia tabla o colección, cuyo nombre se forma con el prefijo, el tipo de recurso en minúsculas y una `s`. Con el prefijo predeterminado, los usuarios van a `scim_users` y los grupos a `scim_groups`.
+
+En PostgreSQL, una tabla tiene estas columnas:
+
+| Columna         | Contenido                                                            |
+| --------------- | -------------------------------------------------------------------- |
+| `id`            | El `id` de SCIM, una clave primaria                                  |
+| `external_id`   | El `externalId` que envía el proveedor de identidad                  |
+| `user_name`     | El `userName`, único en la tabla de usuarios                         |
+| `active`        | Si la cuenta está activa                                             |
+| `meta_created`  | Fecha de creación                                                    |
+| `meta_last_mod` | Fecha de la última modificación                                      |
+| `meta_version`  | La versión que se usa para el ETag                                   |
+| `data`          | El recurso SCIM completo como `JSONB`                                |
+| `schemas`       | Las URN de los esquemas SCIM del recurso                             |
+
+Las columnas escalares contienen los atributos que más consultas, y el recurso completo está en `data`. Así es como tu aplicación lee las identidades aprovisionadas. Por ejemplo, para listar los usuarios activos con sus direcciones de correo:
+
+```sql
+SELECT user_name, data -> 'name' ->> 'formatted' AS name, data -> 'emails' -> 0 ->> 'value' AS email
+FROM scim_users
+WHERE active;
+```
+
+<Aside type="tip">
+  Trata las tablas como de solo lectura desde tu aplicación. Escribe a través de
+  la API SCIM para que `meta.version`, los ETag y la pertenencia a grupos se
+  mantengan coherentes.
+</Aside>
+
+MySQL usa la misma nomenclatura de tablas con una columna JSON. MongoDB guarda un documento por recurso en `scim_users` y `scim_groups`.
+
+### Filtros y grandes volúmenes de datos
+
+El servidor traduce la mayoría de los filtros de la RFC 7644 a una consulta nativa. Un filtro que el almacén no pueda traducir, como algunas expresiones complejas de rutas de valor, se evalúa en el servicio después de cargar los candidatos, hasta un límite de exploración. Una solicitud que supere ese límite falla con `400 tooMany` en lugar de devolver resultados truncados. Filtra por atributos indexados como `userName`, que es lo que hacen los proveedores de identidad.
+
+## Proxy hacia otro servidor SCIM
+
+El almacén `scim` reenvía todas las operaciones a un servidor SCIM upstream. SCIMply no guarda datos propios.
+
+```yaml
+store:
+  type: scim
+  scim:
+    base_url: "https://upstream.example.com/scim/v2"
+    token: "upstream-bearer-token"
+    version: "v2"   # "v1" or "1.1" for a SCIM 1.1 upstream
+    timeout: "30s"
+```
+
+Úsalo para:
+
+- **Exponer una interfaz SCIM 2.0 delante de un servicio SCIM 1.1.** Los clientes hablan 2.0 con SCIMply, que lo traduce a 1.1 hacia el upstream.
+- **Añadir autenticación y registro de auditoría** a un servidor que no tiene ninguno de los dos.
+- **Presentar una URL y un token estables** a los proveedores de identidad mientras el servicio real cambia de sitio.
+
+## Esquemas de base de datos existentes
+
+El servicio siempre usa la estructura anterior. Si necesitas leer y escribir atributos SCIM en las columnas de una tabla `accounts` existente, o en colecciones propias, esa es una función de los conectores de la [biblioteca de Go](/es/docs/scimply/library/reference/connectors/).

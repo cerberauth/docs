@@ -1,0 +1,157 @@
+---
+title: "Ataque de retransmisión de JWT entre servicios"
+description: "Se produce una vulnerabilidad cuando un token lo genera el mismo servicio pero no se verifica el emisor. Esto puede acarrear riesgos de seguridad, ya que un atacante podría crear un token falsificado, manipular los campos o suplantar a un usuario."
+vulnerability:
+  finding: "jwt-cross-service-relay-attack"
+  severity: "High"
+  tools: ["vulnapi","jwtop"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-20: Improper Input Validation","href":"https://cwe.mitre.org/data/definitions/20.html"},{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"}]
+  capec: [{"text":"CAPEC-633: Token Impersonation","href":"https://capec.mitre.org/data/definitions/633.html"}]
+  checks: {"vulnapi":["jwt.audience_not_validated"],"jwtop":["jwt.audience_not_validated"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["jwt","authentication","token-claims"]
+---
+import { Tabs, TabItem } from '@/components/docs'
+
+Se produce una vulnerabilidad cuando un JSON Web Token (JWT) está firmado por el mismo servicio pero no se verifica el emisor (el origen del token) y/o la audiencia (el destinatario previsto). Esto puede acarrear riesgos de seguridad, ya que un atacante podría crear un JWT falsificado con la misma firma del servicio y manipular los campos de emisor y audiencia. Sin una verificación adecuada, el servicio puede aceptar el token falsificado y conceder un acceso no autorizado o comprometer la seguridad del sistema.
+
+![Ataque de retransmisión de JWT entre servicios](./jwt-cross-service-relay-attack.png)
+
+## Servicios afectados
+
+### VulnAPI
+
+#### Proveedores de identidad social
+
+La mayoría de los proveedores de identidad social generan los ID token con el mismo par de claves. Además de verificar la integridad del JWT, hay que verificar el `issuer` y la `audience` para asegurarse de que el token se generó desde el cliente esperado.
+
+Estos son algunos proveedores de identidad social afectados por esta vulnerabilidad:
+
+| Servicio | Descripción | Documentación |
+| ------- | ----------- | ------------- |
+| **Google** | Google proporciona ID token generados con el mismo par de claves. Hay que verificar la `audience` para asegurarse de que el token se generó desde el `Client Id` del proyecto de Google esperado. | [Validar un ID token de Google](https://developers.google.com/identity/openid-connect/openid-connect#validatinganidtoken) |
+| **Facebook** | Facebook proporciona ID token generados con el mismo par de claves. Hay que verificar la `audience` para asegurarse de que el token se generó desde el `Facebook App Id` esperado. | [Validar un token de Facebook](https://developers.facebook.com/docs/facebook-login/limited-login/token/validating/) |
+| **Microsoft** | Microsoft proporciona ID token generados con el mismo par de claves. Hay que verificar la `audience` para asegurarse de que el token se generó desde el `Microsoft App Id` esperado. | [Validar ID token de Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/id-tokens#validate-tokens) |
+| **Apple** | Apple proporciona ID token generados con el mismo par de claves. Hay que verificar la `audience` para asegurarse de que el token se generó desde el `client_id` de la app de Apple esperada. | [Validar ID token de Apple](https://developer.apple.com/documentation/sign_in_with_apple/sign_in_with_apple_rest_api/authenticating_users_with_sign_in_with_apple#3383773) |
+
+#### Servicios de IAM / autorización
+
+Algunos servicios de IAM generan tokens JWT con el mismo par de claves. Además de verificar la integridad del JWT, hay que realizar comprobaciones adicionales para asegurarse de que el token se generó desde el cliente o tenant esperado.
+
+Estos son algunos de los servicios afectados:
+
+| Servicio                                    | Descripción | Documentación |
+| ------------------------------------------- | ----------- | ------------- |
+| **Firebase** / **Google Identity Platform** | Firebase proporciona ID token generados con el mismo par de claves. Hay que verificar el emisor y la audiencia para asegurarse de que el token se generó desde el proyecto de Firebase esperado. | [Verificar ID token en Firebase](https://firebase.google.com/docs/auth/admin/verify-id-tokens) |
+
+### JWTop
+
+#### Proveedores de identidad social
+
+La mayoría de los proveedores de identidad social (Google, Facebook, Microsoft, Apple) usan pares de claves compartidos. **Debes** verificar el claim `aud` para asegurarte de que el token iba destinado a tu aplicación.
+
+#### Servicios de IAM / autorización
+
+Servicios como Firebase o Google Identity Platform también usan claves compartidas. Hay que verificar tanto `iss` como `aud`.
+
+## Ejemplo
+
+### VulnAPI
+
+Este es un ejemplo de JWT (ID token) emitido por Google:
+
+```json
+{
+  "iss": "https://accounts.google.com",
+  "azp": "1234987819200.apps.googleusercontent.com",
+  "aud": "1234987819200.apps.googleusercontent.com",
+  "sub": "10769150350006150715113082367",
+  "at_hash": "HK6E_P6Dh8Y93mRNtsDB1Q",
+  "hd": "example.com",
+  "email": "jsmith@example.com",
+  "email_verified": "true",
+  "iat": 1353601026,
+  "exp": 1353604926,
+  "nonce": "0394852-3190485-2490358"
+}
+```
+
+En este ejemplo, el claim `aud` representa la audiencia, que es el ID de cliente del proyecto de Google. El servicio debe verificar el claim `aud` para asegurarse de que el token se generó desde el `Client Id` del proyecto de Google esperado.
+
+Supongamos que un atacante crea un proyecto nuevo en el mismo servicio y genera un token. El atacante puede retransmitir el token al proyecto de la víctima y suplantar al usuario, haciendo creer al proyecto de la víctima que el usuario está autenticado.
+
+Este es un ejemplo de token falsificado:
+
+```json
+{
+  "iss": "https://accounts.google.com",
+  "azp": "1234987819201.apps.googleusercontent.com",
+  "aud": "1234987819201.apps.googleusercontent.com",
+  "sub": "10769150350006150715113082367",
+  "at_hash": "HK6E_P6Dh8Y93mRNtsDB1Q",
+  "hd": "example.com",
+  "email": "jsmith@example.com",
+  "email_verified": "true",
+  "iat": 1353601026,
+  "exp": 1353604926,
+  "nonce": "0394852-3190485-2490358"
+}
+```
+
+Fíjate en que el claim `aud` se ha cambiado por el `Client Id` del proyecto del atacante. Si el servicio no verifica el claim `aud`, aceptará el token falsificado y creerá que el usuario está autenticado.
+
+### JWTop
+
+Un atacante crea un proyecto en el mismo proveedor que la víctima y obtiene un token:
+
+```json
+{
+  "iss": "https://accounts.google.com",
+  "aud": "attacker-project-id.apps.googleusercontent.com",
+  "sub": "user-to-impersonate",
+  "email": "victim@example.com"
+}
+```
+
+Si la aplicación de la víctima (con `client_id` = `victim-project-id`) solo comprueba que el token esté firmado por Google, aceptará este token, lo que permite al atacante suplantar a la víctima.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Crea un proyecto nuevo en el mismo servicio y genera un token (mediante un proceso de autenticación legítimo). Después, intenta retransmitir el token a tu proyecto original y comprueba si el servicio lo acepta. Si lo acepta, el servicio es vulnerable a este ataque.
+
+VulnAPI lo automatiza: pasa el token obtenido para el otro proyecto con `--jwt-other-audience-token` (`jwt.audience_not_validated`), o un token de otro emisor del mismo proveedor de identidad con `--jwt-other-issuer-token` (`jwt.issuer_not_validated`). Sin ellos, cuando se conoce el secreto HMAC (descifrado por `jwt.weak_secret` o pasado con `--jwt-secret`), VulnAPI vuelve a firmar el token con otro `aud` o `iss`. En caso contrario, ambos escaneos se omiten.
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [token]" --jwt-other-audience-token [token-for-another-project] --scans "jwt.audience_not_validated"
+```
+
+### Con JWTop
+
+Puedes usar `jwtop decode` para inspeccionar los claims `iss` y `aud` de los tokens que recibes:
+
+```bash
+jwtop decode [token]
+```
+
+Para probar esta vulnerabilidad:
+1. Crea un segundo proyecto en el mismo proveedor de identidad.
+2. Obtén un token válido para ese segundo proyecto.
+3. Envíalo a la API de tu proyecto original.
+4. Si la API acepta la petición, es vulnerable a ataques de retransmisión entre servicios.
+
+La comprobación `jwt.audience_not_validated` del comando `crack` lo automatiza con el segundo token, o vuelve a firmar el token con otro `aud` cuando se conoce la clave de firma:
+
+```bash
+jwtop crack [token] --url [url] --other-audience-token [token-for-another-audience]
+```
+
+## ¿Cuál es el impacto?
+
+El impacto de esta vulnerabilidad es que un atacante podría crear otro proyecto en el mismo servicio. Cuando el usuario se autentique en el proyecto malicioso, el atacante puede retransmitir el token al proyecto de la víctima y suplantar al usuario, haciendo creer al proyecto de la víctima que el usuario está autenticado.
+
+## ¿Cómo remediarla?
+
+Para remediar esta vulnerabilidad, el servicio debe seguir las directrices del proveedor de tokens. La mayoría de las veces hay que verificar el `issuer` y la `audience` para asegurarse de que el token se generó desde el cliente esperado. El servicio debe seguir verificando la integridad del token y los demás claims para asegurarse de que el token no se ha manipulado.

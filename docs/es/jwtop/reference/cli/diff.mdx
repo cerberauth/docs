@@ -1,0 +1,88 @@
+---
+title: diff
+description: Compara dos o más JWT y muestra las diferencias en la cabecera, los claims y la firma.
+---
+
+import { Aside } from '@/components/docs';
+
+Compara un JWT base con uno o varios JWT más e informa de qué campos de la cabecera, qué claims y qué firma difieren. Es útil para detectar cambios inesperados entre dos tokens, por ejemplo antes y después de volver a firmar, o para comparar tokens emitidos para distintos usuarios o entornos.
+
+## Uso
+
+```sh
+jwtop diff <base-token> <other-token> [<other-token>...]
+jwtop find --file page.html | jwtop diff
+```
+
+El primer token es la base; cada token siguiente se compara con él. Los tokens se pueden pasar como argumentos posicionales o por stdin, uno por línea, cuando se dan menos de dos como argumentos; así `diff` se combina directamente con [`find`](/es/docs/jwtop/reference/cli/find/).
+
+## Opciones
+
+| Opción | Descripción |
+|---|---|
+| `--format` | Formato de salida: `text` (legible para personas) o `json` (legible por máquinas, para scripts y CI) (predeterminado `text`) |
+
+## Ejemplos
+
+**Legible para personas (predeterminado)**
+
+```sh
+jwtop diff $OLD_TOKEN $NEW_TOKEN
+```
+
+Salida:
+
+```
+Base: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+--- Token 1: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+  Claims:
+    - iat: 1516239022
+    - name: "John Doe"
+    + role: "admin"
+  Signature: changed
+```
+
+Cada campo modificado va precedido de `+` (añadido en el token comparado), `-` (eliminado) o `~` (valor cambiado, mostrado como `anterior -> nuevo`). Un token que coincide exactamente con la base muestra `(identical)`.
+
+**Legible por máquinas, para scripts**
+
+```sh
+jwtop diff $OLD_TOKEN $NEW_TOKEN --format json | jq '.diffs[0].claims'
+```
+
+La estructura del JSON:
+
+```json
+{
+  "base": "<base token>",
+  "diffs": [
+    {
+      "token": "<compared token>",
+      "header": [{ "key": "alg", "status": "changed", "base": "HS256", "other": "RS256" }],
+      "claims": [{ "key": "role", "status": "added", "other": "admin" }],
+      "signatureChanged": true,
+      "identical": false
+    }
+  ]
+}
+```
+
+`status` es `added`, `removed` o `changed`. `base`/`other` se omiten cuando no corresponden (por ejemplo, `base` no aparece en un campo `added`).
+
+**Comparar todos los tokens encontrados en una respuesta capturada**
+
+```sh
+curl -s https://api.example.com/profile | jwtop find | jwtop diff
+```
+
+<Aside type="note">
+  Como en [`decode`](/es/docs/jwtop/reference/cli/decode/), las firmas se comparan como cadenas en bruto: `diff` no verifica ninguno de los tokens. Usa antes [`verify`](/es/docs/jwtop/reference/cli/verify/) si necesitas confirmar que la firma de un token es válida.
+</Aside>
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | Todos los tokens comparados son idénticos a la base |
+| `1` | Al menos un token comparado difiere de la base, o se produjo un error de argumentos o de formato |

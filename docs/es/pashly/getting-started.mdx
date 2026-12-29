@@ -1,0 +1,94 @@
+---
+title: Primeros pasos
+description: Instala Pashly, calcula el hash de una contraseña, verifícala contra el hash e inspecciona el hash en cuatro pasos.
+sidebar:
+  order: 2
+---
+
+import { Steps, Aside, CardGrid, LinkCard } from '@/components/docs'
+
+<Steps>
+
+1. **Instala Pashly**
+
+   ```sh
+   go install github.com/cerberauth/pashly@latest
+   pashly --version
+   ```
+
+   Otras formas de instalarlo, como Homebrew o Docker, están en la página de [instalación](/es/docs/pashly/installation/).
+
+2. **Calcula el hash de una contraseña**
+
+   ```sh
+   pashly hash --stdin
+   ```
+
+   Pashly pide la contraseña sin mostrarla e imprime un hash Argon2id con los parámetros que recomienda actualmente OWASP:
+
+   ```text
+   $argon2id$v=19$m=19456,t=2,p=1$rMxJl/gnpSoSWmdbnAOnQQ$+ZnAkE0PAkoaDoKNpMcA/RdxfAbr8GCIXJ6Sa85J0Jc
+   ```
+
+   Cada ejecución usa una sal aleatoria nueva, así que la misma contraseña da un hash distinto cada vez. Guarda uno en un archivo:
+
+   ```sh
+   echo 'correct horse battery staple' | pashly hash --stdin > user.hash
+   ```
+
+3. **Verifica una contraseña**
+
+   ```sh
+   echo 'correct horse battery staple' | pashly verify --hash-file user.hash --stdin
+   echo "exit=$?"
+   ```
+
+   ```text
+   match
+   exit=0
+   ```
+
+   El código de salida es `0` si coincide, `1` si no coincide y `2` si hay un error, para que un script pueda actuar en consecuencia. Pashly deduce el algoritmo a partir del hash.
+
+4. **Inspecciona el hash**
+
+   ```sh
+   pashly info --hash-file user.hash
+   ```
+
+   ```text
+   algorithm: argon2id
+   encoding:  PHC string format
+   key_length: 32
+   memory: 19456
+   parallelism: 1
+   salt_length: 16
+   time: 2
+   version: 19
+   ```
+
+</Steps>
+
+<Aside type="caution">
+  Evita `--password` en un uso real: la contraseña acaba en el historial de tu shell y en la salida de `ps`. Usa `--stdin` o `--password-file`. Se elimina un único salto de línea final, así que `echo` funciona igual que `echo -n`.
+</Aside>
+
+## Siguientes pasos
+
+<CardGrid>
+  <LinkCard
+    title="Hashes para la importación de una plataforma"
+    description="Genera el hash y el JSON que esperan Auth0, Okta, Keycloak y otros."
+    href="/es/docs/pashly/guides/hash-for-a-platform/"
+  />
+  <LinkCard
+    title="Auditar hashes exportados"
+    description="Averigua qué algoritmos contiene realmente un almacén de usuarios antes de planificar la migración."
+    href="/es/docs/pashly/guides/audit-exported-hashes/"
+  />
+  <LinkCard
+    title="Verificar antes de un cambio"
+    description="Condiciona un script de migración a hashes y contraseñas reales."
+    href="/es/docs/pashly/guides/verify-during-a-cutover/"
+  />
+</CardGrid>

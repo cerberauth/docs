@@ -1,0 +1,238 @@
+---
+title: Estrategias
+description: Todos los puntos de hook de estrategia, cómo configurarlos, qué envían y qué responden.
+---
+
+Una estrategia es una decisión que iamigrate toma para cada usuario (o registro, rol, organización) y que puedes delegar en un handler declarado en `hooks.yaml` (consulta [Hooks](/es/docs/iamigrate/reference/hooks/)). Las estrategias se configuran en [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/), y cada una mantiene el comportamiento actual salvo que se configure.
+
+La mayoría van en `strategies`, por nombre:
+
+```yaml
+strategies:
+  export.user: {handler: audit}
+  import.payload: {handler: audit, on_failure: fail}
+  verify.lookup: {strategy: target_id}     # a built-in alternative
+```
+
+`id.target` va en `ids`, y las transformaciones personalizadas (`map.field`, `map.target_field`) en `transforms`. Consulta [`mapping.yaml`](/es/docs/iamigrate/reference/mapping/).
+
+Todas las estrategias funcionan por lotes: una solicitud lleva hasta `batch_size` elementos del handler, `{"items": {"<key>": <item>}}`, y la respuesta contiene un resultado por clave, `{"results": {"<key>": <result>}}`. La clave es el `source_id` del usuario salvo que se diga otra cosa. El `on_failure` de una estrategia es de forma predeterminada `fail`; con `ignore`, una llamada fallida deja a los usuarios de ese lote con el comportamiento integrado.
+
+## Qué ve un handler de un usuario
+
+Un handler que decide sobre un usuario recibe quién es, **nunca sus credenciales**: solo `hash.translate` y `mfa.translate`, cuya tarea es esa, ven contraseñas y factores de MFA; y `hash.detect`, que ve el valor de la contraseña de un registro cuyo hash se le pide identificar.
+
+```json
+{
+  "source_id": "u1", "username": "ada", "blocked": false,
+  "emails": [{"value": "ada@example.com", "verified": true, "primary": true}],
+  "phones": [], "profile": {"given_name": "Ada", "family_name": "Lovelace"},
+  "app_metadata": {"plan": "pro"}, "user_metadata": {"theme": "dark"},
+  "roles": [], "global_roles": [], "memberships": [],
+  "provenance": {"source_connector": "flatfile", "exported_at": "2026-10-17T09:12:03Z"},
+  "target_ids": {"auth0": "legacy-1"}
+}
+```
+
+`target_ids` solo está presente una vez asignado. Más abajo, a esto se le llama *el usuario*.
+
+## Exportación
+
+### `export.record`
+
+Cada registro sin procesar que devuelve un origen, tal como se lee y antes de convertirlo a CMF: las filas de un archivo plano, y las identidades, usuarios y cuentas que leen los orígenes Kratos, Keycloak, Firebase y Auth0. El origen SQL asigna sus columnas por su cuenta y no la tiene.
+
+Se configura en el mapping del origen: para un archivo plano, `export --mapping` o `job create --source-mapping`; para los demás, el `--mapping` de un job, cuya estrategia `export.record` aplica el paso de exportación del job (el `export --mapping` independiente solo admite un origen de archivo plano o SQL).
+
+- Clave: en un archivo plano, `record <n>`, la posición del registro empezando por 1, ya que todavía no tiene ID de origen. En los demás orígenes, el ID propio del registro: el `id` de una identidad de Kratos, el `id` de un usuario de Keycloak, el `localId` de una cuenta de Firebase, el `user_id` de un usuario de Auth0. Un registro que no tenga ninguno (una línea de exportación de Auth0 sin `user_id`) se omite sin enviarse.
+- Elemento: `{"record": {...}}`: en un archivo plano, `{"<column>": "<value>", ...}`; en los demás, el registro tal como lo devolvió el origen (un `userRepresentation` de Keycloak, una cuenta de Firebase con `localId`, `email`, `providerUserInfo`, ... etcétera, con los nombres de campo propios del origen).
+- Resultado: `{"action": "keep"}` (o `{}`), `{"action": "drop", "reason": "..."}` o `{"action": "replace", "record": {...}}`. Un registro descartado aparece en `skipped_records` del manifiesto con su clave, y los recuentos del manifiesto son los de los usuarios escritos. Un reemplazo es un registro completo con la forma del origen, no un parche: devuelve lo que recibiste, modificado.
+- **Las credenciales no se envían.** Los hashes de contraseñas y los secretos de MFA del registro sin procesar se eliminan antes de pasarlo al handler (las `credentials` de una identidad de Kratos, las `credentials` de un usuario de Keycloak, el `passwordHash` y el `salt` de una cuenta de Firebase), y se vuelven a poner en un registro que reemplaces, salvo que el reemplazo los defina él mismo. La exportación de Auth0 no tiene ninguno que enviar. Las columnas de un archivo plano se envían tal cual, así que no incluyas columnas de contraseñas en un archivo plano que vaya a un handler en el que no confíes.
+
+### `id.source`
+
+El `source_id` de cada registro sin procesar de un archivo plano, para un ID que sea una combinación de columnas o que por otro motivo no se pueda leer de una. Se pregunta después de `export.record` y antes de los campos del mapping, así que lo que responda es la columna `source_id` que ven los campos. Se configura en el mapping del origen de archivo plano, como `export.record`. Sin ella, una entrada de `fields` que asigne una columna (o varias, como alternativas) a `source_id` hace lo mismo en la mayoría de los archivos.
+
+- Clave: `record <n>`, la posición del registro en el archivo empezando por 1, como en `export.record` (un registro que esta haya descartado conserva su número).
+- Elemento: `{"record": {"<column>": "<value>", ...}}`.
+- Resultado: `{"source_id": "..."}`. `{}` o un `source_id` vacío conserva el del propio registro, si lo tiene.
+
+Un ID debe dar la misma respuesta para el mismo registro en cada ejecución, ya que las importaciones, los informes y `verify` se refieren a los usuarios por él.
+
+### `hash.detect`
+
+La contraseña de cada registro cuyo hash iamigrate no pueda leer de sus columnas: un digest sin más (md5, sha1, sha256, sha512) sin `password_algorithm`, un `password_encoding` o `password_salt` ilegible, etcétera. Los registros que las columnas resuelven (un hash autodescriptivo, o digests con su algoritmo) no se envían. Se pregunta después de los campos del mapping, así que las columnas son las que nombra la convención. Se configura en el mapping del origen de archivo plano.
+
+- Clave: el `source_id` del registro. Los registros sin él se omiten antes de llegar aquí, y dos registros enviados no pueden compartirlo.
+- Elemento: `{"source_id": "u1", "password": "5f4dcc3b...", "columns": {"password_salt": "pepper", "password_salt_encoding": "utf8"}, "reason": "..."}`: el valor `password` sin procesar, las demás columnas de contraseña que tiene el registro y por qué iamigrate no ha podido leerlas.
+- Resultado: una contraseña CMF, p. ej. `{"algorithm": "md5", "hash": {"value": "5f4dcc3b...", "encoding": "hex"}, "salt": {"value": "pepper", "encoding": "utf8", "position": "prefix"}}` (`portable` es true salvo que se indique otra cosa); `{"skip": "reason"}` para dejar fuera el registro, que aparece con ese motivo en `skipped_records` del manifiesto; o `{}` para dejarlo al tratamiento integrado, que lo omite con su propio motivo.
+
+La contraseña se comprueba antes de escribirse: un algoritmo conocido, un hash, salt y clave que se decodifiquen según su codificación, un digest del tamaño del algoritmo y un hmac con su clave y su digest. Una que no supere la comprobación hace que se omita el registro, con el motivo, en lugar de escribir un hash que ningún destino pueda usar.
+
+### `map.field`
+
+Una transformación personalizada del lado de la exportación, nombrada en la cadena `transform` de un campo, p. ej. `transform: "trim|normalize_phone|lowercase"`, y declarada en `transforms`. Una cadena se ejecuta sobre una columna entera cada vez, así que es una solicitud por lote de valores, no una por valor. Los valores vacíos no se envían.
+
+- Clave: la posición del registro.
+- Elemento: `{"transform": "normalize_phone", "field": "phone", "value": "+1 (415) 555-0100"}`.
+- Resultado: `{"value": "+14155550100"}`.
+
+### `export.user`
+
+Cada usuario CMF que ha producido la exportación, sea cual sea el origen, antes de escribirlo en el archivo de usuarios. En un job, cualquier origen; de forma independiente, con un `export --mapping` de archivo plano.
+
+- Elemento: el usuario.
+- Resultado: `{}` para conservarlo, `{"action": "drop", "reason": "..."}` o `{"action": "replace", "user": {...}}`. Un reemplazo conserva el `source_id` del usuario y sus credenciales, que `export.user` nunca ve. Los usuarios descartados aparecen en `skipped_records` del manifiesto, y los recuentos del manifiesto son los de los usuarios escritos.
+
+### `id.target`
+
+El ID de usuario que recibe cada usuario en el destino, asignado una sola vez en `target_ids` del archivo de usuarios para que cada importación de él, incluida una reanudada, envíe el mismo. Se configura en `ids.target`, con una estrategia integrada o un handler; lo aplica la exportación de un job, y [`ids assign`](/es/docs/iamigrate/reference/cli/ids/) lo hace con un archivo de usuarios que no proceda de uno.
+
+| `ids.target` | ID |
+| --- | --- |
+| `{strategy: preserve}` (predeterminado) | El ID de origen |
+| `{strategy: prefix, prefix: "legacy-"}` | `legacy-` + el ID de origen |
+| `{strategy: template, template: "{{.SourceID}}@acme"}` | Una plantilla de Go sobre `SourceID`, `Email`, `Username` y `Phone` |
+| `{strategy: uuidv5, namespace: <uuid>}` | El UUID de versión 5 del ID de origen en ese namespace: el mismo usuario recibe siempre el mismo UUID |
+| `{handler: <name>}` | La respuesta del handler |
+
+- Elemento: el usuario, más `"target": "<connector>"`.
+- Resultado: `{"id": "..."}`.
+
+Solo Auth0 y Firebase aceptan un ID de usuario elegido. Ory Kratos, Keycloak y Cognito generan el suyo, así que `validate` rechaza un `ids.target` para ellos; su importación registra en su lugar los ID generados (`target_ids` en el informe de importación). Un ID ya asignado se conserva. No se admite `on_failure: ignore`: algunos usuarios recibirían el ID del handler y otros su ID de origen, sin forma de saber cuáles.
+
+## Validación
+
+### `validate.user`
+
+Más problemas por usuario, además de los de validate.
+
+- Elemento: el usuario.
+- Resultado: `{"problems": [{"field": "emails", "rule": "domain is blocked", "value": "x@example.org"}]}`, o `{}` si no hay ninguno.
+
+### `validate.dedup_key`
+
+Más claves que dos usuarios no pueden compartir, además de los correos, nombres de usuario y teléfonos que validate ya compara: un correo normalizado, por ejemplo.
+
+- Elemento: el usuario.
+- Resultado: `{"keys": ["ada.lovelace@example.com"]}`. Un usuario con una clave que ya tenía uno anterior recibe un problema `dedup_key`.
+
+## Importación
+
+Las estrategias del lado de la importación se ejecutan sobre un lote de usuarios antes de que el conector de destino construya sus payloads, en este orden: `import.user`, `identity.primary`, `hash.translate`, `mfa.translate`, `metadata.place` y después las rutas `metadata` y los `target_fields` del mapping. `import.payload` se ejecuta al final, sobre los payloads. Se les vuelve a preguntar cada vez que se repite la importación, así que deben dar siempre la misma respuesta (consulta [Hooks](/es/docs/iamigrate/reference/hooks/)).
+
+### `import.user`
+
+- Elemento: el usuario.
+- Resultado: `{}` para importarlo, `{"action": "drop", "reason": "..."}` para omitirlo o `{"action": "replace", "user": {...}}` como en `export.user`. Los usuarios omitidos aparecen en `skipped` del informe con el código `SKIPPED`, y verify no los busca.
+
+### `import.conflict`
+
+Qué hacer con cada usuario que el destino ya tiene, cuando `conflict.on_duplicate` no es `upsert` ni `merge` (estos resuelven todos los conflictos sin preguntar). Se pregunta después de la importación, sobre los usuarios que ha notificado como ya existentes (`fail` o `skip`), por lotes. Solo Kratos y Keycloak: el destino tiene que mostrar el usuario que tiene y poder fusionarlo.
+
+- Clave: el `source_id` del usuario.
+- Elemento: `{"user": <user view>, "existing": {...}, "target_id": "<id>"}`: el usuario tal como se habría importado (sin credenciales, consulta [Qué ve un handler de un usuario](#qué-ve-un-handler-de-un-usuario)), lo que el destino tiene de él sin credenciales (`existing`, `null` si no se ha podido volver a encontrar) y el ID de ese usuario en el destino. `existing` usa los nombres de campo propios del destino: `traits`, `state` y `metadata_*` de una identidad de Kratos, `firstName`, `attributes`, ... de un usuario de Keycloak.
+- Resultado: `{"action": "skip" | "upsert" | "merge" | "fail", "reason": "..."}`. `skip` mueve al usuario de `failed` a `skipped`, con el motivo como mensaje; `fail` (o `{}`) lo deja como fallido; `upsert` y `merge` lo vuelven a importar como indica [`conflict.on_duplicate`](/es/docs/iamigrate/reference/mapping/#conflict), y lo incluyen en `upserted` o `merged` y en `succeeded`. Una acción que el destino no pueda realizar (`merge` en Auth0) es un error, como cualquier otra.
+
+Los usuarios que haya que actualizar o fusionar pasan por la importación del destino una segunda vez, en dos pasadas, así que se vuelve a preguntar sobre ellos a todas las estrategias del mapping que se aplican a una importación (`import.user`, `identity.primary`, `hash.translate`, `import.payload`, ...). A un handler se le vuelve a preguntar cada vez que se repite la importación, incluida la de un job reanudado (a un destino Auth0 nunca): debe responder lo mismo para el mismo usuario y registro `existing`, como en las demás estrategias del lado de la importación (consulta [Determinismo y reanudación](/es/docs/iamigrate/reference/hooks/#determinismo-y-reanudación)). Cuando además se define `conflict.on_duplicate: skip`, decide el handler: lo que deje como fallido sigue fallido.
+
+### `identity.primary`
+
+Cuál de los identificadores de un usuario es el principal: el tipo (correo, nombre de usuario o teléfono) y qué contacto cuando tiene varios correos o teléfonos. Todos los conectores interpretan la decisión de la misma forma, pero lo que cambia depende del destino:
+
+| Destino | Qué cambia `identity.primary` | Tipos que acepta |
+| --- | --- | --- |
+| Keycloak | Qué valor se convierte en el `username` de Keycloak: el nombre de usuario, el correo o el teléfono | `email`, `username`, `phone` |
+| Kratos | Nada en cuanto al tipo: los traits de correo, nombre de usuario y teléfono se definen siempre todos, y el esquema de identidad decide con cuál se inicia sesión. Solo se aplica la elección de contacto de más abajo | `email`, `username`, `phone` |
+| Cognito | Bajo qué identificador se crea el usuario (su nombre de usuario en el pool): correo, nombre de usuario o número de teléfono. Los demás pasan a ser atributos | `email`, `username`, `phone` |
+| Firebase | Nada en cuanto al tipo: la cuenta admite un correo y un número de teléfono, y no tiene nombre de usuario. Solo se aplica la elección de contacto de más abajo | `email`, `phone` |
+| Auth0 | Nada en cuanto al tipo: la importación masiva exige un correo. Solo se aplica la elección de contacto de más abajo | `email` |
+
+La elección de contacto se aplica a todos los destinos: el contacto que elija la estrategia (o, en su defecto, el marcado como `primary`) es el que el destino toma como correo o teléfono del usuario, en lugar del primero de la lista.
+
+| `identity.primary` | Prefiere, en este orden |
+| --- | --- |
+| *(sin definir)* | El orden propio de cada conector, el primer contacto de cada lista |
+| `{strategy: email_first}` | email, username, phone |
+| `{strategy: username_first}` | username, email, phone |
+| `{strategy: phone_first}` | phone, email, username |
+| `{handler: <name>}` | Lo que responda el handler |
+
+Una estrategia integrada recurre al siguiente de su orden cuando un usuario no tiene el tipo que prefiere, y se salta los tipos que el destino no acepta. `validate --mapping` rechaza una estrategia integrada que prefiera un tipo que el destino no acepta (`username_first` en Auth0 o Firebase, `phone_first` en Auth0).
+
+Con `identity.primary` definido, Keycloak toma como nombre de usuario el identificador *elegido*, así que `email_first` hace que el correo sea el nombre de usuario de un usuario que además tiene uno, cuando de lo contrario Keycloak prefiere el nombre de usuario.
+
+Verify busca a los usuarios tal como los vio la importación, reproduciendo la elección de una estrategia integrada y los contactos marcados como `primary`. No puede reproducir la respuesta de un handler: si un handler elige un contacto que no está marcado como `primary`, configura [`verify.lookup`](#verifylookup) para buscar a ese usuario por el identificador que quieras.
+
+- Elemento: el usuario.
+- Resultado: `{"identifier": "email"}` (o `"username"`, `"phone"`) para hacer principal ese tipo, `{"value": "ada@example.com"}` para nombrar el propio identificador (lo que además elige el contacto entre varios) o `{}` si no hay preferencia: el conector elige el tipo, con los contactos marcados como `primary` primero. Nombrar un tipo que el usuario no tenga, un valor que no sea ninguno de sus identificadores o un tipo que el destino no acepte hace fallar la importación, igual que responder a la vez `identifier` y `value`.
+
+### `metadata.place`
+
+Dónde van en el destino las claves de metadatos de cada usuario, cuando no es el mismo sitio para todos. Las rutas [`metadata`](/es/docs/iamigrate/reference/mapping/#metadata) del mapping son estáticas; esta pregunta a un handler, usuario a usuario, y las rutas se aplican después a las claves que no haya colocado. Solo se envían los usuarios con `app_metadata` o `user_metadata`.
+
+- Elemento: el usuario (entre otras cosas sus `app_metadata` y `user_metadata`, nunca sus credenciales).
+- Resultado: una lista de ubicaciones, `[{"key": "plan", "from": "app_metadata", "destination": "metadata_admin.plan"}]`. `from` es `app_metadata` o `user_metadata`, y `destination` una ruta de campo del destino, o `drop` para dejar fuera la clave. `[]` no coloca nada.
+
+Una clave colocada se saca de los metadatos del usuario, así que el conector no la pone además donde lo haría de forma predeterminada. Cuando una clave colocada y una ruta (o una entrada de `target_fields`) definen el mismo destino, gana la posterior: primero las ubicaciones, después las rutas y después `target_fields`.
+
+El conector de destino comprueba cada destino como los de una ruta (en Kratos, `traits.email`, `traits.username` y `traits.phone` se rechazan). `validate` no puede comprobar las respuestas de un handler, que dependen del usuario, así que un destino que no se pueda definir, una clave que el usuario no tenga o una clave colocada dos veces hace fallar el paso de importación. A diferencia de las rutas estáticas, una respuesta errónea se descubre cuando se llega al usuario, no antes de empezar la importación.
+
+### `hash.translate`
+
+La contraseña de cada usuario, para un hash que el destino no admita tal cual, o para obligar a los usuarios a restablecer la suya.
+
+- Elemento: `{"source_id": "u1", "password": {"algorithm": "md5", "hash": {"value": "...", "encoding": "hex"}, ...}}`.
+- Resultado: `{"password": {...}}`, una contraseña CMF que se importa en su lugar; `{"reset": true}` para no importar ninguna y que el usuario la restablezca (se notifica en `requires_password_reset`); o `{}` para conservarla.
+
+### `mfa.translate`
+
+Los factores de MFA de cada usuario.
+
+- Elemento: `{"source_id": "u1", "mfa_factors": [{"type": "totp", "value": "...", "portable": true}]}`.
+- Resultado: `{"mfa_factors": [...]}` para importar estos en su lugar (`[]` para ninguno), o `{}` para conservarlos.
+
+### `map.target_field`
+
+Una transformación personalizada del lado de la importación, en el `transform` de una entrada de `target_fields`. Como `map.field`, con `source_id` como clave y la ruta de destino en `field`.
+
+### `import.payload`
+
+Los payloads que el conector de destino ha construido para un lote de usuarios, tal como se enviarían, para tener la última palabra.
+
+- Elemento: `{"source_id": "u1", "payload": {...}}`: un registro de importación masiva de Auth0, una identidad de Kratos, una representación de usuario de Keycloak o una cuenta de Firebase.
+- Resultado: `{"payload": {...}}` para enviarlo en su lugar, o `{}` para enviarlo tal cual.
+
+Un reemplazo debe conservar el ID del usuario. En Auth0, un bloque se vuelve a comprobar contra el límite de 500 KB por trabajo una vez reemplazados sus registros.
+
+### `org.resolve`, `role.resolve`
+
+Solo Auth0, el único destino con organizaciones y roles: cada organización de `organizations.cmf.jsonl` y cada rol de `roles.cmf.jsonl`, antes de buscarlos por nombre o crearlos.
+
+- Clave: el `source_id` de la organización o del rol.
+- Elemento: la organización CMF (`source_id`, `name`, `display_name`, `metadata`) o el rol (`source_id`, `name`, `description`).
+- Resultado: `{"id": "rol_..."}` para usar ese rol u organización ya existente en Auth0, `{"name": "..."}` para buscarlo o crearlo con ese nombre, o `{}`.
+
+## Verificación
+
+Verify es el paso de verificación de un job, o `diff` con `--mapping` (y `--report` para los ID de destino de la importación).
+
+### `verify.lookup`
+
+Cómo encontrar a cada usuario en el destino.
+
+| `verify.lookup` | Busca a un usuario |
+| --- | --- |
+| *(sin definir)* | Por identificador, como hace cada conector: el correo y, si no, el nombre de usuario o el teléfono |
+| `{strategy: target_id}` | Por el ID que le dio la importación, del informe de importación (`--report` en `diff`); por identificador cuando no lo hay |
+| `{handler: <name>}` | Lo que responda el handler |
+
+- Elemento: el usuario, más `"target_id"` cuando la importación registró uno.
+- Resultado: `{"target_id": "..."}` o `{"identifier": "..."}` (un correo cuando tiene una `@`; en Firebase, un número de teléfono cuando empieza por `+`; si no, un nombre de usuario).
+
+### `verify.compare`
+
+Para cada usuario encontrado, si difiere del usuario CMF.
+
+- Elemento: `{"user": <the user>, "target": <the target's record of it>, "drift": ["blocked"]}`, donde `drift` es lo que ha encontrado iamigrate.
+- Resultado: `{"drift": [...]}`, los campos que difieren (`[]` si no hay ninguno).

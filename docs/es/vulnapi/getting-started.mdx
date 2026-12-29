@@ -1,0 +1,29 @@
+---
+title: Primeros pasos
+description: Ejecuta tu primer escaneo de seguridad de una API en menos de cinco minutos.
+sidebar:
+  order: 2
+---
+
+import { CardGrid, LinkCard, Steps } from '@/components/docs'
+
+Ejecuta tu primer escaneo de seguridad de una API en menos de cinco minutos.
+
+<Steps>
+
+1. **[Instala VulnAPI](/es/docs/vulnapi/installation/)**: descarga un binario precompilado para Linux, macOS o Windows, o ejecútalo con Docker.
+
+2. **[Ejecuta tu primer escaneo](/es/docs/vulnapi/first-scan/)**: usa `vulnapi scan curl` o apunta VulnAPI a tu especificación OpenAPI.
+
+3. **Lee el informe**: comprende las columnas OPERATION / RISK LEVEL / CVSS / OWASP / VULNERABILITY y lo que significa cada hallazgo.
+
+4. **[Automatiza en CI/CD](/es/docs/vulnapi/github-action/)**: añade la GitHub Action de VulnAPI a tu workflow para que cada PR se escanee automáticamente.
+
+</Steps>
+
+<CardGrid>
+  <LinkCard title="Instalación" href="/es/docs/vulnapi/installation/" description="Descarga e instala VulnAPI en tu plataforma." />
+  <LinkCard title="Primer escaneo" href="/es/docs/vulnapi/first-scan/" description="Guía paso a paso para tu primer escaneo." />
+  <LinkCard title="GitHub Actions" href="/es/docs/vulnapi/github-action/" description="Automatiza los escaneos en tu pipeline de CI/CD." />
+  <LinkCard title="Referencia de la CLI" href="/es/docs/vulnapi/reference/cli/" description="Todos los comandos, las opciones y sus valores predeterminados." />
+</CardGrid>

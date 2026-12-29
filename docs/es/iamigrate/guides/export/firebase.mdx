@@ -1,0 +1,183 @@
+---
+title: Exportar usuarios de Firebase Authentication
+description: Exporta a CMF los usuarios y los hashes de contraseñas de un proyecto de Firebase con iamigrate, incluidos los parámetros de hash del proyecto, y conoce qué se queda fuera.
+---
+
+import { Aside } from '@/components/docs';
+
+Esta guía explica cómo exportar los usuarios de un proyecto de Firebase Authentication al Canonical Migration Format (CMF), comprobar el resultado y prepararlo para importarlo en otro proveedor.
+
+## Cómo funciona la exportación desde Firebase
+
+`iamigrate export --source firebase` recorre página a página las cuentas del proyecto con la Identity Toolkit API (`accounts:batchGet`, 1000 usuarios por página). Cada cuenta se convierte en un registro CMF.
+
+Firebase calcula los hashes de las contraseñas con un **scrypt modificado** que depende de dos secretos compartidos por todo el proyecto: una clave de firma (signer key) y un separador de salt. La API devuelve el hash y el salt de cada usuario, pero nunca esos parámetros del proyecto, y sin ellos no se puede verificar un hash en ningún otro sitio. Los copias desde la consola de Firebase y los pasas a la exportación (consulta el [paso 2](#2-obtén-los-parámetros-de-hash-de-las-contraseñas)).
+
+## Requisitos previos
+
+- iamigrate instalado (consulta [Instalación](/es/docs/iamigrate/installation/)).
+- Una clave de cuenta de servicio de Google del proyecto, con un rol que pueda listar usuarios, como **Firebase Authentication Admin**. Créala en **Project settings → Service accounts → Generate new private key**. Como alternativa, un token de acceso OAuth2, por ejemplo el de `gcloud auth print-access-token`.
+- Acceso a la consola de Firebase para leer los parámetros de hash de las contraseñas del proyecto.
+
+<Aside type="caution">
+  La exportación contiene hashes de contraseñas y datos personales, y la clave de firma es un secreto. Escribe la exportación en un lugar con acceso controlado, mantén la clave de firma fuera del historial del shell (usa la variable de entorno `FIREBASE_HASH_SIGNER_KEY`) y elimina ambas cosas cuando termine la migración.
+</Aside>
+
+## 1. Apunta iamigrate al proyecto
+
+```sh
+export FIREBASE_PROJECT_ID=acme-prod
+export GOOGLE_APPLICATION_CREDENTIALS=./service-account.json
+```
+
+`--project` y `--service-account` hacen lo mismo. Si no indicas un ID de proyecto, se usa el propio proyecto de la cuenta de servicio. Con `FIREBASE_ACCESS_TOKEN` o `--access-token`, el ID del proyecto es obligatorio.
+
+## 2. Obtén los parámetros de hash de las contraseñas
+
+En la consola de Firebase, abre **Authentication → Users**, pulsa el menú de la parte superior derecha de la lista de usuarios y elige **Password hash parameters**. Muestra cuatro valores:
+
+| Valor de la consola | Opción | Variable de entorno |
+| --- | --- | --- |
+| `base64_signer_key` | `--hash-signer-key` | `FIREBASE_HASH_SIGNER_KEY` |
+| `base64_salt_separator` | `--hash-salt-separator` | `FIREBASE_HASH_SALT_SEPARATOR` |
+| `rounds` | `--hash-rounds` (predeterminado `8`) | |
+| `mem_cost` | `--hash-mem-cost` (predeterminado `14`) | |
+
+```sh
+export FIREBASE_HASH_SIGNER_KEY='jxspr8Ki0RYycVU8zykbdLGjFQ3McFUH0uiiTvC8pVMXAn210wjLNmdZJzxUECKbm0QsEmYUSDzZvpjeJ9WmXA=='
+export FIREBASE_HASH_SALT_SEPARATOR='Bw=='
+```
+
+## 3. Ejecuta la exportación
+
+```sh
+iamigrate export --source firebase --out ./export/
+```
+
+```
+exported 1250 users -> export/users.cmf.jsonl.gz (4 skipped)
+```
+
+El comando escribe:
+
+```
+export/
+├── users.cmf.jsonl.gz   # one CMF user per exported account
+├── manifest.json        # counts per hash algorithm, plus skipped accounts
+└── mapping.yaml         # scaffolded mapping, with no target set yet
+```
+
+La exportación es una foto fija. Las cuentas creadas y las contraseñas cambiadas después no figuran en ella, así que planifica una congelación o una última reexportación antes del cambio.
+
+<Aside type="caution">
+  Sin `--hash-signer-key`, la exportación se completa igualmente y muestra un aviso, pero todos los hashes de contraseñas se escriben con `"portable": false`. Los destinos crean entonces esos usuarios sin contraseña y los enumeran en `requires_password_reset`.
+</Aside>
+
+iamigrate trata todos los hashes devueltos como el scrypt modificado propio de Firebase. La API no indica con qué algoritmo se generó cada hash, así que prueba a iniciar sesión en el destino con unos cuantos usuarios antes de fiarte de toda la exportación.
+
+## 4. Revisa el manifiesto
+
+```sh
+cat export/manifest.json
+```
+
+```json
+{
+  "record_count": 1250,
+  "hash_algorithm_counts": {
+    "scrypt": 1100
+  },
+  "non_portable_mfa_counts": {
+    "totp": 12
+  },
+  "skipped_records": [
+    {
+      "source_id": "k3TqYb0eXmP4aN1cZs9uV2wRlHf2",
+      "reason": "no email, phone number, or sign-in provider (anonymous or custom-token user)"
+    }
+  ]
+}
+```
+
+- **`hash_algorithm_counts`** muestra `scrypt` para cada usuario con contraseña. Los usuarios que solo inician sesión con Google, Apple o un número de teléfono no tienen ninguna.
+- **`non_portable_mfa_counts`** cuenta los segundos factores que no se pueden trasladar: las inscripciones TOTP, cuyos secretos Firebase nunca devuelve, y los factores SMS cuyo número de teléfono llegó enmascarado.
+- **`skipped_records`** enumera, por uid de Firebase, las cuentas que no están en `users.cmf.jsonl.gz`.
+
+<Aside type="caution">
+  El comando termina con el estado `0` incluso cuando se omiten cuentas. Revisa siempre `skipped_records`.
+</Aside>
+
+| Motivo de la omisión | Causa |
+| --- | --- |
+| `no email, phone number, or sign-in provider (anonymous or custom-token user)` | La cuenta es de un usuario anónimo o de custom token sin nada que migrar |
+| `unrecognized password hash format: ...` | El hash o el salt no son base64 válido, o los parámetros de hash que has pasado están fuera de rango |
+| `invalid customAttributes: ...` | Los custom claims de la cuenta no son un JSON válido |
+
+## 5. Entiende qué se exporta
+
+### Se exporta
+
+| Campo de Firebase | Campo de CMF |
+| --- | --- |
+| `localId` (uid) | `source_id` |
+| `email` / `emailVerified` | `emails[0]`, marcado como principal |
+| `phoneNumber` | `phones[0]`, marcado como principal y verificado, ya que Firebase solo guarda números verificados |
+| `displayName` | `profile.name` |
+| `photoUrl` | `profile.picture` |
+| `disabled` | `blocked` |
+| `passwordHash` / `salt` más los parámetros del proyecto | `password`: `scrypt`, con `params.variant` igual a `firebase`, la clave de firma en `key` y `params.salt_separator`, `params.rounds` y `params.mem_cost` |
+| `customAttributes` (custom claims) | `app_metadata` |
+| `mfaInfo` con un número de teléfono | un factor de MFA `sms`, `portable: true` cuando el número no está enmascarado |
+| Inscripción TOTP de `mfaInfo` | un factor de MFA `totp`, `portable: false` |
+
+El uid de Firebase pasa a ser `source_id`, y es al que hacen referencia los informes de importación.
+
+### No se exporta
+
+- **Proveedores de inicio de sesión vinculados** (`providerUserInfo`, por ejemplo, una cuenta de Google vinculada). Solo se conservan el correo y el teléfono que aportan.
+- **Marcas de tiempo**, como las fechas de creación y del último inicio de sesión y la última actualización de la contraseña.
+- **Tenants.** No se admite la multitenencia de Identity Platform; solo se lee el tenant predeterminado del proyecto.
+- **Usuarios anónimos y de custom token**, que se omiten como se ha indicado.
+
+## 6. Prepara la importación
+
+`mapping.yaml` se genera con `target: ""`. Define el destino antes de validar con él:
+
+```sh
+iamigrate map --target <target> --mapping ./export/mapping.yaml
+```
+
+Después comprueba la exportación contra las capacidades del destino. No se hace ninguna llamada de red:
+
+```sh
+iamigrate validate --in ./export/users.cmf.jsonl.gz --mapping ./export/mapping.yaml --target <target>
+```
+
+El scrypt modificado de Firebase solo lo entiende el propio Firebase. Un destino que no incluya `scrypt` hace fallar la validación de esos usuarios, y uno que sí lo incluya, como Auth0, los rechaza al importar con `TRANSLATION_ERROR`. Para migrar esos usuarios de todos modos, haz que restablezcan su contraseña: elimina `password` de sus registros CMF antes de importar, o márcalo con `"portable": false`, y se crearán sin contraseña y figurarán en `requires_password_reset`.
+
+A partir de ahí, sigue la guía de importación de tu destino:
+
+- [Importar usuarios en Auth0](/es/docs/iamigrate/guides/import/auth0/)
+- [Importar usuarios en Ory Kratos](/es/docs/iamigrate/guides/import/kratos/)
+- [Importar usuarios en Keycloak](/es/docs/iamigrate/guides/import/keycloak/)
+- [Importar usuarios en Firebase](/es/docs/iamigrate/guides/import/firebase/), por ejemplo para pasar de un proyecto de Firebase a otro
+
+## Otras herramientas para exportar desde Firebase
+
+Esto es lo que además puede exportar usuarios de un proyecto, quién lo mantiene y hasta dónde llega.
+
+| Herramienta | La mantiene | Qué hace | Limitaciones |
+| --- | --- | --- | --- |
+| [`firebase auth:export`](https://firebase.google.com/docs/cli/auth) | Google (oficial) | Exporta a JSON o CSV, con custom claims, marcas de tiempo y proveedores vinculados de una lista fija de diez. | Escribe el hash y el salt solo de las cuentas cuyo hash usa el scrypt de Firebase. El CSV omite `mfaInfo`. No genera los parámetros de hash del proyecto, que se leen en la consola. |
+| [Firebase Admin SDK](https://firebase.google.com/docs/auth/admin/import-users) `listUsers` | Google (oficial) | Los mismos datos desde tu propio código, con todos los proveedores vinculados y segundos factores. | Escribes tú la paginación y el archivo. El hash y el salt solo se devuelven en las cuentas cuyo hash usa el scrypt de Firebase, y quedan vacíos en las demás. No se devuelven los parámetros de hash del proyecto. |
+| [`firebase-to-supabase`](https://github.com/supabase-community/firebase-to-supabase/tree/main/auth) | Supabase (comunidad) | Exporta usuarios a JSON y después los importa en Supabase. | Una sola dirección: Supabase es el único destino. |
+| [Exportación de Firebase de Skycloak](https://skycloak.io/blog/migrate-firebase-auth-to-keycloak/) | Skycloak (tercero) | Un script de exportación en Node.js escrito para una migración a Keycloak. | Escrito para ese único destino. |
+| iamigrate | [Cerberauth](https://www.cerberauth.com) | Exporta a CMF y guarda con cada hash los parámetros de hash del proyecto para que otro proveedor pueda verificarlo. Sin la clave de firma, todos los hashes se marcan como no portables. | No exporta los proveedores vinculados ni las marcas de tiempo. Las inscripciones TOTP se marcan como no portables, ya que Firebase nunca devuelve el secreto. Solo el tenant predeterminado. |
+
+Las herramientas propias de Firebase abarcan más datos de la cuenta, como los proveedores vinculados y las marcas de tiempo. iamigrate es la que lleva los parámetros de hash junto con el hash, de modo que la exportación se puede trasladar a cualquier proveedor que admita el algoritmo.
+
+## Ver también
+
+- [Referencia de `export`](/es/docs/iamigrate/reference/cli/export/)
+- [Referencia de `map`](/es/docs/iamigrate/reference/cli/map/)
+- [Referencia de `validate`](/es/docs/iamigrate/reference/cli/validate/)

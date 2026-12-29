@@ -1,0 +1,21 @@
+flowchart TD
+    need["Una ruta necesita el scope orders:read<br/>para el recurso https://order-api.example.com"]
+    hit(["¿Hay en caché un token de acceso con exactamente<br/>este scope y recurso, que no expire<br/>en menos de refresh_skew_secs?"])
+    use["Usa el token en caché"]
+    refresh["Concesión refresh_token con<br/>scope=orders:read y resource=…<br/>Una actualización a la vez, incluso entre instancias"]
+    check(["Respuesta del endpoint de tokens"])
+    store["Guarda el token en la caché de la sesión<br/>Sustituye el token de actualización si se ha rotado"]
+    refused["Rechaza el token:<br/>es más amplio de lo solicitado"]
+    ended["Finaliza la sesión:<br/>invalid_grant"]
+    need --> hit
+    hit -- sí --> use
+    hit -- "no" --> refresh
+    refresh --> check
+    check -- "token según lo solicitado" --> store
+    check -- "scope más amplio" --> refused
+    check -- "invalid_grant" --> ended
+    store --> use
+    classDef ok fill:#d3f9d8,stroke:#22c55e,color:#14532d
+    classDef bad fill:#ffc9c9,stroke:#ef4444,color:#7f1d1d
+    class use,store ok
+    class refused,ended bad

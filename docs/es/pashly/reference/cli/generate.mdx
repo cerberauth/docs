@@ -1,0 +1,52 @@
+---
+title: generate
+description: Genera una o varias contraseñas aleatorias a partir de un juego de caracteres integrado o personalizado.
+sidebar:
+  order: 2
+---
+
+Genera contraseñas con un generador de números aleatorios criptográficamente seguro, eligiendo cada carácter de forma independiente del juego de caracteres.
+
+## Uso
+
+```sh
+pashly generate [flags]
+```
+
+## Opciones
+
+| Opción                  | Descripción                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `--charset`             | `alnum` \| `alnum-symbols` \| `custom:"..."` (predeterminado `alnum-symbols`)                     |
+| `-n, --count`           | Número de contraseñas que generar (predeterminado `1`)                                            |
+| `-l, --length`          | Longitud de la contraseña (predeterminado `20`)                                                   |
+| `--no-ambiguous`        | Excluye los caracteres visualmente ambiguos: `i`, `l`, `1`, `L`, `o`, `0`, `O` y `\|`             |
+| `--format`              | Formato de salida: `plain` \| `json` \| `csv` (predeterminado `plain`)                            |
+
+## Ejemplos
+
+```sh
+# One password of 20 characters
+pashly generate
+
+# Five 32-character alphanumeric passwords
+pashly generate -n 5 -l 32 --charset alnum
+
+# Passwords that are easy to read and type, as JSON
+pashly generate -l 24 --no-ambiguous --format json
+
+# A hexadecimal token
+pashly generate --charset 'custom:0123456789abcdef' -l 32
+
+# A CSV with a `password` header
+pashly generate -n 100 --format csv > passwords.csv
+```
+
+El formato `plain` imprime una contraseña por línea, `json` un array de cadenas y `csv` una columna `password`.
+
+## Códigos de salida
+
+| Código | Significado                                                                                             |
+| ---- | --------------------------------------------------------------------------------------------------------- |
+| `0`  | Se generaron las contraseñas                                                                              |
+| `2`  | Un juego de caracteres o formato desconocido, un juego personalizado vacío o una longitud que no es positiva |

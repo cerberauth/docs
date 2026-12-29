@@ -1,0 +1,157 @@
+---
+title: "Organizaciones"
+description: "Cómo modela AUMS las organizaciones, los miembros y los roles."
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+Lo que pueden hacer los miembros dentro de una organización depende de lo que gestiona AUMS: usuarios y organizaciones del proveedor.
+
+<Aside type="caution">
+  Las organizaciones requieren el **plan Team o Business**. Esta funcionalidad
+  no está disponible en el plan Lite.
+</Aside>
+
+<Aside type="caution">
+  La gestión de organizaciones depende del proveedor: consulta la [matriz de
+  funcionalidades por proveedor](/es/docs/aums/#matriz-de-funcionalidades-por-proveedor). AWS
+  Cognito no admite organizaciones en AUMS.
+</Aside>
+
+## Lista de organizaciones
+
+La página de organizaciones (`/organizations`) muestra todas las organizaciones de tu tenant. Desde aquí puedes crear organizaciones nuevas o abrir una existente.
+
+## Detalle de una organización
+
+La página de detalle de una organización (`/organizations/[orgId]`) muestra:
+
+- El nombre y los metadatos de la organización
+- La lista de miembros con sus roles
+- Las invitaciones pendientes
+- Los ajustes propios del proveedor
+
+Las invitaciones que llevan un rol (roles de Auth0 y los roles member, admin y owner de Firebase) ofrecen solo los roles del proveedor, restringidos por las mismas listas de permitidos que los roles de un usuario (`ASSIGNABLE_ROLES` y los roles asignables de la organización). El servidor rechaza un rol que quede fuera de ellas, diga lo que diga la solicitud, y la entrada de auditoría registra el nombre del rol. Los proveedores cuyas invitaciones no llevan rol no muestran ningún campo de rol.
+
+## Crear una organización
+
+En la lista de organizaciones, haz clic en **Create organization**. Indica un nombre y, opcionalmente, metadatos. En el **plan Team** solo se permite una organización: el botón de crear se desactiva al alcanzar el límite.
+
+## Compatibilidad según el proveedor
+
+A qué corresponde una organización de AUMS y qué puedes hacer con ella depende del proveedor:
+
+| Proveedor   | Las organizaciones son                                                                                              | Crear, renombrar, eliminar |     Miembros    | Invitaciones | Roles de invitación  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- | :--------------------: | :-------------: | :---------: | -------------------- |
+| Auth0       | Organizaciones nativas de Auth0                                                                                     |           ✅           |       ✅        |     ✅      | Los roles del tenant |
+| Keycloak    | Organizaciones nativas (Keycloak 26+)                                                                               |           ✅           |       ✅        |     ✅      | Ninguno              |
+| Firebase    | Documentos en Firestore (no es una función de Firebase)                                                             |           ✅           |       ✅        |     ✅      | member, admin, owner |
+| SuperTokens | Tenants (multitenencia)                                                                                             |           ✅           |       ✅        |      —      | —                    |
+| Entra ID    | Grupos (predeterminado) o un atributo de usuario personalizado (`ENTRA_ORGANIZATION_STRATEGY`)                      |      solo grupos       |       ✅        |      —      | —                    |
+| SCIM        | Grupos, salvo que `SCIM_GROUPS_ENABLED=false`                                                                       |           ✅           |       ✅        |      —      | —                    |
+| Ory         | Organizaciones de Ory Network: requiere `ORY_API_KEY`; no disponible en Kratos autoalojado                          |           ✅           |        —        |      —      | —                    |
+| Better Auth | Organizaciones del plugin organization: requiere `BETTERAUTH_ORGANIZATIONS=true`; solo aquellas a las que pertenece la cuenta de servicio |           ✅           | listar y eliminar |     ✅      | member, admin, owner |
+| Cognito     | No admitidas                                                                                                        |           —            |        —        |      —      | —                    |
+
+- Las **invitaciones** no se ofrecen cuando el proveedor no tiene ese concepto (SuperTokens, Entra ID, SCIM, Ory): la tarjeta Invitations se oculta y la API responde que la operación no está admitida.
+- **Better Auth** no tiene una vista de administrador de todas las organizaciones: su API actúa como el usuario que ha iniciado sesión, así que AUMS enumera las organizaciones de las que es miembro su cuenta de servicio (las creadas desde AUMS, en las que pasa a ser propietaria, y las que la han añadido). Los miembros se pueden listar y eliminar, pero no se puede añadir por HTTP a un usuario existente (`addMember` del plugin es una llamada del lado del servidor): invítalo y se unirá al aceptar la invitación. Las invitaciones las envía por correo el propio `sendInvitationEmail` de la aplicación.
+- Las organizaciones de **Ory** se pueden crear, renombrar y eliminar, pero sus miembros se gestionan en el propio Ory.
+- **Entra ID** con la estrategia de atributo personalizado puede listar y cambiar miembros, pero las organizaciones en sí no se crean, renombran ni eliminan desde AUMS.
+
+## Roles y permisos
+
+El acceso se comprueba en el servidor en cada acción, según tu rol en la
+organización activa de AUMS. Los administradores de la instancia pueden hacer
+de todo.
+
+| Acción                                                  | Member | Admin | Owner |
+| ------------------------------------------------------- | ------ | ----- | ----- |
+| Ver usuarios, organizaciones y registros de auditoría   | ✅     | ✅    | ✅    |
+| Crear y editar usuarios, bloquear y desbloquear         | ❌     | ✅    | ✅    |
+| Crear y editar organizaciones e invitaciones            | ❌     | ✅    | ✅    |
+| Eliminar usuarios y organizaciones                      | ❌     | ❌    | ✅    |
+| Cambiar los ajustes del proveedor                       | ❌     | ❌    | ✅    |
+
+En el plan Lite no hay organizaciones: todos los usuarios que inician sesión
+tienen acceso completo, así que restringe quién puede iniciar sesión con tu
+proveedor OIDC o con la lista de correos permitidos.
+
+## Aislamiento de datos
+
+Un despliegue de AUMS gestiona un tenant de un proveedor de identidad (un tenant
+de Auth0, un realm de Keycloak, un user pool de Cognito, un tenant de Entra,
+etc.). Las organizaciones de AUMS son equipos de administradores que comparten
+ese despliegue: **no** están aisladas entre sí.
+
+- **Usuarios**: todas las organizaciones de AUMS ven el directorio completo de
+  usuarios, salvo cuando están limitadas a algunas
+  [bases de datos de usuarios](#bases-de-datos-de-usuarios) (plan Business) o vinculadas a
+  un [tenant](/es/docs/aums/features/delegated-administration/): en ese caso, sus
+  administradores solo acceden a esos usuarios (listar, ver, editar, eliminar y
+  sesiones).
+- **Organizaciones del proveedor**: sin acotar. Los administradores con
+  permisos sobre organizaciones pueden gestionar todas las organizaciones del
+  tenant del proveedor.
+- **Registro de auditoría de las acciones de administración**: acotado. Los
+  miembros de una organización solo ven las acciones realizadas dentro de su
+  organización activa.
+
+**Registros sin acotar.** Mientras exista más de una organización de AUMS, solo
+los administradores de la instancia pueden ver, crear, editar, bloquear o
+eliminar usuarios y organizaciones del proveedor que no estén separados por
+organización: para los roles de organización, la página Users está vacía (con un
+aviso que explica el motivo), un usuario aparece como no encontrado, y la
+exportación CSV, el panel, los registros de auditoría del proveedor y la API REST
+no ven a nadie. En cuanto a los usuarios, una organización se considera separada
+cuando está limitada a algunas [bases de datos de usuarios](#bases-de-datos-de-usuarios) o
+tiene una [vinculación de tenant](/es/docs/aums/features/delegated-administration/).
+Con una sola organización, los roles se aplican como se ha descrito arriba.
+
+Para aislar entre sí a clientes o unidades de negocio, ejecuta un despliegue de
+AUMS por cada tenant del proveedor, vincula cada organización a un tenant o (con
+Auth0 y el plan Business) asigna a cada una sus propias bases de datos de
+usuarios.
+
+## Bases de datos de usuarios
+
+Algunos proveedores guardan los usuarios en varias bases de datos o directorios
+de un mismo tenant: Auth0 tiene conexiones (bases de datos, passwordless e
+inicios de sesión sociales y corporativos). En el plan **Business**, un
+administrador de la instancia puede limitar cada organización de AUMS a algunas
+de ellas en **Settings → Provider → User databases**: sus administradores solo
+listan, ven, cambian y eliminan los usuarios que tienen una identidad en alguna
+de las bases de datos seleccionadas, y el panel cuenta esos usuarios. No
+seleccionar ninguna significa todas las bases de datos.
+
+En los planes **Lite** y **Team**, todas las organizaciones ven todas las bases
+de datos: no hay nada que elegir. El ajuste **connection** de una organización
+(Auth0) solo indica dónde se crean los usuarios nuevos. Al bajar desde el plan
+Business, la selección que se hubiera hecho se conserva, pero se ignora.
+
+- Solo los administradores de la instancia eligen las bases de datos; los
+  propietarios de la organización las ven pero no pueden cambiarlas, igual que
+  con una vinculación de tenant.
+- Los usuarios nuevos se crean en una base de datos seleccionada: el ajuste
+  **connection** de la organización debe ser una de ellas; si se deja vacío,
+  AUMS usa `AUTH0_DEFAULT_CONNECTION` cuando está seleccionada y, si no, la
+  primera seleccionada. Selecciona una conexión de base de datos, y no solo
+  conexiones sociales o corporativas, para que funcionen **Create user** y las
+  importaciones.
+- La lista de conexiones procede del proveedor (`read:connections` en Auth0);
+  sin ese permiso, escribe los nombres separados por comas.
+- Un usuario con cuentas vinculadas está dentro del alcance cuando una de sus
+  identidades está en una base de datos seleccionada.
+
+| Proveedor   | Varias bases de datos de usuarios                                                                                      | Elegir por organización |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- | :---------------------: |
+| Auth0       | Conexiones                                                                                                             |           ✅            |
+| Keycloak    | Un solo realm. Los usuarios federados desde LDAP o Kerberos no se ofrecen: la búsqueda de usuarios no puede filtrar por ellos |            —            |
+| Ory         | Un solo almacén de identidades                                                                                         |            —            |
+| Cognito     | Un solo user pool: limita una organización a un grupo con una [vinculación de tenant](/es/docs/aums/features/delegated-administration/) |            —            |
+| Firebase    | Un solo proyecto: los tenants de Identity Platform son una [vinculación de tenant](/es/docs/aums/features/delegated-administration/) |            —            |
+| Entra ID    | Un solo directorio: las unidades administrativas y los grupos son una [vinculación de tenant](/es/docs/aums/features/delegated-administration/) |            —            |
+| SCIM        | Un solo almacén de usuarios                                                                                            |            —            |
+| SuperTokens | Los tenants son una [vinculación de tenant](/es/docs/aums/features/delegated-administration/)                             |            —            |
+| Better Auth | Un solo almacén de usuarios                                                                                            |            —            |

@@ -1,0 +1,97 @@
+---
+title: Documentación de CerberAuth
+description: Documentación de las herramientas de pruebas de seguridad, los productos de administración de IAM y los proyectos de identidad de código abierto de CerberAuth.
+template: splash
+hero:
+  tagline: Encuentra problemas de seguridad en tus API y backends, administra tus proveedores de identidad y construye sobre herramientas de identidad de código abierto.
+  actions:
+    - text: Pruebas de seguridad
+      link: /es/docs/security-testing/
+      icon: right-arrow
+      variant: primary
+    - text: AUMS
+      link: /es/docs/aums/
+      icon: right-arrow
+      variant: minimal
+    - text: Taco
+      link: /es/docs/taco/
+      icon: right-arrow
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+## ¿Qué quieres hacer?
+
+<CardGrid>
+  <LinkCard
+    title="Escanear una API en busca de vulnerabilidades"
+    description="Ejecuta VulnAPI contra una API REST o GraphQL."
+    href="/es/docs/vulnapi/"
+  />
+  <LinkCard
+    title="Probar cómo gestiona los JWT un servicio"
+    description="Decodifica, verifica, descifra y explota tokens con JWTop."
+    href="/es/docs/jwtop/"
+  />
+  <LinkCard
+    title="Auditar un backend de Firebase"
+    description="Encuentra configuraciones incorrectas de Firestore, Auth, Storage y Functions con BaaSGuard."
+    href="/es/docs/baasguard/"
+  />
+  <LinkCard
+    title="Auditar un proxy inverso o una caché"
+    description="Comprueba gateways con ProxyAudit y CDN con Cache Detective."
+    href="/es/docs/proxyaudit/"
+  />
+  <LinkCard
+    title="Consultar una vulnerabilidad"
+    description="Severidad, clasificación, detección y remediación de cada hallazgo."
+    href="/es/docs/security-testing/vulnerabilities/"
+  />
+  <LinkCard
+    title="Gestionar usuarios y organizaciones"
+    description="Administra los usuarios y las organizaciones de tu proveedor de identidad con AUMS."
+    href="/es/docs/aums/"
+  />
+  <LinkCard
+    title="Gestionar clientes OAuth"
+    description="Administra los clientes OAuth2, OIDC y SAML de tu servidor de autorización con Taco."
+    href="/es/docs/taco/"
+  />
+</CardGrid>
+
+## Herramientas de identidad
+
+<CardGrid>
+  <LinkCard
+    title="StubIdP"
+    description="Un servidor OpenID Connect simulado para desarrolladores. Sin configuración, OIDC al instante."
+    href="/es/docs/stubidp/"
+  />
+  <LinkCard
+    title="iamigrate"
+    description="Exporta identidades a un formato canónico, mapéalas, valídalas e impórtalas en tu proveedor de destino."
+    href="/es/docs/iamigrate/"
+  />
+  <LinkCard
+    title="SCIMply"
+    description="Un servidor SCIM 2.0 independiente que se configura con YAML, disponible también como biblioteca de Go."
+    href="/es/docs/scimply/"
+  />
+</CardGrid>
+
+## Bibliotecas y código abierto
+
+<CardGrid>
+  <LinkCard
+    title="Bibliotecas"
+    description="harnessx, reportx y scimply: bibliotecas de Go sobre las que construir."
+    href="/es/docs/libraries/"
+  />
+  <LinkCard
+    title="Código abierto"
+    description="Proyectos más pequeños: Baffao, openapi-oathkeeper y Pashly."
+    href="/es/docs/open-source/"
+  />
+</CardGrid>

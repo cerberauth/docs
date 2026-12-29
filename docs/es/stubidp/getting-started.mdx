@@ -1,0 +1,64 @@
+---
+title: Primeros pasos
+description: Pon en marcha un servidor OIDC local en menos de un minuto y conecta tu aplicación a él.
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+<Steps>
+
+1. **Arranca StubIdP**
+
+   ```bash
+   npx @cerberauth/stubidp --redirect-uri http://localhost:8080/callback
+   ```
+
+   El servidor arranca en `http://localhost:8484`.
+
+   `--client-id` y `--client-secret` son opcionales. Si se omiten, se generan un ID legible (por ejemplo, `brave-falcon-3a9f12`) y un secreto aleatorio seguro, que se imprimen en la tabla de arranque.
+
+2. **Comprueba que está en marcha**
+
+   ```bash
+   curl http://localhost:8484/.well-known/openid-configuration
+   ```
+
+   Deberías recibir un documento JSON con los campos estándar del descubrimiento OIDC.
+
+3. **Configura tu aplicación**
+
+   Apunta a StubIdP tu biblioteca cliente de OAuth 2.0 / OIDC:
+
+   | Ajuste                        | Valor                                    |
+   | ----------------------------- | ---------------------------------------- |
+   | URL de emisor / descubrimiento | `http://localhost:8484`                 |
+   | Client ID                     | el valor impreso en el registro de arranque |
+   | Client Secret                 | el valor impreso en el registro de arranque |
+   | Endpoint de autorización      | `http://localhost:8484/auth`             |
+   | Endpoint de token             | `http://localhost:8484/token`            |
+   | URI de JWKS                   | `http://localhost:8484/jwks`             |
+
+4. **Inicia sesión**
+
+   Cuando tu aplicación redirija al endpoint de autorización, StubIdP mostrará un formulario de inicio de sesión. Introduce **cualquier** nombre de usuario y contraseña: se aceptan todas las credenciales.
+
+5. **Aprueba los scopes**
+
+   Después de iniciar sesión, StubIdP muestra una pantalla de consentimiento con los scopes solicitados. Haz clic en **Allow** para completar el flujo y recibir los tokens.
+
+</Steps>
+
+<Aside type="caution">
+  StubIdP acepta **cualquier** nombre de usuario y contraseña. No es un proveedor de identidad real: úsalo solo en
+  entornos de desarrollo y pruebas.
+</Aside>
+
+## Siguientes pasos
+
+- [Registro dinámico de clientes](/es/docs/stubidp/guides/dynamic-client-registration/): usa StubIdP como servidor OIDC compartido para equipos o entornos con varios servicios
+- [GitHub Actions](/es/docs/stubidp/guides/github-actions/): ejecuta StubIdP en pipelines de CI
+- [Cloudflare Workers](/es/docs/stubidp/deployment/cloudflare-workers/): despliega un servidor OIDC distribuido globalmente
+- [Docker](/es/docs/stubidp/deployment/docker/): ejecuta StubIdP como contenedor
+- [Configuración](/es/docs/stubidp/configuration/): opciones de la CLI, variables de entorno y opciones de base de datos

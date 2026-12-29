@@ -1,0 +1,41 @@
+---
+title: "Control de acceso por IP eludido con una cabecera de IP de cliente falsificada"
+description: "Una lista de IP permitidas o una regla de denegación que confíe en X-Forwarded-For o X-Real-IP se puede eludir falsificando una dirección de loopback."
+vulnerability:
+  finding: "ip-access-control-bypass"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-290: Authentication Bypass by Spoofing","href":"https://cwe.mitre.org/data/definitions/290.html"}]
+  checks: {"proxyaudit":["proxy.headertrust.acl_bypass"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["access-control"]
+---
+Una lista de IP permitidas o una regla de denegación que confíe en X-Forwarded-For o X-Real-IP se puede eludir falsificando una dirección de loopback.
+
+## Ejemplo
+
+La regla confía en una cabecera que el cliente puede definir, así que el atacante presenta la dirección permitida:
+
+```bash
+curl -i https://app.example.com/internal                              # 403
+curl -i https://app.example.com/internal -H "X-Forwarded-For: 127.0.0.1"   # 200
+```
+
+## ¿Cuál es el impacto?
+
+Las rutas internas y de administración protegidas solo por la dirección del cliente quedan accesibles desde cualquier punto de internet.
+
+## ¿Cómo detectarla?
+
+A diferencia de las comprobaciones anteriores basadas en reflexión, esta sondea una lista fija de rutas internas y de administración habituales y compara la respuesta con y sin una cabecera `X-Forwarded-For`/`X-Real-IP` con una dirección de loopback falsificada — una prueba directa de si se puede eludir un control de acceso por IP (o un límite de tasa posterior que use la misma cabecera como clave), y no solo un indicio de que en algún sitio se confía en la cabecera.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
+
+## ¿Cómo remediarla?
+
+Aplica los controles de acceso y los límites de tasa por IP sobre la dirección real del par TCP, no sobre una cabecera aportada por el cliente; si un proxy de confianza necesita legítimamente reenviar la IP original del cliente, sobrescribe en el borde la cabecera (no la concatenes ni confíes en ella).
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/ip-access-control-bypass/) para ver el impacto y cómo la detecta cada herramienta.

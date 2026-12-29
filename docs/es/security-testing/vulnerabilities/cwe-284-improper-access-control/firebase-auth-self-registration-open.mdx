@@ -1,0 +1,54 @@
+---
+title: "Firebase Authentication: registro abierto"
+description: "accounts:signUp con correo y contraseña tiene éxito, así que cualquiera puede registrarse. En una superficie pensada para acceso solo por invitación o para administradores (marcada con --closed-signup) es un hallazgo; en caso contrario se notifica para su confirmación."
+vulnerability:
+  finding: "auth-self-registration-open"
+  severity: "Medium"
+  tools: ["baasguard"]
+  owasp: [{"text":"OWASP API2:2023 Broken Authentication","href":"https://owasp.org/API-Security/editions/2023/en/0xa2-broken-authentication/"}]
+  cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
+  capec: [{"text":"CAPEC-16: Dictionary-based Password Attack","href":"https://capec.mitre.org/data/definitions/16.html"}]
+  checks: {"baasguard":["firebase.auth.self_registration_open"]}
+  cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["firebase","authentication"]
+---
+accounts:signUp con correo y contraseña tiene éxito, así que cualquiera puede registrarse. En una superficie pensada para acceso solo por invitación o para administradores (marcada con --closed-signup) es un hallazgo; en caso contrario se notifica para su confirmación.
+
+## Ejemplo
+
+Cualquiera puede crear una cuenta con correo y contraseña, aunque la app sea solo para usuarios invitados:
+
+```bash
+curl -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=<api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"attacker@example.com","password":"Str0ng!pass","returnSecureToken":true}'
+```
+
+## ¿Cómo detectarla?
+
+### Con BaaSGuard
+
+BaaSGuard ejecuta esta comprobación como parte de un escaneo del backend de Firebase Authentication:
+
+```bash
+baasguard scan --project-id <project-id> --api-key <api-key> --closed-signup --allow-account-creation
+```
+
+Escanea solo proyectos que sean tuyos o para los que tengas autorización explícita.
+
+## ¿Cuál es el impacto?
+
+Un atacante obtiene una identidad legítima en un sistema privado y, a partir de ahí, se le aplica toda regla que confíe en «tiene sesión iniciada».
+
+## ¿Cómo remediarla?
+
+Si el registro debe estar cerrado, desactiva el registro de usuarios en los ajustes de Authentication (o usa funciones de bloqueo para rechazar correos desconocidos) y crea las cuentas con el Admin SDK. Evita que las reglas confíen en cualquier usuario autenticado sin más.
+
+```js
+// beforeUserCreated blocking function
+exports.restrictSignUp = beforeUserCreated((event) => {
+  if (!allowedEmails.has(event.data.email)) {
+    throw new HttpsError('permission-denied', 'Sign-up is by invitation only')
+  }
+})
+```

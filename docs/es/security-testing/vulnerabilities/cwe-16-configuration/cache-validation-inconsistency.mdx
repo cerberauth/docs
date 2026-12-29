@@ -1,0 +1,47 @@
+---
+title: "Inconsistencias en el caché de peticiones condicionales y redirecciones"
+description: "Las peticiones condicionales no se responden con 304, los ETag son inestables o las redirecciones se cachean con una duración puramente heurística."
+vulnerability:
+  finding: "cache-validation-inconsistency"
+  severity: "Info"
+  tools: ["cache-detective"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"cache-detective":["cache.consistency"]}
+  tags: ["caching","input-validation"]
+---
+El comportamiento de un recurso relacionado con la caché debe ser coherente internamente: los validadores deben coincidir, las peticiones condicionales deben revalidar y las redirecciones necesitan una duración explícita.
+
+## Ejemplo
+
+El cliente revalida con el validador que se le dio, y el servidor responde 200 con el cuerpo completo en lugar de 304:
+
+```http
+GET /app.js HTTP/1.1
+If-None-Match: "a1b2c3"
+
+HTTP/1.1 200 OK            # expected: 304 Not Modified
+ETag: "d4e5f6"             # a different ETag on every request
+```
+
+## ¿Cuál es el impacto?
+
+Retransmisiones completas en lugar de respuestas `304`, y redirecciones que sobreviven a su duración prevista en las cachés que aplican su propia heurística.
+
+## ¿Cómo detectarla?
+
+### Con Cache Detective
+
+| Hallazgo | Severidad |
+|---|---|
+| Petición condicional no respetada: una petición que coincide con el `ETag` o el `Last-Modified` del propio recurso recibe algo distinto de `304 Not Modified` | Baja |
+| Validador ETag inestable: dos peticiones consecutivas devuelven cuerpos idénticos pero ETag distintos | Baja |
+| Redirección cacheada solo con frescura heurística: sin `max-age`, `s-maxage` ni `Expires` explícitos | Baja |
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+## ¿Cómo remediarla?
+
+Genera los ETag a partir del contenido y no de la instancia del servidor, respeta `If-None-Match` e `If-Modified-Since`, y da a toda redirección cacheable una duración explícita.

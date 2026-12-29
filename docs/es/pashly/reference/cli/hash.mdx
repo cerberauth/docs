@@ -1,0 +1,93 @@
+---
+title: hash
+description: Calcula el hash de una contraseña con un algoritmo y sus parámetros, o en el formato que importa una plataforma.
+sidebar:
+  order: 3
+---
+
+Calcula el hash de una contraseña con una sal aleatoria e imprime el hash codificado. El algoritmo por defecto es Argon2id con los parámetros recomendados por OWASP. Con `--target`, el algoritmo, los parámetros y la salida siguen el formato de importación de una plataforma.
+
+## Uso
+
+```sh
+pashly hash [flags]
+```
+
+## Opciones
+
+| Opción             | Descripción                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `-a, --algorithm`  | `argon2id` \| `argon2i` \| `bcrypt` \| `scrypt` \| `pbkdf2-sha256` \| `pbkdf2-sha512` \| `pbkdf2-sha1` (predeterminado `argon2id`)      |
+| `--target`         | Preajuste de plataforma, sustituye a `--algorithm`: `auth0` \| `okta` \| `keycloak` \| `django` \| `wordpress` \| `aspnet-identity`     |
+| `--cost`           | Factor de coste de bcrypt (4-31)                                                                                                        |
+| `--iterations`     | N de scrypt como log2(N), coste en tiempo de Argon2 o número de iteraciones de PBKDF2                                                   |
+| `--memory`         | Memoria de Argon2 en KiB                                                                                                                |
+| `--parallelism`    | Paralelismo de Argon2, o `p` de scrypt                                                                                                  |
+| `--salt-length`    | Longitud de la sal en bytes (máximo 1024)                                                                                               |
+| `--key-length`     | Longitud de la clave derivada en bytes (máximo 1024)                                                                                    |
+| `--stdin`          | Lee la contraseña de la entrada estándar                                                                                                |
+| `--password-file`  | Lee la contraseña de un archivo                                                                                                         |
+| `--password`       | La contraseña, como argumento. Imprime una advertencia: es preferible `--stdin` o `--password-file`                                     |
+| `--format`         | `raw` \| `json` (predeterminado `raw`)                                                                                                  |
+
+`--target` no se puede combinar con `-a, --algorithm`. Las opciones de ajuste sustituyen los valores por defecto del algoritmo o de la plataforma, y solo se aplican a los algoritmos que las leen:
+
+| Opción          | `argon2id`, `argon2i` | `scrypt` | `bcrypt` | `pbkdf2-*` |
+| --------------- | :-------------------: | :------: | :------: | :--------: |
+| `--cost`        |                       |          |    sí    |            |
+| `--iterations`  |          sí           |    sí    |          |     sí     |
+| `--memory`      |          sí           |          |          |            |
+| `--parallelism` |          sí           |    sí    |          |            |
+| `--salt-length` |          sí           |    sí    |          |     sí     |
+| `--key-length`  |          sí           |    sí    |          |     sí     |
+
+Usar una opción de ajuste que no corresponda es un error (`--memory does not apply to bcrypt`), igual que un valor inferior a 1 o fuera de rango. Los algoritmos heredados `md5-crypt`, `sha256-crypt`, `sha512-crypt` y `phpass` no se pueden generar.
+
+## Salida
+
+Con `--format raw`, el hash codificado se imprime tal cual. Para `--target auth0`, `okta` y `keycloak` es un documento JSON; consulta la [referencia de plataformas](/es/docs/pashly/reference/platforms/).
+
+Con `--format json`, un objeto con el algoritmo y el hash:
+
+```sh
+echo 'correct horse battery staple' | pashly hash --stdin -a bcrypt --cost 8 --format json
+```
+
+```json
+{
+  "algorithm": "bcrypt",
+  "hash": "$2a$08$aqEPkNIRYQ3vYRw5e52lCODPkaXnrzat9X4gkTDf19/dffjRfhX8e"
+}
+```
+
+## Ejemplos
+
+```sh
+# Argon2id with the OWASP defaults, the password typed at a prompt
+pashly hash --stdin
+
+# bcrypt with an explicit cost
+echo 'correct horse battery staple' | pashly hash --stdin -a bcrypt --cost 12
+
+# scrypt with N = 2^17
+pashly hash --password-file ./pw.txt -a scrypt --iterations 17
+
+# PBKDF2 with 600,000 iterations
+pashly hash --password-file ./pw.txt -a pbkdf2-sha256 --iterations 600000
+
+# Argon2id with 64 MiB, 3 iterations, 4 lanes
+pashly hash --stdin --memory 65536 --iterations 3 --parallelism 4
+
+# The format a platform imports
+pashly hash --stdin --target keycloak > keycloak-credential.json
+
+# The same, with a higher bcrypt cost
+pashly hash --stdin --target wordpress --cost 13
+```
+
+## Códigos de salida
+
+| Código | Significado                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------- |
+| `0`  | Se calculó el hash de la contraseña                                                                      |
+| `2`  | Opciones no válidas, una opción de ajuste que no corresponde o fuera de rango, un algoritmo o destino desconocido, un algoritmo heredado o una contraseña que bcrypt no admite (más de 72 bytes) |

@@ -1,0 +1,171 @@
+---
+title: Comparación con línea base
+description: Detecta vulnerabilidades comparando las respuestas con una línea base esperada
+sidebar:
+  order: 8
+---
+
+## Visión general
+
+Una **línea base** es la respuesta esperada de un recurso — normalmente un código de estado, p. ej. «este endpoint debe devolver `401` sin credenciales». `NewBaselineCheck` captura una respuesta real, la compara con la línea base y convierte cualquier desviación en `Observation`.
+
+Esta es la forma de un fallo real de bypass de autorización: un endpoint que debería rechazar una petición sigue devolviendo `200`. Comparar con una línea base fiable detecta esa clase de fallo directamente, en lugar de depender de una comprobación que tenga fijado en el código «esperar 401».
+
+```go
+type Snapshot struct {
+  StatusCode int
+  Header     http.Header
+  Body       []byte
+  Duration   time.Duration
+  Data       any
+  Truncated  bool   // Body was cut at probe.DefaultMaxBodySize
+  BodyHash   uint64 // SimHash of Body, set by CaptureSnapshot
+}
+type Baseline = Snapshot
+```
+
+`StatusCode` es lo que mira el comparador por defecto. `Header`, `Body` y `Duration` contienen la respuesta completa; `Data` contiene cualquier otra cosa que necesiten los comparadores personalizados. `harnessx.CaptureSnapshot(ctx, client, build)` te construye un `Snapshot` a partir de un `probe.RequestBuilder` y cualquier cliente — un `*probe.Probe` o un `*http.Client` normal (los fragmentos siguientes lo usan, con `p := probe.New()`).
+
+## Flujo con sonda de línea base
+
+Captura la línea base en tiempo de ejecución con una comprobación dedicada y después compara con ella en una comprobación posterior:
+
+```go
+probeCheck := harnessx.NewCaptureBaselineCheck(harnessx.CaptureBaselineCheckConfig{
+  ID:        "baseline-probe",
+  Name:      "Baseline Probe",
+  DependsOn: []harnessx.CheckID{"discovery"},
+  Capture: func(ctx context.Context, t harnessx.Target, r harnessx.Resource, _ harnessx.ResultStore) (harnessx.Snapshot, error) {
+    return harnessx.CaptureSnapshot(ctx, p, unauthenticatedRequest(r.URL)) // unauthenticatedRequest returns a probe.RequestBuilder
+  },
+})
+
+compareCheck := harnessx.NewBaselineCheck(harnessx.BaselineCheckConfig{
+  ID:        "auth-bypass",
+  DependsOn: []harnessx.CheckID{"baseline-probe"},
+  Baseline:  harnessx.BaselineFromCheck("baseline-probe"),
+  Capture: func(ctx context.Context, t harnessx.Target, r harnessx.Resource, _ harnessx.ResultStore) (harnessx.Snapshot, error) {
+    return harnessx.CaptureSnapshot(ctx, p, attackerRequest(r.URL)) // attackerRequest returns a probe.RequestBuilder
+  },
+})
+```
+
+`NewCaptureBaselineCheck` guarda el `Snapshot` capturado en `Result.Data` por recurso; `BaselineFromCheck` lo vuelve a leer mediante `store.GetForResource`.
+
+## Línea base manual
+
+Omite por completo la comprobación de sonda cuando ya conozcas la respuesta esperada:
+
+```go
+// Same value for every resource.
+harnessx.NewBaselineCheck(harnessx.BaselineCheckConfig{
+  ID:       "auth-bypass",
+  Baseline: harnessx.StaticBaseline(harnessx.Baseline{StatusCode: http.StatusUnauthorized}),
+  Capture:  captureAttackerRequest,
+})
+
+// Different value per resource, attached at discovery time.
+discovery := harnessx.Check{
+  ID:    "discovery",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, t harnessx.Target, _ harnessx.ResultStore) (harnessx.Result, error) {
+    return harnessx.Result{
+      Resources: []harnessx.Resource{
+        {ID: "admin-endpoint", URL: t.URL + "/admin", Data: harnessx.Baseline{StatusCode: http.StatusUnauthorized}},
+      },
+    }, nil
+  },
+}
+
+harnessx.NewBaselineCheck(harnessx.BaselineCheckConfig{
+  ID:       "auth-bypass",
+  Baseline: harnessx.BaselineFromResource(),
+  Capture:  captureAttackerRequest,
+})
+```
+
+Un recurso sin una línea base que se pueda resolver (`BaselineSource` devuelve `ok=false`) se omite, con `Result.SkipReason` establecido en `"no baseline available for resource"`.
+
+## Sustituir el comparador
+
+`Compare` es por defecto `CompareStatusCode` (marca cualquier cambio de código de estado). Sustitúyelo para una semántica más específica — p. ej. marcar solo una transición de denegado a permitido, ignorando las demás diferencias:
+
+```go
+harnessx.NewBaselineCheck(harnessx.BaselineCheckConfig{
+  ID:       "auth-bypass",
+  Baseline: harnessx.BaselineFromResource(),
+  Capture:  captureAttackerRequest,
+  Compare: func(baseline, current harnessx.Snapshot) []harnessx.Observation {
+    if baseline.StatusCode >= 400 && current.StatusCode < 300 {
+      return []harnessx.Observation{{Title: "Authorization bypass"}}
+    }
+    return nil
+  },
+})
+```
+
+Un comparador también puede inspeccionar `Snapshot.Header`/`Body`/`Duration` para cualquier cosa más allá del código de estado:
+
+```go
+Compare: func(baseline, current harnessx.Snapshot) []harnessx.Observation {
+  if baseline.Header.Get("X-Frame-Options") != current.Header.Get("X-Frame-Options") {
+    return []harnessx.Observation{{Title: "Security header changed"}}
+  }
+  return nil
+},
+```
+
+## Sondeo de colocación de credenciales
+
+Algunas comprobaciones sondean cambiando u omitiendo una credencial — un token, una clave de API, un ID de sesión — y comparando la respuesta con una línea base. `harnessx.ProbeAndCompareBaseline` recibe un closure `probe.RequestBuilder`, de modo que una petición construida con `probe.NewRequest` más un mutador de credenciales con nombre (`WithBearerToken`, `WithBasicAuth`, `WithAPIKeyHeader`, `WithAPIKeyQuery`, `WithAuthCookie`, `WithFormCredential`) reduce el patrón de construir y comparar la petición a una sola llamada, sin necesidad de un par `Capture`/`Compare` cableado a través de `NewBaselineCheck`:
+
+```go
+check := harnessx.Check{
+  ID:        "forged-token-probe",
+  DependsOn: []harnessx.CheckID{"baseline-probe"},
+  Scope:     harnessx.ScopePerResource,
+  RunResource: func(ctx context.Context, t harnessx.Target, r harnessx.Resource, store harnessx.ResultStore) (harnessx.Result, error) {
+    _, vulnerable, err := harnessx.ProbeAndCompareBaseline(ctx, p,
+      func(ctx context.Context) (*http.Request, error) {
+        return probe.NewRequest(ctx, http.MethodGet, r.URL, nil, probe.WithBearerToken(forgedToken))
+      }, store, "baseline-probe")
+    if err != nil {
+      return harnessx.Result{}, err
+    }
+    if vulnerable {
+      return harnessx.Result{Observations: []harnessx.Observation{{Title: "Authorization bypass"}}}, nil
+    }
+    return harnessx.Result{}, nil
+  },
+}
+```
+
+`probe.NewRequest(ctx, method, target, body, mutators...)` es el constructor de peticiones subyacente, por si necesitas enviar la petición tú mismo en lugar de pasar por `ProbeAndCompareBaseline`. Cambia `WithBearerToken` por `WithBasicAuth(username, password)`, `WithAPIKeyHeader(name, value)`, `WithAPIKeyQuery(name, value)`, `WithAuthCookie(name, value)` o `WithFormCredential(name, value)` según dónde resida la credencial que se está probando — cada uno es un `probe.RequestMutator` ligero que también puedes combinar con `WithHeader`/`WithQuery`/`WithCookie` para todo lo que los mutadores de credenciales no cubran ya.
+
+## Línea base global (ScopeGlobal)
+
+Para objetivos sin dimensión por recurso — un único token, un único endpoint bajo prueba — usa los equivalentes `ScopeGlobal`: `GlobalBaselineSource`, `GlobalCapture`, `StaticGlobalBaseline`, `BaselineFromGlobalCheck`, `NewGlobalBaselineCheck`, `CaptureGlobalBaselineCheck`. La misma forma que la API `ScopePerResource`, sin el parámetro `Resource`:
+
+```go
+probeCheck := harnessx.CaptureGlobalBaselineCheck("baseline-probe", "Baseline Probe",
+  func(ctx context.Context, t harnessx.Target, _ harnessx.ResultStore) (harnessx.Snapshot, error) {
+    return harnessx.CaptureSnapshot(ctx, p, unauthenticatedRequest(t.URL)) // unauthenticatedRequest returns a probe.RequestBuilder
+  })
+
+compareCheck := harnessx.NewGlobalBaselineCheck(harnessx.GlobalBaselineCheckConfig{
+  ID:        "auth-bypass",
+  DependsOn: []harnessx.CheckID{"baseline-probe"},
+  Baseline:  harnessx.BaselineFromGlobalCheck("baseline-probe"),
+  Capture: func(ctx context.Context, t harnessx.Target, _ harnessx.ResultStore) (harnessx.Snapshot, error) {
+    return harnessx.CaptureSnapshot(ctx, p, attackerRequest(t.URL)) // attackerRequest returns a probe.RequestBuilder
+  },
+})
+```
+
+`CaptureGlobalBaselineCheck` guarda el `Snapshot` capturado en `Result.Data` mediante `store.Get` (no por recurso); `BaselineFromGlobalCheck` lo vuelve a leer del mismo modo. `StaticGlobalBaseline` refleja `StaticBaseline` para un valor esperado fijo. Un objetivo sin una línea base que se pueda resolver se omite, con `Result.SkipReason` establecido en `"no baseline available for target"`.
+
+## Buenas prácticas
+
+- Prefiere el flujo con sonda de línea base cuando la respuesta esperada pueda variar según el entorno o no se conozca de antemano; usa una línea base manual cuando sea un contrato fijo (p. ej. «las peticiones sin autenticar siempre reciben 401»).
+- Mantén `Capture` sin efectos secundarios más allá de la propia petición HTTP — puede ejecutarse una vez por recurso y por nivel.
+- Escribe comparadores que busquen una transición concreta y significativa (p. ej. denegado → permitido) en lugar de «cualquier diferencia», para evitar falsos positivos ruidosos por cambios de respuesta sin relación.

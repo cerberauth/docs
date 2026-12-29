@@ -1,0 +1,98 @@
+---
+title: "Auth0"
+description: "Conecta Taco a Auth0."
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+¿Buscas AUMS? Consulta [Auth0 para AUMS](/es/docs/aums/providers/auth0/).
+
+## Funcionalidades disponibles
+
+| Funcionalidad           | Compatibilidad |
+| ----------------------- | -------------- |
+| Clientes OAuth2/OIDC    | ✅ Completa    |
+| Clientes SAML           | ✅ Completa    |
+| Servidores de recursos  | ✅ Nativos     |
+| Clonación de clientes   | ✅ Completa    |
+
+## Configuración
+
+<Steps>
+
+1. Crea tu tenant de Auth0 o inicia sesión en él:
+
+   Ve a [manage.auth0.com](https://manage.auth0.com) y crea un tenant si no tienes ninguno.
+
+2. Crea una aplicación Machine-to-Machine:
+
+   En el panel de Auth0: **Applications → Applications → Create Application**. Elige **Machine to Machine Applications** y ponle un nombre (por ejemplo, `Taco Management`).
+
+3. Autoriza la Management API:
+
+   Después de crearla, selecciona la Management API y concede los siguientes scopes:
+
+   **Clientes:**
+   - `read:clients`
+   - `create:clients`
+   - `update:clients`
+   - `delete:clients`
+   - `read:client_keys`
+   - `update:client_keys`
+
+   **Servidores de recursos:**
+   - `read:resource_servers`
+   - `create:resource_servers`
+   - `update:resource_servers`
+   - `delete:resource_servers`
+
+   **Client grants** (necesarios para configurar las audiencias de `client_credentials`):
+   - `read:client_grants`
+   - `create:client_grants`
+   - `update:client_grants`
+   - `delete:client_grants`
+
+4. Copia las credenciales:
+
+   En la pestaña **Settings** de la aplicación, anota:
+   - **Domain** (por ejemplo, `your-tenant.auth0.com`)
+   - **Client ID**
+   - **Client Secret**
+
+5. Define las variables de entorno:
+
+   ```bash
+   PROVIDER=auth0
+   AUTH0_DOMAIN=your-tenant.auth0.com
+   AUTH0_CLIENT_ID=your-m2m-client-id
+   AUTH0_CLIENT_SECRET=your-m2m-client-secret
+   ```
+
+</Steps>
+
+<Aside type="tip">
+  Antes, `AUTH0_CLIENT_ID` / `AUTH0_CLIENT_SECRET` se leían de
+  `OPENID_PROVIDER_AUTH_CLIENT_ID` / `OPENID_PROVIDER_AUTH_CLIENT_SECRET`. Estas
+  se siguen aceptando para Auth0 (obsoletas).
+</Aside>
+
+## Notas sobre la gestión de clientes
+
+- Los tipos de aplicación (SPA, nativa, web tradicional, M2M) se corresponden con el campo `app_type` de Auth0.
+- Los servidores de recursos creados en Taco aparecen como **APIs** de Auth0 (identificador = audiencia).
+- La clonación de clientes copia los tipos de concesión, las URL de callback, los scopes y los metadatos en una aplicación nueva de Auth0.
+- Los clientes SAML se crean como una Regular Web Application con el addon **SAML2 Web App** (`samlp`) activado. El entity ID se corresponde con `audience` del addon y la URL de ACS con `recipient` (que además se añade como URL de callback permitida). No se requieren scopes adicionales de la Management API además de los de clientes indicados arriba.
+
+## Inicio de sesión OIDC (opcional)
+
+Para proteger el panel de Taco con SSO de Auth0, crea en Auth0 una **Regular Web Application** aparte y define:
+
+```bash
+AUTH_CLIENT_OPENID_CONFIGURATION_URL=https://your-tenant.auth0.com
+AUTH_CLIENT_ID=your-oidc-client-id
+AUTH_CLIENT_SECRET=your-oidc-client-secret
+```
+
+Añade `<BASE_URL>/api/auth/callback/oidc` a **Allowed Callback URLs** de la aplicación de Auth0.

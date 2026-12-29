@@ -1,0 +1,53 @@
+---
+title: "Organizaciones"
+description: "Cómo modela Taco las organizaciones, los miembros y los roles."
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+Las organizaciones son la frontera entre tenants en Taco. Lo que pueden hacer los miembros dentro de una organización depende de lo que gestiona Taco: clientes OAuth y API.
+
+<Aside type="caution">
+  Las organizaciones requieren el **plan Team o Business**. Los equipos
+  requieren el **plan Business**. Ninguno de los dos está disponible en el plan
+  Lite.
+</Aside>
+
+## Organizaciones
+
+Las organizaciones son la frontera de primer nivel entre tenants en Taco. Los miembros pertenecen a una organización con uno de estos roles:
+
+| Rol               | Puede enviar registros   | Puede revisar | Puede gestionar perfiles de política |
+| ----------------- | ------------------------ | ------------- | ------------------------------------ |
+| Member            | ✓                        | —             | —                                    |
+| Reviewer          | ✓                        | ✓             | —                                    |
+| Org Admin / Owner | ✓                        | ✓             | ✓ (de su organización)               |
+
+Los administradores de la instancia (`users.role = 'admin'`) pueden actuar en todas las organizaciones, sean miembros o no.
+
+## Miembros
+
+Gestiona los miembros en **Settings → Organization → Members**: invita por correo, cambia el rol o elimina.
+
+## Equipos (plan Business)
+
+Los equipos agrupan a miembros dentro de una organización y son la unidad a la que se asignan los [perfiles de política](/es/docs/taco/features/workflow/#nivel-2-perfil-de-política-de-equipo-límites-por-equipo). Gestiona los equipos en **Settings → Organization → Teams**.
+
+Un equipo sin perfil de política asignado siempre envía las solicitudes de clientes a revisión humana; consulta [Flujo de registro de clientes](/es/docs/taco/features/workflow/).
+
+## Marca (plan Business)
+
+Personaliza el logotipo, los colores y el dominio de cada organización en **Settings → Organization → Branding**. Los valores predeterminados de toda la instancia se definen en **Settings → Instance → Branding**.
+
+## API
+
+Las API (servidores de recursos) pertenecen a una organización, igual que los clientes. La API es propiedad de la organización de quien la crea y:
+
+- los miembros solo ven las API de su organización, y en ellas solo sus propios clientes;
+- los propietarios y administradores de la organización crean API y editan o eliminan las que pertenecen a su organización;
+- una API sin propietario (creada antes de que existiera la propiedad, o por un administrador de la instancia sin organización activa) solo es visible para los administradores de la instancia, que pueden asignarla a una organización desde la página de la API;
+- en los proveedores sin API nativas, la lista se obtiene de las audiencias de los propios clientes de la organización (solo lectura).
+
+Las estadísticas del panel abarcan toda la instancia, así que con las organizaciones activadas solo las ven los administradores de la instancia.

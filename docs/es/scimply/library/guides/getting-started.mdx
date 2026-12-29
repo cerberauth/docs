@@ -1,0 +1,85 @@
+---
+title: Primeros pasos
+description: Construye un servidor SCIM 2.0 en Go con scimply y el backend en memoria.
+sidebar:
+  order: 1
+---
+
+Esta guía recorre la configuración mínima para poner en marcha un servidor SCIM 2.0. Usa el backend en memoria, adecuado para desarrollo y pruebas.
+
+## 1. Crear un registro de esquemas
+
+El registro contiene las definiciones de esquemas y los tipos de recurso registrados. `RegisterDefaults` añade User, Group y EnterpriseUser.
+
+```go
+import "github.com/cerberauth/scimply/schema"
+
+reg := schema.NewRegistry()
+reg.RegisterDefaults()
+```
+
+## 2. Crear el servidor
+
+```go
+import (
+    "github.com/cerberauth/scimply/server"
+    "github.com/cerberauth/scimply/store"
+)
+
+srv, err := server.New(
+    server.WithStore(store.NewMemoryStore()),
+    server.WithSchemaRegistry(reg),
+    server.WithBasePath("/scim/v2"),
+    server.WithBearerTokenAuth(func(token string) (bool, error) {
+        return token == "my-secret-token", nil
+    }),
+)
+if err != nil {
+    log.Fatal(err)
+}
+```
+
+`server.New` devuelve un `http.Handler`. Móntalo directamente con `http.ListenAndServe` o conéctalo a cualquier mux existente.
+
+## 3. Servir
+
+```go
+log.Fatal(http.ListenAndServe(":8080", srv))
+```
+
+## 4. Probarlo
+
+Crea un usuario:
+
+```sh
+curl -X POST http://localhost:8080/scim/v2/Users \
+  -H "Authorization: Bearer my-secret-token" \
+  -H "Content-Type: application/scim+json" \
+  -d '{
+    "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
+    "userName": "bjensen",
+    "name": { "formatted": "Ms. Barbara J Jensen" },
+    "emails": [{ "value": "bjensen@example.com", "primary": true }],
+    "active": true
+  }'
+```
+
+Lista los usuarios:
+
+```sh
+curl http://localhost:8080/scim/v2/Users \
+  -H "Authorization: Bearer my-secret-token"
+```
+
+Inspecciona las capacidades del servidor:
+
+```sh
+curl http://localhost:8080/scim/v2/ServiceProviderConfig \
+  -H "Authorization: Bearer my-secret-token"
+```
+
+## Siguientes pasos
+
+- [Filtrado](/es/docs/scimply/library/guides/filtering/): consulta usuarios con expresiones de filtro de la RFC 7644
+- [Operaciones PATCH](/es/docs/scimply/library/guides/patch-operations/): actualizaciones parciales de recursos
+- [Almacén personalizado](/es/docs/scimply/library/guides/custom-store/): conecta una base de datos real

@@ -1,0 +1,70 @@
+---
+title: Docker
+description: Ejecuta BaaSGuard desde un contenedor, sin instalar nada localmente.
+sidebar:
+  order: 11
+---
+
+import { Steps, Aside } from '@/components/docs';
+
+`baasguard` se publica en Docker Hub y en GHCR. El entrypoint es el propio binario `baasguard`, así que cualquier comando de la CLI funciona escrito después del nombre de la imagen.
+
+## Inicio rápido
+
+```sh
+docker run --rm ghcr.io/cerberauth/baasguard scan --project-id my-app --api-key AIza...
+```
+
+```sh
+docker run --rm cerberauth/baasguard scan --project-id my-app --api-key AIza...
+```
+
+Las imágenes se publican para `linux/amd64`, `linux/arm64` y `linux/arm/v7`, con las etiquetas `latest`, `vX`, `vX.Y` y `vX.Y.Z`.
+
+<Aside type="caution">
+  Escanea únicamente proyectos que sean tuyos o que tengas permiso explícito por escrito para probar.
+</Aside>
+
+## Montar listas de palabras y escribir informes
+
+Los comandos que leen un archivo (`scan --wordlist`) o que escriben uno (`scan --output`) necesitan tenerlo dentro del contenedor. Monta como volumen el directorio que lo contiene y usa la ruta dentro del contenedor:
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/baasguard \
+  scan --project-id my-app --api-key AIza... \
+  --wordlist /data/names.txt --output /data/report.json
+```
+
+## Compilar desde el código fuente
+
+<Steps>
+
+1. Clona el repositorio:
+
+   ```sh
+   git clone https://github.com/cerberauth/baasguard.git
+   cd baasguard
+   ```
+
+2. Construye la imagen con el Dockerfile de desarrollo:
+
+   ```sh
+   docker build -f .docker/Dockerfile-build -t baasguard .
+   ```
+
+3. Ejecútala:
+
+   ```sh
+   docker run --rm baasguard scan --project-id my-app --api-key AIza...
+   ```
+
+</Steps>
+
+## GitHub Actions
+
+Para usar la imagen del contenedor en un paso de un workflow:
+
+```yaml
+- name: Scan Firebase project
+  run: docker run --rm ghcr.io/cerberauth/baasguard scan --project-id my-app --api-key "${{ secrets.FIREBASE_API_KEY }}"
+```

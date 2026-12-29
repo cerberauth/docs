@@ -1,0 +1,49 @@
+---
+title: "Limitación de tasa eludida con una cabecera de IP de cliente falsificada"
+description: "Un límite de tasa basado en una cabecera de IP aportada por el cliente se puede reiniciar rotando una dirección falsificada."
+vulnerability:
+  finding: "rate-limit-bypass-spoofed-ip"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API4:2023 Unrestricted Resource Consumption","href":"https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/"}]
+  cwe: [{"text":"CWE-770: Allocation of Resources Without Limits or Throttling","href":"https://cwe.mitre.org/data/definitions/770.html"}]
+  checks: {"proxyaudit":["proxy.ratelimit.spoofed_ip_bypass"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["rate-limiting","access-control"]
+---
+import { Aside } from '@/components/docs'
+
+Un límite de tasa basado en una cabecera de IP aportada por el cliente se puede reiniciar rotando una dirección falsificada.
+
+## Ejemplo
+
+El límite se cuenta por cada dirección leída de una cabecera, así que un valor nuevo en cada petición reinicia el contador:
+
+```bash
+for i in $(seq 1 200); do
+  curl -s -o /dev/null -w "%{http_code} " https://api.example.com/login -H "X-Forwarded-For: 10.0.$((i/250)).$((i%250))"
+done
+# 401 401 401 ...   never 429
+```
+
+## ¿Cuál es el impacto?
+
+La limitación no protege nada contra la fuerza bruta ni el abuso, ya que cada petición puede afirmar que viene de un cliente nuevo.
+
+## ¿Cómo detectarla?
+
+<Aside type="caution">
+  Esta comprobación pertenece al conjunto agresivo y solo se ejecuta con `--aggressive`. Ejecútala solo contra sistemas que sean tuyos o para los que tengas permiso explícito por escrito.
+</Aside>
+
+En un proxy que sí limita, lo lleva a limitar, confirma que una petición normal sigue limitada y después devuelve la respuesta a éxito rotando una IP falsificada en `X-Forwarded-For`, `X-Real-IP`, `True-Client-IP`, `X-Client-IP` o `X-Forwarded`. Una cabecera que reinicie el límite es un bypass confirmado; la comprobación se omite cuando no se observa ninguna limitación.
+
+```bash
+proxyaudit scan https://proxy.example.com --aggressive
+```
+
+## ¿Cómo remediarla?
+
+Basa la limitación de tasa en el par real de la conexión, y confía en una cabecera de IP de cliente solo cuando llegue de un upstream conocido y de confianza (consulta [suplantación de la cabecera de IP de cliente](/es/docs/security-testing/vulnerabilities/cwe-345-insufficient-verification-of-data-authenticity/client-ip-header-spoofing/)).
+
+Consulta la [página de la vulnerabilidad](/es/docs/security-testing/vulnerabilities/cwe-400-uncontrolled-resource-consumption/rate-limit-bypass-spoofed-ip/) para ver el impacto y cómo la detecta cada herramienta.

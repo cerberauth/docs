@@ -1,0 +1,84 @@
+---
+title: Plataformas
+description: Las plataformas que admite pashly hash --target, el formato que importa cada una y los valores por defecto que aplica Pashly.
+sidebar:
+  order: 3
+---
+
+`--target` selecciona el algoritmo de una plataforma, aplica sus valores por defecto e imprime el hash con la forma que admite su importación. No se puede combinar con `-a, --algorithm`, y las opciones de ajuste sustituyen los valores por defecto. `verify` e `info` leen todos estos formatos.
+
+| `--target`        | Algoritmo                              | Valores por defecto                            | Salida                      |
+| ----------------- | -------------------------------------- | ---------------------------------------------- | --------------------------- |
+| `auth0`           | bcrypt                                 | coste 10                                       | JSON (`custom_password_hash`) |
+| `okta`            | bcrypt                                 | coste 10                                       | JSON (`credentials.password.hash`) |
+| `keycloak`        | PBKDF2-HMAC-SHA256                     | 600 000 iteraciones, sal de 16 bytes, clave de 32 bytes | JSON (`CredentialRepresentation`) |
+| `django`          | PBKDF2-HMAC-SHA256                     | 1 500 000 iteraciones, sal de 12 caracteres    | `pbkdf2_sha256$...`         |
+| `wordpress`       | bcrypt tras un prehash HMAC-SHA384     | coste 12                                       | `$wp$2y$...`                |
+| `aspnet-identity` | PBKDF2-HMAC-SHA512                     | 100 000 iteraciones, sal de 16 bytes, clave de 32 bytes | ASP.NET Core Identity v3 (base64) |
+
+## `auth0`
+
+```json
+{
+  "algorithm": "bcrypt",
+  "hash": {
+    "value": "$2a$10$V2vQVr4hvCupRjJemY2GqO3f129wW.xtKfsIqaUEA1ENF0ckP540G",
+    "encoding": "utf8"
+  }
+}
+```
+
+El `custom_password_hash` de un usuario en la importación masiva de usuarios de Auth0. Ajustable con `--cost`.
+
+## `okta`
+
+```json
+{
+  "algorithm": "BCRYPT",
+  "workFactor": 10,
+  "salt": "xz68S8DGnzeX9eTJ2Bm2au",
+  "value": "8pgbz3eXClDYPTYMxyh4ZtF8JKs1d6e"
+}
+```
+
+El objeto `credentials.password.hash` de la petición de creación de usuarios de Okta. El hash bcrypt se divide en su `salt` de 22 caracteres y su `value` de 31. Ajustable con `--cost`, que pasa a ser `workFactor`.
+
+## `keycloak`
+
+```json
+{
+  "type": "password",
+  "credentialData": "{\"hashIterations\":600000,\"algorithm\":\"pbkdf2-sha256\"}",
+  "secretData": "{\"value\":\"ezMqhrLgTq+2exaxNtq/T6whwilqlmcwVJadUCo4UVc=\",\"salt\":\"qs7G2A25N1quv6K/WMFaZA==\"}"
+}
+```
+
+Una `CredentialRepresentation`, como en una exportación de realm. `credentialData` y `secretData` son documentos JSON escritos como cadenas, y la sal y el valor van en base64 estándar. Ajustable con `--iterations`, `--salt-length` y `--key-length`.
+
+## `django`
+
+```text
+pbkdf2_sha256$1500000$Ak0DaS4HSJME$cMHZgK1rr52jFZ7o/Ob9VxqacNYrz96OjC9EqoynEd8=
+```
+
+El `PBKDF2PasswordHasher` de Django: el algoritmo, las iteraciones, una sal ASCII y el hash en base64, separados por `$`. Ajustable con `--iterations`, `--salt-length` y `--key-length`.
+
+## `wordpress`
+
+```text
+$wp$2y$12$BmmXZVJT0iklGJ4pzd9PNuD0zJiwLamZkL1Mm9La6cm.MVtKdv/V.
+```
+
+El formato de WordPress 6.8 y posteriores. La contraseña pasa por `base64(HMAC-SHA384(password, "wp-sha384"))` y después por bcrypt con la versión `$2y$`, y el prefijo `$wp` indica a WordPress que se aplica el prehash. Como el prehash tiene 64 caracteres, las contraseñas de cualquier longitud caben en el límite de 72 bytes de bcrypt. Ajustable con `--cost`.
+
+Los hashes que WordPress escribió antes de la 6.8 son phpass (`$P$`): verifícalos con `--algorithm phpass`.
+
+## `aspnet-identity`
+
+```text
+AQAAAAIAAYagAAAAED4amgZg7vFXka+s2QLhrASpOSYkANbiMbyOpijNE8Nlt6ZIPKKV0hjzP9zsUU49Lg==
+```
+
+El formato 3 de `PasswordHasher` en ASP.NET Core Identity, codificado en base64: un byte marcador `0x01`, la PRF (`2` para HMAC-SHA512), el número de iteraciones, la longitud de la sal, la sal y la clave derivada. Ajustable con `--iterations`, `--salt-length` y `--key-length`.
+
+El formato `0x00` (versión 2, PBKDF2-HMAC-SHA1 con 1000 iteraciones) que escribían las versiones antiguas de ASP.NET Identity no se genera.
