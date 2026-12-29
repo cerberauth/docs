@@ -26,7 +26,7 @@ El formato de terminal imprime un informe legible para personas, en cuatro parte
 - **Errores / Cobertura**: cuántas comprobaciones se ejecutaron, se omitieron o fallaron.
 - **Hallazgos**: agrupados por nivel de riesgo, cada uno con su CWE, puntuación y vector CVSS 4.0, categoría OWASP, estado, etiquetas, evidencia, descripción y referencias.
 
-Solo se muestran los hallazgos vulnerables: añade `--show-all-findings` para ver el resultado de todas las comprobaciones. `--no-color` desactiva los colores y `--quiet` oculta el informe, por ejemplo cuando solo se necesita un archivo.
+Solo se muestran los hallazgos vulnerables: añade `--show-all-findings` para ver también las vulnerabilidades probadas y no encontradas. `--no-color` desactiva los colores y `--quiet` oculta el informe, por ejemplo cuando solo se necesita un archivo.
 
 ## JSON
 
@@ -37,9 +37,13 @@ jwtop crack "$TOKEN" --url https://api.example.com/protected \
   --output report.json
 ```
 
-El informe tiene un objeto `metadata` (título, herramienta, versión, fecha del escaneo, objetivo y número de hallazgos por severidad), un objeto `coverage` (`run`, `skipped`, `errored`) y una matriz `findings`. Cada hallazgo tiene `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` y `tags`. La clave `$schema` apunta al JSON Schema del informe.
+El informe tiene un objeto `metadata` (título, herramienta, versión, fecha del escaneo, objetivo y número de hallazgos por severidad), un objeto `coverage` (`run`, `skipped`, `errored`) y una matriz `findings`. Cada hallazgo tiene `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `references`, `status`, `tags` y `extra`. La clave `$schema` apunta al JSON Schema del informe.
 
-Los archivos y `--report-url` siempre reciben el resultado de todas las comprobaciones, independientemente de `--show-all-findings`. Una vulnerabilidad encontrada tiene el estado `active`, y una vulnerabilidad que el escaneo ha probado sin encontrarla tiene el estado `mitigated`.
+`extra.finding_id` identifica la vulnerabilidad, con el mismo ID que [`jwtop catalog findings`](/es/docs/jwtop/reference/cli/catalog/). Filtra por este campo en lugar de por `title`: una entrada vulnerable lleva el nombre de la comprobación que la encontró (`Weak Secret`), mientras que una entrada `mitigated` lleva el nombre de la vulnerabilidad (`JWT Token Lifetime`) y enumera en `extra.checks` las comprobaciones que la probaron, así que una entrada puede abarcar varias comprobaciones.
+
+Los archivos y `--report-url` siempre reciben el informe completo, independientemente de `--show-all-findings`. Una vulnerabilidad encontrada tiene el estado `active`, y una vulnerabilidad que el escaneo ha probado sin encontrarla tiene el estado `mitigated`.
+
+Cuando el servidor no comprueba las firmas en absoluto (`jwt-not-verified`), los tokens falsificados reciben la misma respuesta que el token no válido con el que `jwtop` los compara, así que ataques como `jwt-alg-none` aparecen como `mitigated`. No los des por corregidos hasta que se verifiquen las firmas.
 
 ## SARIF
 
@@ -55,7 +59,7 @@ Sube el archivo a GitHub code scanning para ver los hallazgos en la pestaña Sec
 `yaml`, `jsonl`, `markdown` y `html` funcionan igual, con `--output-format` para un archivo o `--format` para stdout:
 
 ```bash
-# Markdown on stdout, HTML in a file
+# Markdown en stdout, HTML en un archivo
 jwtop crack "$TOKEN" --url https://api.example.com/protected \
   --format markdown --output report.html --output-format html > report.md
 ```

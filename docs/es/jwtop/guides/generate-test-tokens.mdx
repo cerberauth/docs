@@ -37,7 +37,7 @@ Los valores se interpretan automáticamente: `9001` se convierte en un entero, `
 ## Tokens de vida corta (pruebas de expiración)
 
 ```sh
-# Expires in 30 seconds — useful for testing expiry handling
+# Caduca en 30 segundos: útil para probar la gestión de la caducidad
 jwtop create --alg HS256 --secret testsecret --sub user-1 --exp 30s
 ```
 
@@ -47,10 +47,10 @@ jwtop create --alg HS256 --secret testsecret --sub user-1 --exp 30s
 (RSA ≥ 2048 bits, secreto HMAC ≥ tamaño de salida del MAC, solo `crypto/rand`):
 
 ```sh
-# Random HS256 secret for a test suite
+# Secreto HS256 aleatorio para una batería de pruebas
 export TEST_SECRET=$(jwtop genkey --alg HS256)
 
-# RSA key pair on disk: test-private.pem (0600) + test-private.pem.pub (0644)
+# Par de claves RSA en disco: test-private.pem (0600) + test-private.pem.pub (0644)
 jwtop genkey --alg RS256 --out test-private.pem
 ```
 
@@ -59,14 +59,14 @@ Consulta la [referencia de `genkey`](/es/docs/jwtop/reference/cli/genkey/) para 
 ## Tokens con claves asimétricas (RS256 / ES256)
 
 ```sh
-# Generate a key pair once
+# Genera un par de claves una sola vez
 jwtop genkey --alg RS256 --out test-private.pem
-# (or: openssl genrsa -out test-private.pem 2048 && openssl rsa -in test-private.pem -pubout -out test-private.pem.pub)
+# (o: openssl genrsa -out test-private.pem 2048 && openssl rsa -in test-private.pem -pubout -out test-private.pem.pub)
 
-# Mint a token
+# Crea un token
 jwtop create --alg RS256 --key test-private.pem --sub user-42 --exp 1h
 
-# Verify it
+# Verifícalo
 jwtop verify $TOKEN --key test-private.pem.pub
 ```
 

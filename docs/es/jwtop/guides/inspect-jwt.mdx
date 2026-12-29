@@ -22,18 +22,18 @@ Salida:
 ```
 Header:
 {
-  "alg": "RS256",  // Algorithm — how the token is signed (or "none")
-  "typ": "JWT",  // Type — media type of the token, typically "JWT"
-  "kid": "abc123"  // Key ID — hints which key was used to sign the token
+  "alg": "RS256",  // Algorithm: cómo se firma el token (o "none")
+  "typ": "JWT",  // Type: tipo de medio del token, normalmente "JWT"
+  "kid": "abc123"  // Key ID: indica qué clave se usó para firmar el token
 }
 
 Claims:
 {
-  "sub": "user-42",  // Subject — the principal the token is about
-  "iss": "https://auth.example.com",  // Issuer — who created and signed the token
-  "aud": "api.example.com",  // Audience — intended recipient(s) of the token
-  "exp": 1740000000,  // Expiration Time — token must be rejected after this time — 2025-02-19T22:40:00Z (some time ago)
-  "iat": 1739996400,  // Issued At — when the token was created — 2025-02-19T21:40:00Z (some time ago)
+  "sub": "user-42",  // Subject: el principal al que se refiere el token
+  "iss": "https://auth.example.com",  // Issuer: quién creó y firmó el token
+  "aud": "api.example.com",  // Audience: destinatario(s) previsto(s) del token
+  "exp": 1740000000,  // Expiration Time: el token debe rechazarse después de este momento — 2025-02-19T22:40:00Z (hace un tiempo)
+  "iat": 1739996400,  // Issued At: cuándo se creó el token — 2025-02-19T21:40:00Z (hace un tiempo)
   "roles": ["admin", "editor"]
 }
 

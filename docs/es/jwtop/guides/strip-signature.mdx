@@ -28,7 +28,7 @@ Una biblioteca de JWT bien configurada debe rechazar los tokens con `alg=none` s
 ```sh
 UNSIGNED=$(jwtop sign $TOKEN --alg none)
 
-# Expect a 401
+# Se espera un 401
 curl -si -H "Authorization: Bearer $UNSIGNED" https://api.example.com/me \
   | head -1
 ```

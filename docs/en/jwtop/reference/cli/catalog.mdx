@@ -53,7 +53,7 @@ jwtop catalog findings --severity high --json
 
 ## show
 
-Describe a check or a finding by its ID.
+Describe a check or a finding by its ID. A check shows its cost, the findings it reports and the checks it depends on. A finding shows its classification, the checks that report it, the findings it implies and the link to its vulnerability page. Finding IDs are the `extra.finding_id` of [`crack` reports](/docs/jwtop/reference/output-formats/#json).
 
 | Flag | Description |
 |---|---|
@@ -61,4 +61,6 @@ Describe a check or a finding by its ID.
 
 ```sh
 jwtop catalog show <check-or-finding-id>
+jwtop catalog show jwt.kid_sql_injection   # a check
+jwtop catalog show jwt-kid-injection       # a finding
 ```

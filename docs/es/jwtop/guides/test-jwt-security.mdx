@@ -61,10 +61,10 @@ jwtop crack $TOKEN --url https://api.example.com/protected \
 # Cookie
 jwtop crack $TOKEN --url https://api.example.com/protected --token-in cookie --token-name session
 
-# Query parameter
+# Parámetro de consulta
 jwtop crack $TOKEN --url https://api.example.com/protected --token-in query --token-name access_token
 
-# Form-encoded POST body
+# Cuerpo POST codificado como formulario
 jwtop crack $TOKEN --url https://api.example.com/protected --token-in body --token-name jwt
 ```
 
@@ -77,10 +77,10 @@ Usa `jwtop exploit` cuando necesites un token modificado concreto para una prueb
 **Omisión con alg=none:**
 
 ```sh
-# Single variant
+# Una sola variante
 jwtop exploit algnone $TOKEN
 
-# All four capitalisation variants (one per line)
+# Las cuatro variantes de mayúsculas (una por línea)
 jwtop exploit algnone --all $TOKEN
 ```
 
@@ -112,19 +112,19 @@ jwtop exploit psychicsig $TOKEN
 **Inyección en la cabecera kid:**
 
 ```sh
-# SQL injection variant
+# Variante de inyección SQL
 jwtop exploit kidinjection --mode sql $TOKEN
 
-# Path traversal variant
+# Variante de path traversal
 jwtop exploit kidinjection --mode path $TOKEN
 
-# Command injection variant (targets servers that shell out using kid)
+# Variante de inyección de comandos (para servidores que ejecutan la shell usando kid)
 jwtop exploit kidinjection --mode command $TOKEN
-jwtop exploit kidinjection --mode command --all $TOKEN  # every shell payload variant
+jwtop exploit kidinjection --mode command --all $TOKEN  # todas las variantes de payload de shell
 
-# LDAP injection variant (targets servers that use kid in an LDAP lookup)
+# Variante de inyección LDAP (para servidores que usan kid en una búsqueda LDAP)
 jwtop exploit kidinjection --mode ldap $TOKEN
-jwtop exploit kidinjection --mode ldap --all $TOKEN  # every LDAP payload variant
+jwtop exploit kidinjection --mode ldap --all $TOKEN  # todas las variantes de payload LDAP
 ```
 
 **Inyección en la cabecera JWK (clave autofirmada, CVE-2018-0114):**

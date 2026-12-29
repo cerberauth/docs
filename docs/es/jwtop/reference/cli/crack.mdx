@@ -14,13 +14,13 @@ Analiza un token JWT en busca de vulnerabilidades conocidas. Sin `--url`, la her
 ## Uso
 
 ```sh
-# Offline — no URL required
+# Sin conexión: no se necesita URL
 jwtop crack <token> [flags]
 
-# Online — probe a live server
+# Con conexión: sondea un servidor en funcionamiento
 jwtop crack <token> --url <url> [flags]
 
-# Token from stdin
+# Token desde stdin
 echo <token> | jwtop crack --url <url>
 ```
 
@@ -29,7 +29,7 @@ echo <token> | jwtop crack --url <url>
 | Opción | Descripción |
 |---|---|
 | `--url` | URL objetivo que se sondea (omítela para el análisis sin conexión) |
-| `--expected-status` | Código de estado HTTP que indica que el exploit ha tenido éxito (predeterminado `200`) |
+| `--expected-status` | Código de estado HTTP que devuelve el servidor ante un JWT no válido (predeterminado: se detecta enviando uno) |
 | `--key` | Ruta o URL de un archivo de clave pública PEM para la prueba `hmacconfusion` |
 | `--wordlist` | Ruta de un archivo con secretos candidatos, uno por línea |
 | `--secret` | Secreto candidato explícito para la fuerza bruta (repetible) |
@@ -50,7 +50,7 @@ echo <token> | jwtop crack --url <url>
 | `--other-issuer-token` | Token con firma válida emitido por otro emisor del mismo proveedor de identidad, que envía `jwt.issuer_not_validated` |
 | `--signing-key` | Ruta o URL de la clave privada PEM correspondiente al token, que se usa para volver a firmar tokens con claims modificados (los tokens HMAC usan el secreto descifrado) |
 | `--max-token-lifetime` | Vida útil del token a partir de la cual `jwt.long_lifetime` lo notifica (predeterminado `24h`) |
-| `--budget` | Número máximo de solicitudes que puede enviar el escaneo, empezando por las comprobaciones más baratas y útiles (predeterminado `0`, sin límite) |
+| `--budget` | Número de solicitudes que se intenta no superar, empezando por las comprobaciones más baratas y útiles. [Puede superarse](#cortocircuito-y-presupuesto-de-solicitudes) (predeterminado `0`, sin límite) |
 | `--delay` | Pausa entre las solicitudes de prueba a la URL objetivo, por ejemplo "200ms" (predeterminado: sin pausa) |
 | `--format` | Formato de visualización en la terminal: json, yaml, jsonl, sarif, markdown, html, terminal, junit, gitlab (predeterminado `terminal`) |
 | `--jku-server-addr` | Dirección de escucha de un servidor JWKS local que usa la comprobación jkuinjection, por ejemplo "0.0.0.0:8089" (el objetivo debe poder alcanzarla; si no se define, la comprobación se omite) |
@@ -61,7 +61,7 @@ echo <token> | jwtop crack --url <url>
 | `--report-format` | Formato para `--report-url`: json, yaml, jsonl, sarif, markdown, html, terminal, junit, gitlab (predeterminado `json`) |
 | `--report-header` | Cabeceras HTTP adicionales para el envío del informe (key=value) |
 | `--report-url` | Endpoint HTTP al que se envía el informe por POST |
-| `--short-circuit` | Omite las comprobaciones cuyos hallazgos ya se han encontrado: `off`, `shadow` (ejecuta todo y registra lo que se omitiría) u `on` (predeterminado `off`) |
+| `--short-circuit` | Omite las comprobaciones cuyos hallazgos ya se han encontrado: `off`, `shadow` (ejecuta todo y registra lo que se omitiría) u `on`, consulta [Cortocircuito y presupuesto de solicitudes](#cortocircuito-y-presupuesto-de-solicitudes) (predeterminado `off`) |
 | `--show-all-findings` | Muestra en stdout todos los hallazgos, no solo los vulnerables (las demás salidas, como `--output`/`--report-url`, siempre incluyen todos) |
 | `--x5u-server-addr` | Dirección de escucha de un servidor de certificados local que usa la comprobación x5uinjection, por ejemplo "0.0.0.0:8090" (el objetivo debe poder alcanzarla; si no se define, la comprobación se omite) |
 
@@ -71,22 +71,22 @@ echo <token> | jwtop crack --url <url>
 
 - **Detección automática**: en cada invocación, jwtop comprueba si `john`/`hashcat` están en el `PATH`. Si encuentra una herramienta pero no está activada (no se ha pasado ni su opción booleana ni su opción `-path`), imprime en stderr un aviso de una línea, por ejemplo `[i] hashcat detected on PATH — pass --hashcat (or --hashcat-path) to use it as a fallback for faster HMAC secret cracking`.
 - **Tiempos de espera**: si una herramienta no termina dentro de `--crack-timeout` (predeterminado `5m`), se detiene y jwtop imprime una advertencia explícita (`[!] john timed out after 5m0s without finding the secret — try a larger --crack-timeout or a smaller wordlist`) en lugar de informar en silencio de que no lo ha encontrado.
-- **Telemetría**: si `john` y `hashcat` se encontraron en el `PATH`, el resultado y la duración de cada ejecución de una herramienta externa (éxito, no encontrado, error o tiempo agotado), el resultado y la duración de cada comprobación (superada, vulnerable, omitida o error, con su nombre y severidad) y el número de hallazgos por severidad de cada escaneo se notifican como recuentos de uso anónimos, como el resto de la telemetría de jwtop (consulta `--sqa-opt-out`). Con fines de observabilidad se envían un span por cada invocación de una herramienta externa (código de salida, versión de la herramienta, formato/modo, número de candidatos y, en el caso de hashcat, un resumen del backend de cómputo) y los spans del escaneo y de las comprobaciones. Ninguno incluye nunca el token, la URL objetivo, la lista de palabras ni el secreto descifrado.
-- **Docker**: la imagen publicada de forma predeterminada es `distroless` (sin shell ni gestor de paquetes), así que `--john`/`--hashcat` no pueden funcionar dentro de ella. Usa en su lugar las etiquetas de imagen `:hashcat` o `:john` (consulta la [guía de Docker](/es/docs/jwtop/docker/#etiquetas-de-imagen-para---john----hashcat)) o ejecuta jwtop en el host.
+- **Telemetría**: si `john` y `hashcat` se encontraron en el `PATH`, el resultado y la duración de cada ejecución de una herramienta externa (éxito, no encontrado, error o tiempo agotado), el resultado y la duración de cada comprobación (superada, vulnerable, omitida o error, con su nombre y severidad), el número de hallazgos por severidad de cada escaneo, las vulnerabilidades probadas y encontradas, el número de solicitudes de cada comprobación y lo que `--short-circuit` y `--budget` han omitido se notifican como recuentos de uso anónimos, como el resto de la telemetría de jwtop (consulta `--sqa-opt-out`). Con fines de observabilidad se envían un span por cada invocación de una herramienta externa (código de salida, versión de la herramienta, formato/modo, número de candidatos y, en el caso de hashcat, un resumen del backend de cómputo) y los spans del escaneo y de las comprobaciones. Ninguno incluye nunca el token, la URL objetivo, la lista de palabras ni el secreto descifrado.
+- **Docker**: la imagen publicada de forma predeterminada es `distroless` (sin shell ni gestor de paquetes), así que `--john`/`--hashcat` no pueden funcionar dentro de ella. Usa en su lugar las etiquetas de imagen `:hashcat` o `:john` (consulta la [guía de Docker](/es/docs/jwtop/docker/#etiquetas-de-imagen-para---john----hashcat)) o ejecuta jwtop en el host. En la v0.11.0, ambas imágenes tienen [problemas conocidos](/es/docs/jwtop/docker/#etiquetas-de-imagen-para---john----hashcat).
 - **Instalar las herramientas** (Debian/Ubuntu):
 
   ```sh
-  # hashcat + a CPU OpenCL runtime (hashcat errors "No devices found" on
-  # machines without a GPU/vendor OpenCL driver otherwise)
+  # hashcat + un entorno OpenCL para CPU (hashcat falla con "No devices found"
+  # en máquinas sin GPU ni controlador OpenCL del fabricante)
   sudo apt update
   sudo apt install hashcat pocl-opencl-icd
-  hashcat -I   # confirm a usable device is listed
+  hashcat -I   # comprueba que aparece un dispositivo utilizable
 
-  # john the ripper — `apt install john` alone is NOT enough: that's John
-  # "core" 1.8.0, which lacks the HMAC-SHA256/384/512 formats this feature
-  # needs. Install the community "jumbo" build via snap instead:
+  # john the ripper: `apt install john` por sí solo NO basta: es John
+  # "core" 1.8.0, sin los formatos HMAC-SHA256/384/512 que necesita esta
+  # función. Instala en su lugar la versión "jumbo" de la comunidad con snap:
   sudo snap install john-the-ripper
-  john --list=formats | grep -i hmac   # confirm HMAC formats are present
+  john --list=formats | grep -i hmac   # comprueba que están los formatos HMAC
   ```
 
   El paquete snap se instala con confinamiento estricto (solo se conceden los plugs `home` y `removable-media`, sin acceso a `/tmp`), así que jwtop guarda los archivos temporales de trabajo de john en `$HOME` en lugar de en el directorio temporal del sistema para seguir siendo compatible con él.
@@ -110,6 +110,8 @@ Cuando se indica `--url`, se envía un token modificado como `Authorization: Bea
 
 `--expected-status` fija la referencia manualmente. Si se omite, una primera solicitud con un token no válido la detecta automáticamente.
 
+Con `--expected-status`, `jwtop` no envía ese token no válido: `jwt-not-verified` se deduce entonces del valor que indicas (se notifica cuando es inferior a `300`). No uses esta opción si quieres comprobar que las firmas se verifican.
+
 ### Colocar el JWT en otro lugar
 
 Authorization: Bearer es solo el valor predeterminado. Si el objetivo lee el JWT de una cookie, de un parámetro de consulta o de un cuerpo codificado como formulario, usa `--token-in`, `--token-name` y `--token-prefix` para adaptarte: todas las solicitudes de prueba (incluida la detección automática de la referencia) usan la misma ubicación.
@@ -118,17 +120,19 @@ Authorization: Bearer es solo el valor predeterminado. Si el objetivo lee el JWT
 # Cookie
 jwtop crack $TOKEN --url https://api.example.com/protected --token-in cookie --token-name session
 
-# Query parameter
+# Parámetro de consulta
 jwtop crack $TOKEN --url https://api.example.com/protected --token-in query --token-name access_token
 
-# Form-encoded POST body
+# Cuerpo POST codificado como formulario
 jwtop crack $TOKEN --url https://api.example.com/protected --token-in body --token-name jwt
 
-# Custom header
+# Cabecera personalizada
 jwtop crack $TOKEN --url https://api.example.com/protected --token-in header --token-name X-Auth-Token --token-prefix "Token "
 ```
 
 `--token-in body` envía la prueba como una solicitud POST; en las demás ubicaciones se mantiene el GET predeterminado.
+
+La tabla recoge las técnicas principales; [`jwtop catalog checks`](/es/docs/jwtop/reference/cli/catalog/) enumera todas las comprobaciones.
 
 | Técnica | Descripción |
 |---|---|
@@ -159,15 +163,27 @@ jwtop crack $TOKEN --url https://api.example.com/protected --fuzz --fuzz-max-str
 
 Consulta [Fuzzing de claims de JWT](/es/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/jwt-claim-fuzzing/) para ver los detalles.
 
+## Cortocircuito y presupuesto de solicitudes
+
+Dos opciones, desactivadas de forma predeterminada, reducen lo que un escaneo envía al objetivo.
+
+Con `--short-circuit on`, `jwtop` omite una comprobación cuando cada vulnerabilidad que prueba ya se ha encontrado, o está implicada por una encontrada: `jwt-not-verified` implica `jwt-alg-none`, `jwt-null-signature` y `jwt-psychic-signature`. Nunca se omite una comprobación de la que dependen otras. Las comprobaciones omitidas se cuentan en la cobertura del informe. Una vulnerabilidad que ninguna de las comprobaciones ejecutadas ha probado queda fuera del informe, ni `active` ni `mitigated`: una vulnerabilidad implicada puede faltar aunque el servidor esté expuesto a ella. `--short-circuit shadow` no omite nada: el informe es el mismo que con `off`, y lo que `on` habría omitido solo se registra en las estadísticas de uso anónimas.
+
+`--budget` limita el número de solicitudes. Las comprobaciones de las que dependen otras se ejecutan siempre, así que un presupuesto pequeño puede superarse. Entre las demás, se conservan primero las que buscan más vulnerabilidades aún no encontradas con menos solicitudes. Las que ya no caben se omiten y se cuentan en la cobertura. [`jwtop catalog checks`](/es/docs/jwtop/reference/cli/catalog/) muestra el coste de cada comprobación.
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected --short-circuit on --budget 20
+```
+
 ## Formato de salida
 
 ```
-# Offline
+# Sin conexión
 [+] Blank Secret                  CONFIRMED
 [ ] Algorithm None (none)         OK
 [-] HMAC Confusion                skipped (requires live server)
 
-# Online
+# Con conexión
 [+] algnone (none)              200  VULNERABLE
 [ ] blanksecret                 401
 [-] hmacconfusion               skipped (no public key provided)
@@ -224,7 +240,7 @@ jwtop crack $TOKEN --url https://api.example.com/protected \
   --secret mysecret --secret topsecret
 ```
 
-**Con conexión: esperar otro estado de éxito (por ejemplo, 403 significa autenticado pero sin autorización)**
+**Con conexión: indicar el estado de un token rechazado en lugar de detectarlo (por ejemplo, `403`)**
 
 ```sh
 jwtop crack $TOKEN --url https://api.example.com/protected \

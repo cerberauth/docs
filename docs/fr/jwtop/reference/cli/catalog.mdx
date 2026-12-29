@@ -53,7 +53,7 @@ jwtop catalog findings --severity high --json
 
 ## show
 
-Décrit une vérification ou un résultat à partir de son ID.
+Décrit une vérification ou un résultat à partir de son ID. Une vérification affiche son coût, les résultats qu'elle rapporte et les vérifications dont elle dépend. Un résultat affiche sa classification, les vérifications qui le rapportent, les résultats qu'il implique et le lien vers sa page de vulnérabilité. Les ID de résultats correspondent au champ `extra.finding_id` des [rapports de `crack`](/fr/docs/jwtop/reference/output-formats/#json).
 
 | Option | Description |
 |---|---|
@@ -61,4 +61,6 @@ Décrit une vérification ou un résultat à partir de son ID.
 
 ```sh
 jwtop catalog show <identifiant-de-vérification-ou-résultat>
+jwtop catalog show jwt.kid_sql_injection   # une vérification
+jwtop catalog show jwt-kid-injection       # un résultat
 ```

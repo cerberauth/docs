@@ -91,6 +91,30 @@ scoop install cerberauth/jwtop
 
 Download the `jwtop_Windows_<arch>.zip` archive of the latest [JWTop release](https://github.com/cerberauth/jwtop/releases/latest), extract it and run `jwtop.exe` from the command line.
 
+## Nix
+
+On Linux and macOS, [Nix](https://nixos.org/) users can get the `jwtop` package of the [CerberAuth Nix repository](https://github.com/cerberauth/nur-packages), updated on each release. It installs the prebuilt release binary.
+
+Run JWTop in a temporary shell:
+
+```bash
+nix-shell -p '(import (builtins.fetchTarball "https://github.com/cerberauth/nur-packages/archive/main.tar.gz") {}).jwtop'
+```
+
+To keep it installed on NixOS, add it to your configuration:
+
+```nix
+{ pkgs, ... }:
+let
+  cerberauth = import (builtins.fetchTarball "https://github.com/cerberauth/nur-packages/archive/main.tar.gz") { inherit pkgs; };
+in
+{
+  environment.systemPackages = [ cerberauth.jwtop ];
+}
+```
+
+Nix caches the downloaded repository for one hour by default (`tarball-ttl`), then fetches the latest version.
+
 ## Docker
 
 JWTop is published on [Docker Hub](https://hub.docker.com/r/cerberauth/jwtop) and GHCR:

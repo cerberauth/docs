@@ -47,7 +47,11 @@ docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/jwtop:john \
   crack $TOKEN --wordlist /data/secrets.txt --john
 ```
 
-Published for both `cerberauth/jwtop` and `ghcr.io/cerberauth/jwtop`, for `linux/amd64`, `linux/arm64`, and `linux/arm/v7`, alongside version-pinned equivalents (`vX.Y.Z-hashcat`/`vX-hashcat` and the `-john` equivalents).
+Published for both `cerberauth/jwtop` and `ghcr.io/cerberauth/jwtop`, for `linux/amd64`, `linux/arm64`, and `linux/arm/v7`, alongside version-pinned equivalents (`vX.Y.Z-hashcat`/`vX.Y-hashcat`/`vX-hashcat` and the `-john` equivalents).
+
+<Aside type="caution">
+  In v0.11.0, the external tool fails inside both images (observed on `linux/amd64`). hashcat aborts because the image has no linker (`ld`) to build its OpenCL kernels, and john stops with `AVX512(BW+VL+DQ) is required for this build` on CPUs without AVX-512. `jwtop` then prints a `[!]` warning and completes the scan with its built-in dictionary only. Meanwhile, [run these tools on the host](/docs/jwtop/reference/cli/crack/#external-cracking-tools).
+</Aside>
 
 ## Probing a live server
 
