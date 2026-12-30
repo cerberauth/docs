@@ -18,7 +18,7 @@ sidebar:
 
 import { Aside, Card, CardGrid, LinkCard } from '@/components/docs'
 
-Baffao es un servidor que se sitúa entre una aplicación de navegador y tu servidor de autorización OAuth 2.0 / OpenID Connect. Él es el cliente OAuth, así que el navegador nunca lo es. Implementa los patrones de backend de la [RFC 10017 / BCP 212, "OAuth 2.0 for Browser-Based Applications"](https://www.rfc-editor.org/rfc/rfc10017.html), como un servidor listo para desplegar (`baffao-server`).
+Baffao es un servidor que se sitúa entre una aplicación de navegador y tu servidor de autorización OAuth 2.0 / OpenID Connect. Él es el cliente OAuth, así que el navegador nunca lo es. Implementa los patrones de backend de la [RFC 10017 / BCP 212, "OAuth 2.0 for Browser-Based Applications"](https://www.rfc-editor.org/rfc/rfc10017.html), como un servidor listo para desplegar (`baffao-server`), con un pequeño [cliente de JavaScript](/es/docs/baffao/javascript-client/) para tu frontend.
 
 ## El problema
 
@@ -57,7 +57,7 @@ Baffao hace entonces el trabajo que antes vivía en tu frontend:
     Backend For Frontend, Token-Mediating Backend o solo sesión. Elige uno con un único ajuste `mode`.
   </Card>
   <Card title="Ejecútalo donde quieras" icon="rocket">
-    Un único servidor estático gobernado por un archivo JSON, con almacenamiento en memoria, Redis o PostgreSQL y métricas de Prometheus.
+    Un único servidor, como imagen de contenedor o como crate, gobernado por un archivo JSON, con almacenamiento en memoria, Redis o PostgreSQL y métricas de Prometheus.
   </Card>
 </CardGrid>
 
@@ -79,7 +79,7 @@ La RFC 10017 describe varias arquitecturas. Baffao implementa las tres que usan 
 
 ## Usos habituales
 
-**Protege una aplicación de página única.** Ejecuta Baffao en el mismo origen que tu aplicación de React, Vue o Angular, define tus API como rutas del proxy y sustituye tu biblioteca cliente de OAuth por tres llamadas `fetch`. Consulta [Primeros pasos](/es/docs/baffao/getting-started/).
+**Protege una aplicación de página única.** Ejecuta Baffao en el mismo origen que tu aplicación de React, Vue o Angular, define tus API como rutas del proxy y sustituye tu biblioteca cliente de OAuth por el [cliente de JavaScript](/es/docs/baffao/javascript-client/). Consulta [Primeros pasos](/es/docs/baffao/getting-started/).
 
 **Añade inicio de sesión con OpenID Connect a una aplicación que no quieres modificar.** Coloca Baffao en modo de sesión delante de una aplicación renderizada en el servidor o heredada. La aplicación recibe `x-baffao-sub`, otros claims permitidos o un JWT firmado de corta duración que puede verificar, y deja de ocuparse del inicio de sesión.
 
@@ -101,11 +101,24 @@ Conocer los límites de antemano ahorra tiempo:
 
 <CardGrid>
   <LinkCard title="Primeros pasos" description="Ejecuta Baffao e inicia la sesión de un usuario desde tu frontend en pocos minutos." href="/es/docs/baffao/getting-started/" />
+  <LinkCard title="Instalación" description="Imagen de contenedor, Cargo o desde el código fuente." href="/es/docs/baffao/installation/" />
+  <LinkCard title="Cliente de JavaScript" description="Inicia la sesión, llama a tus API y ciérrala desde tu frontend." href="/es/docs/baffao/javascript-client/" />
   <LinkCard title="Cómo funciona" description="El flujo de inicio de sesión, las llamadas a API, los tokens, las sesiones y las defensas CSRF, paso a paso." href="/es/docs/baffao/how-it-works/" />
   <LinkCard title="Elegir un patrón" description="BFF, Token-Mediating Backend o modo de sesión: una guía de decisión." href="/es/docs/baffao/choose-a-pattern/" />
   <LinkCard title="Referencia de configuración" description="Todas las opciones, valores por defecto y variables de entorno." href="/es/docs/baffao/configuration/" />
   <LinkCard title="Modelo de amenazas" description="Qué ataques detiene Baffao y qué sigue siendo responsabilidad tuya." href="/es/docs/baffao/threat-model/" />
 </CardGrid>
+
+## Telemetría
+
+La imagen de contenedor oficial de `baffao-server` envía a CerberAuth datos de uso anónimos, para ayudar a mejorar la herramienta. No se recoge nada de tu tráfico ni de tu configuración: ni rutas, ni identificadores de usuario o de sesión, ni tokens, nombres de host, emisores, ID de cliente o contenido de las peticiones.
+
+- **Cada comando**: qué comando se ejecutó, los nombres (nunca los valores) de las opciones usadas, cómo terminó y cuánto duró, la versión, el sistema operativo y la arquitectura, el uso básico de recursos, con qué frecuencia se escribió mal un comando (nunca lo que escribiste) y si falló de forma inesperada (nunca el mensaje del fallo). Las ejecuciones interactivas incluyen además un identificador aleatorio de instalación y de sesión; las ejecuciones en CI son totalmente anónimas.
+- **`serve`, al arrancar**: el patrón (`bff`, `tmb`, `session`), el almacenamiento, el modo de sesión, cuánto tardó en arrancar y qué funciones opcionales están activadas (archivos estáticos, CORS, cierre de sesión back-channel, JWT de identidad, métricas de Prometheus, exportación OTLP, base path personalizado, modo dev). Si no consigue arrancar, un motivo fijo como `config` o `storage`, nunca el mensaje de error.
+- **`serve`, en ejecución**: las peticiones contadas por endpoint (`login`, `check`, `proxy`…, nunca la ruta), método HTTP y clase de estado, con su duración; los fallos por código de estado; y los eventos de seguridad por tipo (`login_succeeded`, `rate_limited`…). El servidor también se declara como un proceso de larga duración: un arranque, una señal cada 15 minutos con su tiempo en marcha, uso de memoria y CPU, ajustes y peticiones en curso, y una parada con su motivo.
+- **`serve`, al detenerse**: cuánto tiempo estuvo en marcha y cuántas peticiones atendió.
+
+Los binarios que compiles tú, también con `cargo install`, no envían nada, y `healthcheck` tampoco. Para desactivarlos, pasa la opción `--sqa-opt-out` o define `DO_NOT_TRACK=1` (o `ARGVIO_DISABLED=1`).
 
 ## Licencia
 

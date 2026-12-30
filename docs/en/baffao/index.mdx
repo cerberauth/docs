@@ -18,7 +18,7 @@ sidebar:
 
 import { Aside, Card, CardGrid, LinkCard } from '@/components/docs'
 
-Baffao is a server that sits between a browser application and your OAuth 2.0 / OpenID Connect authorization server. It is the OAuth client, so the browser never is. It implements the backend patterns of [RFC 10017 / BCP 212, "OAuth 2.0 for Browser-Based Applications"](https://www.rfc-editor.org/rfc/rfc10017.html), as a ready-to-deploy server (`baffao-server`).
+Baffao is a server that sits between a browser application and your OAuth 2.0 / OpenID Connect authorization server. It is the OAuth client, so the browser never is. It implements the backend patterns of [RFC 10017 / BCP 212, "OAuth 2.0 for Browser-Based Applications"](https://www.rfc-editor.org/rfc/rfc10017.html), as a ready-to-deploy server (`baffao-server`), with a small [JavaScript client](/docs/baffao/javascript-client/) for your frontend.
 
 ## The problem
 
@@ -57,7 +57,7 @@ Baffao then does the work that used to live in your frontend:
     Backend For Frontend, Token-Mediating Backend or session-only. Pick one with a single `mode` setting.
   </Card>
   <Card title="Run it anywhere" icon="rocket">
-    A single static server driven by one JSON file, with in-memory, Redis or PostgreSQL storage and Prometheus metrics.
+    A single server, as a container image or a crate, driven by one JSON file, with in-memory, Redis or PostgreSQL storage and Prometheus metrics.
   </Card>
 </CardGrid>
 
@@ -79,7 +79,7 @@ Not sure which one fits? See [Choose a pattern](/docs/baffao/choose-a-pattern/).
 
 ## Typical uses
 
-**Secure a single-page application.** Run Baffao on the same origin as your React, Vue or Angular app, list your APIs as proxy routes, and replace your OAuth client library with three `fetch` calls. See [Getting started](/docs/baffao/getting-started/).
+**Secure a single-page application.** Run Baffao on the same origin as your React, Vue or Angular app, list your APIs as proxy routes, and replace your OAuth client library with the [JavaScript client](/docs/baffao/javascript-client/). See [Getting started](/docs/baffao/getting-started/).
 
 **Add OpenID Connect login to an application you do not want to change.** Put Baffao in front of a server-rendered or legacy application in session mode. The application receives `x-baffao-sub`, other allow-listed claims, or a short-lived signed JWT it can verify, and no longer handles login at all.
 
@@ -102,11 +102,24 @@ Knowing the boundaries up front saves time:
 
 <CardGrid>
   <LinkCard title="Getting started" description="Run Baffao and sign a user in from your frontend in a few minutes." href="/docs/baffao/getting-started/" />
+  <LinkCard title="Installation" description="Container image, Cargo or from source." href="/docs/baffao/installation/" />
+  <LinkCard title="JavaScript client" description="Sign in, call your APIs and sign out from your frontend." href="/docs/baffao/javascript-client/" />
   <LinkCard title="How it works" description="The login flow, API calls, tokens, sessions and CSRF defenses, step by step." href="/docs/baffao/how-it-works/" />
   <LinkCard title="Choose a pattern" description="BFF, Token-Mediating Backend or session mode: a decision guide." href="/docs/baffao/choose-a-pattern/" />
   <LinkCard title="Configuration reference" description="Every option, default and environment variable." href="/docs/baffao/configuration/" />
   <LinkCard title="Threat model" description="Which attacks Baffao stops, and what remains your responsibility." href="/docs/baffao/threat-model/" />
 </CardGrid>
+
+## Telemetry
+
+The official container image of `baffao-server` sends anonymous usage data to CerberAuth, to help improve the tool. Nothing from your traffic or configuration is collected: no paths, user or session identifiers, tokens, hostnames, issuers, client IDs or request content.
+
+- **Every command**: which command ran, the names (never the values) of the flags used, how it exited and how long it took, the version, OS and architecture, basic resource usage, how often a command was mistyped (never what you typed) and whether it crashed (never the crash message). Interactive runs also include a random install and session identifier; runs in CI are fully anonymous.
+- **`serve`, at start**: the pattern (`bff`, `tmb`, `session`), the storage backend, the session mode, how long the server took to start and which optional features are enabled (static files, CORS, back-channel logout, identity JWT, Prometheus metrics, OTLP export, custom base path, dev mode). If it fails to start, a fixed reason such as `config` or `storage`, never the error message.
+- **`serve`, while running**: requests counted by endpoint (`login`, `check`, `proxy`…, never the path), HTTP method and status class, with their duration; failures by status code; and security events by kind (`login_succeeded`, `rate_limited`…). The server also reports itself as a long-running process: a start, a heartbeat every 15 minutes with its uptime, memory and CPU use, settings and requests in flight, and a stop with why it stopped.
+- **`serve`, at shutdown**: how long it ran and how many requests it served.
+
+Binaries you build yourself, including with `cargo install`, send nothing, and neither does `healthcheck`. To opt out, pass the `--sqa-opt-out` flag, or set `DO_NOT_TRACK=1` (or `ARGVIO_DISABLED=1`).
 
 ## License
 

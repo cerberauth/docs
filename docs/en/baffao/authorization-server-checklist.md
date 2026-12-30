@@ -2,7 +2,7 @@
 title: "Authorization server configuration checklist"
 description: How to register and configure the OAuth client that Baffao uses at your authorization server, as a checklist.
 sidebar:
-  order: 8
+  order: 10
 ---
 
 Configure the client that Baffao uses at your authorization server as follows (RFC 10017 §6.1.3.1, §6.3.2.3, §9.1,

@@ -2,7 +2,7 @@
 title: "Checklist de configuration du serveur d'autorisation"
 description: Comment enregistrer et configurer le client OAuth que Baffao utilise auprès de votre serveur d'autorisation, sous forme de checklist.
 sidebar:
-  order: 8
+  order: 10
 ---
 
 Configurez le client que Baffao utilise auprès de votre serveur d'autorisation comme suit (RFC 10017 §6.1.3.1,

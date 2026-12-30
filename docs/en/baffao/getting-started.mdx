@@ -1,6 +1,6 @@
 ---
 title: Getting started
-description: Register Baffao at your authorization server, run it in BFF mode and sign a user in from your frontend with three fetch calls.
+description: Register Baffao at your authorization server, run it in BFF mode and sign a user in from your frontend with the JavaScript client.
 sidebar:
   order: 2
 ---
@@ -14,7 +14,7 @@ This walkthrough runs Baffao in its recommended mode, the **Backend For Frontend
 You need:
 
 - An authorization server that supports the authorization code flow with PKCE and publishes OpenID Connect or OAuth 2.0 metadata, and permission to register a client there.
-- A Rust toolchain to build `baffao-server`, and `openssl` to generate a key.
+- Docker, or a Rust toolchain to build `baffao-server`, and `openssl` to generate a key.
 - A frontend and an API. The API accepts access tokens issued by your authorization server.
 
 <Steps>
@@ -33,13 +33,21 @@ You need:
 
    The [authorization server checklist](/docs/baffao/authorization-server-checklist/) lists every setting and why. Keep the client ID and the client secret.
 
-2. **Build the server**
+2. **Install the server**
+
+   With Docker:
 
    ```bash
-   git clone https://github.com/cerberauth/baffao.git
-   cd baffao
-   cargo build --release -p baffao-server
+   docker pull ghcr.io/cerberauth/baffao:0.1.0
    ```
+
+   Or with a binary installed with Cargo:
+
+   ```bash
+   cargo install baffao-server --version 0.1.0 --locked
+   ```
+
+   See [Installation](/docs/baffao/installation/) for the other options.
 
 3. **Write a configuration file**
 
@@ -82,9 +90,23 @@ You need:
 
 5. **Check the configuration, then start**
 
+   With Docker:
+
    ```bash
-   ./target/release/baffao-server --config config/app.json check-config
-   ./target/release/baffao-server --config config/app.json serve
+   docker run --rm -v "$PWD/config/app.json:/etc/baffao/config.json:ro" \
+     -e BAFFAO_CLIENT_SECRET -e BAFFAO_ENCRYPTION_KEYS \
+     ghcr.io/cerberauth/baffao:0.1.0 check-config
+
+   docker run -p 127.0.0.1:3000:3000 -v "$PWD/config/app.json:/etc/baffao/config.json:ro" \
+     -e BAFFAO_CLIENT_SECRET -e BAFFAO_ENCRYPTION_KEYS \
+     ghcr.io/cerberauth/baffao:0.1.0
+   ```
+
+   Or with a binary installed with Cargo:
+
+   ```bash
+   baffao-server --config config/app.json check-config
+   baffao-server --config config/app.json serve
    ```
 
    `check-config` contacts your authorization server, validates its metadata and prints warnings, for example when PKCE or token revocation is not advertised.
@@ -97,21 +119,34 @@ You need:
 
 7. **Call Baffao from your frontend**
 
-   Every request to the session, token, logout and proxy endpoints carries the `X-Baffao-CSRF: 1` header. A browser cannot add a custom header on a cross-site form or link, which is what stops cross-site request forgery.
+   Baffao serves a [JavaScript client](/docs/baffao/javascript-client/) configured like the server. Import it from a `<script type="module">`:
+
+   ```js
+   import { baffao } from '/baffao/.well-known/baffao.js'
+
+   // 1. Is the user signed in? Claims are limited to oauth.session_claims.
+   const session = await baffao.checkSession()
+   if (!session.authenticated) baffao.login(location.pathname)
+
+   // 2. Call your API through the proxy. The browser never sees a token.
+   const order = await baffao.fetch('/orders/42').then((r) => r.json())
+
+   // 3. Sign out.
+   await baffao.logout()
+   ```
+
+   You can also call the endpoints yourself. Every request to the session, token, logout and proxy endpoints then carries the `X-Baffao-CSRF: 1` header. A browser cannot add a custom header on a cross-site form or link, which is what stops cross-site request forgery.
 
    ```js
    const csrf = { 'X-Baffao-CSRF': '1' }
 
-   // 1. Is the user signed in? Claims are limited to oauth.session_claims.
    const session = await fetch('/baffao/auth/check', { headers: csrf }).then((r) => r.json())
    if (!session.authenticated) {
      location.href = '/baffao/auth/login?return_to=' + encodeURIComponent(location.pathname)
    }
 
-   // 2. Call your API through the proxy. The browser never sees a token.
    const order = await fetch('/baffao/api/orders/42', { headers: csrf }).then((r) => r.json())
 
-   // 3. Sign out.
    const { logout_url } = await fetch('/baffao/auth/logout', { method: 'POST', headers: csrf }).then((r) => r.json())
    location.href = logout_url
    ```
@@ -125,7 +160,7 @@ You need:
 
 ## What your frontend can call
 
-All paths are under `base_path` (`/baffao` by default).
+All paths are under `base_path` (`/baffao` by default), except `/healthz`.
 
 | Endpoint | Used for | Needs the CSRF header |
 |---|---|---|
@@ -135,10 +170,14 @@ All paths are under `base_path` (`/baffao` by default).
 | `POST /auth/logout` | Revokes the tokens, ends the session and returns `{ "logout_url": "…" }`. | Yes |
 | `ANY /api/{route}/…` | Proxy to the upstream APIs you allow-listed (BFF mode). | Yes |
 | `POST /auth/token` | Returns an access token for an allowed scope (Token-Mediating Backend mode only). | Yes |
+| `GET /.well-known/baffao.js` | The [JavaScript client](/docs/baffao/javascript-client/). | No |
+| `POST /auth/backchannel-logout` | Called by the authorization server, with `oauth.backchannel_logout`. | No |
+| `GET /jwks.json` | Public keys of the identity JWT (session-only mode with `upstream.identity_jwt`). | No |
+| `GET /healthz` | Health check, at the root. | No |
 
 ## Try it locally with Ory Hydra
 
-The repository ships a Docker Compose setup that runs Ory Hydra as the authorization server, with client registration commands and a Baffao configuration. It needs `"dev_mode": true`, which allows `http` and must never be used in production. See [examples/hydra-example](https://github.com/cerberauth/baffao/tree/main/examples/hydra-example).
+The repository ships a Docker Compose setup that runs Ory Hydra as the authorization server, with client registration commands and a Baffao configuration. It needs `"dev_mode": true`, which allows `http` and must never be used in production. See [examples/hydra-example](https://github.com/cerberauth/baffao/tree/v0.1.0/examples/hydra-example).
 
 ## Next steps
 

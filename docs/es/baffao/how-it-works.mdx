@@ -35,9 +35,11 @@ Para qué sirve cada protección:
 
 La cookie de transacción es `SameSite=Lax` a propósito: tiene que enviarse cuando el servidor de autorización redirige el navegador de vuelta. Es de un solo uso, expira en 10 minutos y no concede ningún acceso.
 
+Cuando falla un paso del callback, por ejemplo porque el usuario deniega el consentimiento, Baffao no redirige a tu aplicación: responde con un error JSON como `{"error": "authorization_denied"}`.
+
 ## Sesiones y almacenamiento
 
-Tras iniciar sesión, el navegador tiene una sola cookie: `__Host-Http-baffao-session`. El prefijo `__Host-` la vincula a tu host exacto (sin `Domain`, `Path=/`, `Secure`), y es `HttpOnly` y `SameSite=Strict`, así que JavaScript no puede leerla y otros sitios no pueden enviarla.
+Tras iniciar sesión, el navegador tiene una sola cookie de sesión: `__Host-Http-baffao-session`. El prefijo `__Host-` la vincula a tu host exacto (sin `Domain`, `Path=/`, `Secure`), y es `HttpOnly` y `SameSite=Strict`, así que JavaScript no puede leerla y otros sitios no pueden enviarla. La única otra cookie es la [cookie CSRF](#defensas-csrf-y-entre-orígenes) opcional de `csrf.mode: "double_submit"`.
 
 ![Con sesiones en el servidor, el navegador tiene un ID de sesión aleatorio y Baffao busca un registro de sesión cifrado en el almacenamiento. Con sesiones en cookie, el navegador tiene la sesión completa en cookies cifradas y el almacén compartido solo guarda marcas de revocación.](./session-storage.svg)
 
@@ -67,7 +69,7 @@ Baffao guarda en la sesión el token de actualización y una pequeña caché de 
 
 ## Cierre de sesión
 
-`POST /baffao/auth/logout` (con la cabecera CSRF) revoca los tokens de actualización y de acceso en el servidor de autorización (RFC 7009, `oauth.revoke_on_logout`), borra la sesión y limpia la cookie. La respuesta contiene un `logout_url`: la URL de fin de sesión del servidor de autorización cuando `oauth.rp_initiated_logout` está activado y, si no, `oauth.post_logout_redirect`.
+`POST /baffao/auth/logout` (con la cabecera CSRF) revoca los tokens de actualización y de acceso en el servidor de autorización (RFC 7009, `oauth.revoke_on_logout`), borra la sesión y limpia las cookies. La respuesta contiene un `logout_url`: la URL de fin de sesión del servidor de autorización cuando `oauth.rp_initiated_logout` está activado y, si no, `oauth.post_logout_redirect`.
 
 El sentido contrario es el **cierre de sesión back-channel**: cuando se activa con `oauth.backchannel_logout`, el servidor de autorización llama a `POST /baffao/auth/backchannel-logout` con un token de cierre de sesión firmado, y Baffao finaliza las sesiones correspondientes. También funciona con sesiones en cookie gracias a las marcas de revocación del almacén compartido.
 
@@ -77,7 +79,15 @@ La cookie de sesión es `SameSite=Strict`, pero Baffao no depende de una sola pr
 
 ![Una petición debe superar todas estas comprobaciones para atenderse: cabecera CSRF personalizada, CORS, Sec-Fetch-Site, Origin y una sesión válida. Cualquier fallo rechaza la petición.](./csrf-checks.svg)
 
-Si no puedes usar una cabecera estática, `csrf.mode: "token"` vincula en su lugar un token a la sesión. `/auth/check` lo devuelve.
+El valor de la cabecera depende de [`csrf.mode`](/es/docs/baffao/configuration/#csrf). El [cliente de JavaScript](/es/docs/baffao/javascript-client/) gestiona los tres:
+
+| `csrf.mode` | Valor de la cabecera |
+|---|---|
+| `header` (por defecto, recomendado) | Un valor estático, `1`. |
+| `token` | Un token vinculado a la sesión, que `/auth/check` devuelve como `csrf_token`. |
+| `double_submit` | El valor de la cookie `__Host-baffao-csrf`, un token firmado para la sesión, creado al iniciar sesión y legible desde JavaScript. |
+
+En los modos `token` y `double_submit`, `/auth/check` acepta cualquier valor de cabecera no vacío, porque es ahí donde la aplicación obtiene el token. En el modo `double_submit`, además vuelve a crear la cookie cuando falta o no es válida.
 
 <Aside type="note">
   Estas defensas impiden que otros sitios usen la sesión de un usuario. No pueden impedir que un JavaScript que se ejecuta **en tu propio origen**, como una carga XSS, llame a Baffao como el usuario. Mantén acotadas las rutas del proxy, aplica la autorización en los servidores de recursos y sirve una Content-Security-Policy estricta. Consulta el [modelo de amenazas](/es/docs/baffao/threat-model/).
@@ -106,5 +116,5 @@ La aplicación puede confiar en las cabeceras de identidad, lo cual solo es segu
 | Logs | Logs en JSON o en formato legible. Nunca contienen cadenas de consulta, cabeceras ni tokens. |
 | Métricas | Prometheus en un listener separado (`telemetry.metrics`), más trazas OTLP opcionales. |
 | Eventos de seguridad | `login_succeeded`, `session_invalidated`, `csrf_rejected`, … enviados a sinks conectables. La versión de código abierto los registra a nivel debug y los cuenta en las métricas. |
-| Estado | `GET /healthz` (en la raíz, fuera de `base_path`) |
+| Estado | `GET /healthz` (en la raíz, fuera de `base_path`), y [`baffao-server healthcheck`](/es/docs/baffao/cli/) para los contenedores |
 | Endurecimiento | Límites de tasa por IP y sesión, límites de cuerpo, tiempos de espera, `Cache-Control: no-store` en los endpoints de autenticación y códigos de error estables sin detalles internos. |

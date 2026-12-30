@@ -28,7 +28,7 @@ Cuando encaje más de una respuesta, prefiere la opción menos expuesta: **BFF, 
 
 ## Backend For Frontend
 
-Elígelo por defecto para una aplicación de página única. El navegador llama a `/baffao/api/orders/42`, y Baffao autentica la petición y la reenvía con el token de acceso. Como los tokens nunca salen del servidor, no es posible robarlos con XSS.
+Elígelo por defecto para una aplicación de página única. El navegador llama a `/baffao/api/orders/42`, y Baffao autentica la petición y la reenvía con el token de acceso. Como los tokens nunca salen del servidor, no es posible robarlos con XSS. El [cliente de JavaScript](/es/docs/baffao/javascript-client/) hace estas llamadas por ti.
 
 Ten en cuenta:
 
@@ -49,7 +49,7 @@ Ten en cuenta:
 
 ## Token-Mediating Backend
 
-Elígelo solo cuando el frontend tenga que llamar de verdad a los servidores de recursos por sí mismo. Baffao conserva el token de actualización y entrega tokens de acceso limitados a los scopes y recursos que permitas.
+Elígelo solo cuando el frontend tenga que llamar de verdad a los servidores de recursos por sí mismo. Baffao conserva el token de actualización y entrega tokens de acceso limitados a los scopes y recursos que permitas. En el frontend, `getToken` del [cliente de JavaScript](/es/docs/baffao/javascript-client/) los pide y los guarda en caché.
 
 Ten en cuenta:
 

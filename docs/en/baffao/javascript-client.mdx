@@ -1,0 +1,123 @@
+---
+title: JavaScript client
+description: Call Baffao from your frontend with the client it serves at /baffao/.well-known/baffao.js or the @cerberauth/baffao npm package, with login, logout, proxied calls and tokens.
+sidebar:
+  order: 6
+---
+
+import { Aside, Tabs, TabItem } from '@/components/docs'
+
+The JavaScript client wraps the endpoints your frontend calls. It adds the CSRF header of the configured [`csrf.mode`](/docs/baffao/configuration/#csrf), sends the session cookie and keeps tokens in memory only. It has no dependencies, and it is optional: you can [call the endpoints yourself](/docs/baffao/getting-started/#what-your-frontend-can-call).
+
+## Get the client
+
+<Tabs>
+  <TabItem label="Served by Baffao">
+
+Baffao serves the client as an ES module at `{base_path}/.well-known/baffao.js`. Its `baffao` export is already configured like the server, so this is the way to go without a bundler:
+
+```html
+<script type="module" src="/app.js"></script>
+```
+
+```js
+// app.js
+import { baffao } from '/baffao/.well-known/baffao.js'
+```
+
+The browser revalidates the module on each use, so it follows the server's configuration and version. It contains no secret and no upstream URL.
+
+  </TabItem>
+  <TabItem label="npm">
+
+For a frontend built with a bundler, install the package, which includes TypeScript types:
+
+```bash
+npm install @cerberauth/baffao
+```
+
+```js
+import { createClient } from '@cerberauth/baffao'
+
+const baffao = createClient()
+```
+
+The options must match the server configuration. All of them have the server's default values:
+
+```js
+const baffao = createClient({
+  baseUrl: '/baffao', // base_path, or an absolute URL for another origin
+  apiPath: '/api', // proxy.path, or null outside BFF mode
+  csrf: {
+    mode: 'header', // csrf.mode: 'header', 'token' or 'double_submit'
+    headerName: 'X-Baffao-CSRF', // csrf.header_name
+    headerValue: '1', // csrf.header_value
+    cookieName: '__Host-baffao-csrf', // csrf.cookie_name
+  },
+})
+```
+
+  </TabItem>
+</Tabs>
+
+## Use it
+
+```js
+const session = await baffao.checkSession()
+
+if (!session.authenticated) {
+  baffao.login(location.pathname)
+} else {
+  const response = await baffao.fetch('/orders/42') // GET /baffao/api/orders/42
+  if (response.status === 401) baffao.login(location.pathname)
+  const order = await response.json()
+}
+
+document.querySelector('#logout').addEventListener('click', () => baffao.logout())
+```
+
+| Method | Description |
+|---|---|
+| `checkSession()` | Returns `{ authenticated, claims, expires_at }`, or `{ authenticated: false }`. Claims are limited to [`oauth.session_claims`](/docs/baffao/configuration/#oauth). |
+| `login(returnTo?, params?)` | Leaves the page to sign the user in. `returnTo` must be allowed by `oauth.return_to_allowed_paths`. `params` are the [per-login parameters](/docs/baffao/configuration/#per-login-parameters) you allow, such as `{ prompt: 'login' }`. |
+| `loginUrl(returnTo?, params?)` | The same, as a URL for a link. |
+| `logout()` | Ends the session, then goes to the logout URL Baffao returns. |
+| `fetch(path, init?)` | BFF mode: calls an API through the proxy. `path` starts with `/` and a route prefix. It resolves like `fetch`, whatever the status. A path that leaves the proxy throws a `TypeError`. |
+| `getToken({ scope, resource }?)` | Token-Mediating Backend mode: returns an access token, cached in memory until 30 seconds before it expires. |
+
+In session-only mode, only `checkSession`, `login`, `loginUrl` and `logout` apply.
+
+<Aside type="caution">
+  Do not put a token returned by `getToken` in `localStorage`, `sessionStorage` or a cookie.
+</Aside>
+
+## Errors
+
+`checkSession`, `logout` and `getToken` throw a `BaffaoError` when Baffao answers with an error. It has the HTTP `status` and, when there is one, the `code` of the response:
+
+```js
+import { BaffaoError } from '@cerberauth/baffao' // or from the served module
+
+try {
+  const token = await baffao.getToken({ scope: 'orders:read' })
+} catch (error) {
+  if (error instanceof BaffaoError && error.status === 401) baffao.login(location.pathname)
+  else throw error
+}
+```
+
+| `code` | Status | Meaning |
+|---|---|---|
+| `unauthenticated` | 401 | There is no session. |
+| `session_expired` | 401 | The session can no longer be used, for example because the refresh token was rejected. |
+| `csrf_violation` | 403 | The CSRF check failed. |
+| `invalid_scope`, `invalid_target` | 400 | The scope or resource is not allowed. |
+| `rate_limited` | 429 | Too many requests. |
+
+With `csrf.mode` set to `token` or `double_submit`, the client fetches the CSRF token itself. When a request is refused with `csrf_violation`, for example because another tab replaced the session, it renews the token and retries once. A request with a `ReadableStream` body is not retried.
+
+## Another origin
+
+Serving the frontend and Baffao from the same origin is the simplest setup. If they differ, add the frontend origin to [`cors.allowed_origins`](/docs/baffao/configuration/#cors) and set `baseUrl` to the absolute URL of Baffao, or import the served module from that URL. `double_submit` mode does not work across origins, because the frontend cannot read the CSRF cookie.
+
+The client protects tokens, not the page: a script injected in your frontend can still call your APIs as the user while the page is open. Serve the frontend with a strict Content Security Policy.

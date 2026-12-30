@@ -1,0 +1,61 @@
+---
+title: Ligne de commande
+description: Commandes, options et codes de sortie de baffao-server pour servir, vérifier la configuration, migrer le stockage PostgreSQL et sonder un serveur en cours d'exécution.
+sidebar:
+  order: 7
+---
+
+`baffao-server` exécute le serveur, et sert aussi à vérifier une configuration, à migrer le stockage et à sonder une instance en cours d'exécution.
+
+## Utilisation
+
+```bash
+baffao-server [OPTIONS] [COMMAND]
+```
+
+| Commande | Description |
+|---|---|
+| `serve` | Lance le serveur. C'est la commande par défaut. |
+| `check-config` | Valide la configuration, découvre le serveur d'autorisation, affiche les avertissements et se termine. Avec un stockage Redis ou PostgreSQL, se connecte aussi au stockage. |
+| `migrate` | Crée ou met à niveau le [schéma PostgreSQL](/fr/docs/baffao/configuration/#postgresql) et se termine. Avec les autres types de stockage, il n'y a rien à migrer. |
+| `healthcheck` | Appelle l'endpoint `/healthz` d'un serveur en cours d'exécution, pour les vérifications de santé des conteneurs. |
+| `help` | Affiche l'aide d'une commande. |
+
+## Options
+
+| Option | Commande | Par défaut | Description |
+|---|---|---|---|
+| `-c`, `--config <path>` | Toutes | `config/default.json` | Fichier de configuration. Aussi défini par `BAFFAO_CONFIG`, que l'image de conteneur fixe à `/etc/baffao/config.json`. |
+| `--sqa-opt-out` | Toutes | `false` | Désactive les [données d'utilisation](/fr/docs/baffao/#télémétrie) anonymes. |
+| `--url <url>` | `healthcheck` | `http://127.0.0.1:3000/healthz` | URL à sonder. La commande abandonne après 3 secondes. |
+| `-h`, `--help` | Toutes | | Affiche l'aide. |
+| `-V`, `--version` | Racine | | Affiche la version. |
+
+Toute valeur de configuration peut aussi être remplacée par une variable d'environnement `BAFFAO__SECTION__KEY`, voir la [référence de configuration](/fr/docs/baffao/configuration/).
+
+## Exemples
+
+```bash
+# Valider une configuration avant de la déployer
+baffao-server --config config/app.json check-config
+
+# Lancer le serveur
+baffao-server --config config/app.json serve
+
+# Préparer le schéma PostgreSQL
+BAFFAO_POSTGRES_URL='postgres://baffao:…@db.internal/baffao?sslmode=require' \
+  baffao-server --config config/app.json migrate
+
+# Sonder un serveur qui écoute sur un autre port
+baffao-server healthcheck --url http://127.0.0.1:8080/healthz
+```
+
+Les secrets dont les commandes ont besoin sont décrits dans [Secrets](/fr/docs/baffao/configuration/#secrets).
+
+## Codes de sortie
+
+| Code | Signification |
+|---|---|
+| `0` | Succès. |
+| `1` | Échec : configuration non valide, secret manquant, serveur d'autorisation ou stockage injoignable, migrations en attente ou serveur en mauvaise santé. |
+| `2` | Ligne de commande non valide. |

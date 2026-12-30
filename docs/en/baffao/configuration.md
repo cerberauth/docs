@@ -2,10 +2,11 @@
 title: "Configuration reference"
 description: Every Baffao option, default value and environment variable, grouped by section, with secrets, storage and session mode details.
 sidebar:
-  order: 6
+  order: 8
 ---
 
-`baffao-server` reads a JSON file (`--config`, `BAFFAO_CONFIG`, default `config/default.json`). Any value can be
+`baffao-server` reads a JSON file ([`--config`](/docs/baffao/cli/), `BAFFAO_CONFIG`, default `config/default.json`, and
+`/etc/baffao/config.json` in the container image). Any value can be
 overridden with an environment variable `BAFFAO__<SECTION>__<KEY>`, for example
 `BAFFAO__OAUTH__CLIENT_ID=my-client` or `BAFFAO__STORAGE__TYPE=redis`. Startup fails on invalid or insecure
 settings, and non-fatal findings are logged as warnings. `baffao-server check-config` validates the configuration and
@@ -118,10 +119,18 @@ A parameter cannot be both static (`extra_authorization_params`) and per-login.
 | Key | Default | Description |
 |---|---|---|
 | `header_name` | `"x-baffao-csrf"` | Custom header required on protected endpoints (every method). |
-| `header_value` | `"1"` | Expected static value. |
-| `mode` | `"header"` | `"header"` (static value) or `"token"` (session-bound token from `/auth/check`). |
+| `header_value` | `"1"` | Expected static value (`header` mode). |
+| `mode` | `"header"` | `"header"` (static value), `"token"` (session-bound token from `/auth/check`) or `"double_submit"` (signed double-submit cookie). |
+| `cookie_name` | `"__Host-baffao-csrf"` | Cookie carrying the signed token (`double_submit` mode). It is read by JavaScript, so it cannot use an `__Host-Http-` or `__Http-` prefix, and it must differ from the session and transaction cookie names. |
 | `reject_cross_site` | `true` | Reject `Sec-Fetch-Site: cross-site`. |
 | `check_origin` | `true` | Reject state-changing requests whose `Origin` is not allowed. |
+
+The static header is the recommended defense. In `double_submit` mode, protected endpoints require the header to
+repeat the cookie, and the cookie to be signed for the current session, so an injected cookie or one from another
+session is refused. The cookie is set at login, renewed by `/auth/check` when missing or invalid, and removed with the
+session. A frontend on another origin cannot read it: use `header` or `token` with CORS (a startup warning says so).
+The session-bound tokens of the `token` and `double_submit` modes are derived from the first encryption key, so rotating
+the key renews them.
 
 ## `cors`
 
@@ -130,12 +139,14 @@ A parameter cannot be both static (`extra_authorization_params`) and per-login.
 | `allowed_origins` | `[]` | Exact origins allowed to call Baffao with credentials. Leave empty for same-origin deployments. |
 | `max_age_secs` | `600` | Preflight cache duration. |
 
+Preflight requests only allow the `Content-Type`, `Accept`, `Accept-Language` and CSRF headers.
+
 ## `proxy` (BFF)
 
 | Key | Default | Description |
 |---|---|---|
 | `path` | `"/api"` | Mount point under `base_path`. |
-| `routes` | required in BFF mode | `[{ "prefix", "upstream", "methods", "scopes", "resource" }]`. `scopes` empty means the token obtained at login is used. |
+| `routes` | required in BFF mode | `[{ "prefix", "upstream", "methods", "scopes", "resource" }]`, see below. |
 | `forwarded` | `"none"` | `"x_forwarded_for"` or `"forwarded"` to send the client IP upstream. |
 | `max_request_body_bytes` | `1048576` | Request body limit. |
 | `max_response_body_bytes` | `10485760` | Response body limit. |
@@ -144,12 +155,22 @@ A parameter cannot be both static (`extra_authorization_params`) and per-login.
 | `forward_request_headers` | safe list | Request headers forwarded upstream. `Cookie`, `Authorization`, `Host`, hop-by-hop and `Forwarded` / `X-Forwarded-*` headers are refused. |
 | `forward_response_headers` | safe list | Response headers returned to the browser. `Set-Cookie` and hop-by-hop headers are refused. |
 
+Each route has:
+
+- `prefix`: the path under `proxy.path`. The longest matching prefix wins, and `/` matches everything.
+- `upstream`: the base URL of the API (HTTPS outside `dev_mode`). The prefix is removed from the request path and the
+  rest is appended to this URL: with `"prefix": "/orders"` and `"upstream": "https://order-api.example.com/v1"`,
+  `/baffao/api/orders/42` calls `https://order-api.example.com/v1/42`.
+- `methods`: required, among `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`.
+- `scopes`: scopes of the access token, a subset of `oauth.scopes`. Empty means the token obtained at login is used.
+- `resource`: RFC 8707 resource indicator of the token.
+
 ## `upstream` (session mode)
 
 `mode: "session"` implements RFC 10017 §7.1: OpenID Connect login and a server-side cookie session, without OAuth
 between the browser and the application. Baffao keeps the login, callback, check and logout endpoints under
 `base_path` (same session, CSRF and logout behaviour as the BFF) and reverse-proxies **every other path** to one
-upstream application, adding the user identity. No access token is forwarded unless a route asks for it.
+upstream application, adding the user identity. The exception is `/healthz`, which Baffao answers itself. No access token is forwarded unless a route asks for it.
 
 | Key | Default | Description |
 |---|---|---|
@@ -214,7 +235,8 @@ refused as described above.
 
 `enabled` (default `true`), then per-endpoint `{ "limit": n, "window_secs": s }` limits, applied per client IP
 and per session: `login` (30/60 s), `callback` (30/60 s), `check` (300/60 s), `token` (120/60 s), `logout`
-(30/60 s), `proxy` (1200/60 s).
+(30/60 s, also used by back-channel logout), `proxy` (1200/60 s, also used by session mode). A `limit` of `0` disables a
+limit.
 
 ## `http`
 
@@ -279,5 +301,9 @@ Trade-offs compared with Redis:
 | `log_level` | `"info"` | Default filter (`RUST_LOG` overrides it). |
 | `metrics.enabled` | `false` | Serve Prometheus metrics. |
 | `metrics.listen` | `"127.0.0.1:9090"` | Metrics listener (`/metrics`), separate from the public one. |
-| `otlp.endpoint` | `null` | OTLP/HTTP traces endpoint (requires the `otel` build feature). |
+| `otlp.endpoint` | `null` | OTLP/HTTP traces endpoint. It requires the `otel` [build feature](/docs/baffao/installation/#cargo-features), which the container image does not include. |
 | `otlp.service_name` | `"baffao"` | `service.name` resource attribute. |
+
+The metrics are `baffao_http_requests_total` (by method and status), `baffao_http_request_duration_seconds` (by
+method) and `baffao_events_total` (security events, by kind). This section does not control the anonymous usage data
+the official image sends, see [Telemetry](/docs/baffao/#telemetry).

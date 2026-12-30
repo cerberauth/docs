@@ -28,7 +28,7 @@ Quand plusieurs réponses conviennent, préférez l'option la moins exposée : *
 
 ## Backend For Frontend
 
-Choisissez-le par défaut pour une application monopage. Le navigateur appelle `/baffao/api/orders/42`, Baffao authentifie la requête et la transmet avec le token d'accès. Comme les tokens ne quittent jamais le serveur, une XSS ne peut pas les voler.
+Choisissez-le par défaut pour une application monopage. Le navigateur appelle `/baffao/api/orders/42`, Baffao authentifie la requête et la transmet avec le token d'accès. Comme les tokens ne quittent jamais le serveur, une XSS ne peut pas les voler. Le [client JavaScript](/fr/docs/baffao/javascript-client/) fait ces appels pour vous.
 
 À prendre en compte :
 
@@ -49,7 +49,7 @@ Choisissez-le quand l'application est rendue côté serveur ou dispose de son pr
 
 ## Token-Mediating Backend
 
-Choisissez-le uniquement quand le frontend doit vraiment appeler lui-même les resource servers. Baffao conserve le refresh token et distribue des tokens d'accès limités aux portées et ressources que vous autorisez.
+Choisissez-le uniquement quand le frontend doit vraiment appeler lui-même les resource servers. Baffao conserve le refresh token et distribue des tokens d'accès limités aux portées et ressources que vous autorisez. Dans le frontend, `getToken` du [client JavaScript](/fr/docs/baffao/javascript-client/) les demande et les met en cache.
 
 À prendre en compte :
 

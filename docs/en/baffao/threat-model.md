@@ -2,7 +2,7 @@
 title: "Threat model and deployment guidance"
 description: The attacks Baffao defends against, what remains the deployer's responsibility, and the deployment rules to follow in production.
 sidebar:
-  order: 7
+  order: 9
 ---
 
 This document maps the threats of [RFC 10017](https://www.rfc-editor.org/rfc/rfc10017.html) (§6.1.4 for the BFF,
@@ -50,7 +50,7 @@ What the upstream must trust and do:
 | Malicious JavaScript steals tokens | BFF: tokens stay server-side, encrypted at rest; session cookie is `HttpOnly`. TMB: only exactly-scoped, short-lived access tokens are returned, never refresh tokens. | Prevent XSS. Serve a strict Content-Security-Policy (`static_files.content_security_policy`). |
 | Malicious JavaScript acts as the user (client hijacking) | Requests are limited to explicit proxy routes and methods. Rate limits apply per session. Logout revokes tokens at the AS. | Keep the proxy allow-list minimal. Use resource-server authorization. Use CSP. |
 | Malicious JavaScript triggers a new login in an iframe or popup to obtain fresh tokens | The login transaction and tokens stay server-side; the callback only sets an `HttpOnly` cookie. | Have the AS refuse framing (`X-Frame-Options` / `frame-ancestors`). |
-| Cross-site request forgery | Custom header on every protected request, so no simple cross-origin request can carry it. CORS only approves listed origins. `Sec-Fetch-Site: cross-site` and foreign `Origin` are rejected. `SameSite=Strict` session cookie. Logout is a `POST`. | Do not list untrusted origins in `cors.allowed_origins`. |
+| Cross-site request forgery | Custom header on every protected request, so no simple cross-origin request can carry it. Optionally, a session-bound token or a signed double-submit cookie (`csrf.mode`). CORS only approves listed origins. `Sec-Fetch-Site: cross-site` and foreign `Origin` are rejected. `SameSite=Strict` session cookie. Logout is a `POST`. | Do not list untrusted origins in `cors.allowed_origins`. |
 | Login CSRF / authorization code injection | Single-use, server-side login transaction bound to the browser by a cookie. Constant-time `state` comparison. PKCE S256. ID Token `nonce`. | — |
 | Authorization server mix-up (§9.3) | RFC 9207 `iss` validation (mandatory when advertised). Exact issuer match during discovery. One AS per backend and one redirect URI. | Run one Baffao instance (or redirect URI) per authorization server. |
 | Session fixation | Sessions are created only after a successful callback, with a fresh 256-bit identifier. Any previous session is deleted. | — |
@@ -90,7 +90,8 @@ only from Baffao).
 - Terminate TLS in front of Baffao and enable HSTS. `dev_mode` (which allows `http`) must never be used in
   production.
 - Generate encryption keys with `openssl rand -base64 32`. Rotate them by prepending a new key
-  (`k2:…,k1:…`) and removing the old one after `session.max_lifetime_secs`.
+  (`k2:…,k1:…`) and removing the old one after `session.max_lifetime_secs`. Rotating the first key also renews the CSRF
+  tokens of the `token` and `double_submit` modes; the [JavaScript client](/docs/baffao/javascript-client/) handles it.
 - With more than one instance, use Redis or PostgreSQL storage so that sessions, login transactions, refresh locks and rate
   limits are shared.
 

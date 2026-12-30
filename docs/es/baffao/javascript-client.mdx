@@ -1,0 +1,123 @@
+---
+title: Cliente de JavaScript
+description: Llama a Baffao desde tu frontend con el cliente que sirve en /baffao/.well-known/baffao.js o el paquete npm @cerberauth/baffao - inicio y cierre de sesión, llamadas a través del proxy y tokens.
+sidebar:
+  order: 6
+---
+
+import { Aside, Tabs, TabItem } from '@/components/docs'
+
+El cliente de JavaScript envuelve los endpoints a los que llama tu frontend. Añade la cabecera CSRF del [`csrf.mode`](/es/docs/baffao/configuration/#csrf) configurado, envía la cookie de sesión y guarda los tokens solo en memoria. No tiene dependencias y es opcional: puedes [llamar a los endpoints tú mismo](/es/docs/baffao/getting-started/#a-qué-puede-llamar-tu-frontend).
+
+## Obtener el cliente
+
+<Tabs>
+  <TabItem label="Servido por Baffao">
+
+Baffao sirve el cliente como módulo ES en `{base_path}/.well-known/baffao.js`. Su exportación `baffao` ya está configurada como el servidor, así que es la opción cuando no usas un empaquetador:
+
+```html
+<script type="module" src="/app.js"></script>
+```
+
+```js
+// app.js
+import { baffao } from '/baffao/.well-known/baffao.js'
+```
+
+El navegador revalida el módulo en cada uso, así que sigue la configuración y la versión del servidor. No contiene ningún secreto ni ninguna URL upstream.
+
+  </TabItem>
+  <TabItem label="npm">
+
+Para un frontend construido con un empaquetador, instala el paquete, que incluye los tipos de TypeScript:
+
+```bash
+npm install @cerberauth/baffao
+```
+
+```js
+import { createClient } from '@cerberauth/baffao'
+
+const baffao = createClient()
+```
+
+Las opciones deben coincidir con la configuración del servidor. Todas tienen los valores por defecto del servidor:
+
+```js
+const baffao = createClient({
+  baseUrl: '/baffao', // base_path, o una URL absoluta para otro origen
+  apiPath: '/api', // proxy.path, o null fuera del modo BFF
+  csrf: {
+    mode: 'header', // csrf.mode: 'header', 'token' o 'double_submit'
+    headerName: 'X-Baffao-CSRF', // csrf.header_name
+    headerValue: '1', // csrf.header_value
+    cookieName: '__Host-baffao-csrf', // csrf.cookie_name
+  },
+})
+```
+
+  </TabItem>
+</Tabs>
+
+## Usarlo
+
+```js
+const session = await baffao.checkSession()
+
+if (!session.authenticated) {
+  baffao.login(location.pathname)
+} else {
+  const response = await baffao.fetch('/orders/42') // GET /baffao/api/orders/42
+  if (response.status === 401) baffao.login(location.pathname)
+  const order = await response.json()
+}
+
+document.querySelector('#logout').addEventListener('click', () => baffao.logout())
+```
+
+| Método | Descripción |
+|---|---|
+| `checkSession()` | Devuelve `{ authenticated, claims, expires_at }`, o `{ authenticated: false }`. Los claims se limitan a [`oauth.session_claims`](/es/docs/baffao/configuration/#oauth). |
+| `login(returnTo?, params?)` | Sale de la página para iniciar la sesión del usuario. `returnTo` debe estar permitido por `oauth.return_to_allowed_paths`. `params` son los [parámetros por inicio de sesión](/es/docs/baffao/configuration/#parámetros-por-inicio-de-sesión) que permitas, como `{ prompt: 'login' }`. |
+| `loginUrl(returnTo?, params?)` | Lo mismo, como URL para un enlace. |
+| `logout()` | Cierra la sesión y después va a la URL de cierre de sesión que devuelve Baffao. |
+| `fetch(path, init?)` | Modo BFF: llama a una API a través del proxy. `path` empieza por `/` y un prefijo de ruta. Se resuelve como `fetch`, sea cual sea el estado. Una ruta que sale del proxy lanza un `TypeError`. |
+| `getToken({ scope, resource }?)` | Modo Token-Mediating Backend: devuelve un token de acceso, guardado en memoria hasta 30 segundos antes de que expire. |
+
+En el modo solo sesión, solo se aplican `checkSession`, `login`, `loginUrl` y `logout`.
+
+<Aside type="caution">
+  No guardes un token devuelto por `getToken` en `localStorage`, `sessionStorage` ni en una cookie.
+</Aside>
+
+## Errores
+
+`checkSession`, `logout` y `getToken` lanzan un `BaffaoError` cuando Baffao responde con un error. Tiene el `status` HTTP y, si lo hay, el `code` de la respuesta:
+
+```js
+import { BaffaoError } from '@cerberauth/baffao' // o desde el módulo servido
+
+try {
+  const token = await baffao.getToken({ scope: 'orders:read' })
+} catch (error) {
+  if (error instanceof BaffaoError && error.status === 401) baffao.login(location.pathname)
+  else throw error
+}
+```
+
+| `code` | Estado | Significado |
+|---|---|---|
+| `unauthenticated` | 401 | No hay sesión. |
+| `session_expired` | 401 | La sesión ya no se puede usar, por ejemplo porque se rechazó el token de actualización. |
+| `csrf_violation` | 403 | La comprobación CSRF falló. |
+| `invalid_scope`, `invalid_target` | 400 | El scope o el recurso no está permitido. |
+| `rate_limited` | 429 | Demasiadas peticiones. |
+
+Con `csrf.mode` en `token` o `double_submit`, el cliente obtiene el token CSRF por sí mismo. Cuando una petición se rechaza con `csrf_violation`, por ejemplo porque otra pestaña sustituyó la sesión, renueva el token y reintenta una vez. Una petición cuyo cuerpo es un `ReadableStream` no se reintenta.
+
+## Otro origen
+
+Servir el frontend y Baffao desde el mismo origen es la configuración más sencilla. Si son distintos, añade el origen del frontend a [`cors.allowed_origins`](/es/docs/baffao/configuration/#cors) y configura `baseUrl` con la URL absoluta de Baffao, o importa el módulo servido desde esa URL. El modo `double_submit` no funciona entre orígenes, porque el frontend no puede leer la cookie CSRF.
+
+El cliente protege los tokens, no la página: un script inyectado en tu frontend todavía puede llamar a tus API como el usuario mientras la página esté abierta. Sirve el frontend con una Content Security Policy estricta.

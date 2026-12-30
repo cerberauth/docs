@@ -2,7 +2,7 @@
 title: "Lista de comprobación de la configuración del servidor de autorización"
 description: Cómo registrar y configurar en tu servidor de autorización el cliente OAuth que usa Baffao, en forma de lista de comprobación.
 sidebar:
-  order: 8
+  order: 10
 ---
 
 Configura en tu servidor de autorización el cliente que usa Baffao de la siguiente manera (RFC 10017 §6.1.3.1, §6.3.2.3, §9.1 y RFC 9700).
@@ -12,9 +12,9 @@ Configura en tu servidor de autorización el cliente que usa Baffao de la siguie
 - [ ] **Cliente confidencial**: `token_endpoint_auth_method` es `client_secret_basic` (el valor por defecto de Baffao) o `client_secret_post`, con un secreto robusto generado aleatoriamente. Nunca registres Baffao como cliente público.
 - [ ] **Tipos de concesión (grant types)**: `authorization_code` y, si las sesiones deben durar más que el primer token de acceso, `refresh_token`. Nunca actives `implicit` ni `password`.
 - [ ] **Tipos de respuesta**: solo `code`.
-- [ ] **URI de redirección exacta**: exactamente `https://<your-origin><base_path>/auth/callback` (por defecto `/baffao/auth/callback`), sin comodines ni coincidencia por patrones.
+- [ ] **URI de redirección exacta**: exactamente `https://<tu-origen><base_path>/auth/callback` (por defecto `/baffao/auth/callback`), sin comodines ni coincidencia por patrones.
 - [ ] **URI de redirección tras el cierre de sesión** (solo cierre de sesión iniciado por el RP): el valor exacto de `oauth.post_logout_redirect_uri`.
-- [ ] **URI de cierre de sesión back-channel** (opcional): `https://<your-origin><base_path>/auth/backchannel-logout`, con `backchannel_logout_session_required: true` para que los tokens de cierre de sesión incluyan `sid`.
+- [ ] **URI de cierre de sesión back-channel** (opcional): `https://<tu-origen><base_path>/auth/backchannel-logout`, con `backchannel_logout_session_required: true` para que los tokens de cierre de sesión incluyan `sid`.
 
 ## Seguridad del protocolo
 

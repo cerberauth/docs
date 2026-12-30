@@ -35,9 +35,11 @@ What each protection is for:
 
 The transaction cookie is `SameSite=Lax` on purpose: it has to be sent when the authorization server redirects the browser back. It is single-use, expires in 10 minutes and grants no access.
 
+When a step of the callback fails, for example because the user denies consent, Baffao does not redirect to your application: it answers with a JSON error such as `{"error": "authorization_denied"}`.
+
 ## Sessions and storage
 
-After sign-in the browser holds one cookie: `__Host-Http-baffao-session`. The `__Host-` prefix binds it to your exact host (no `Domain`, `Path=/`, `Secure`), and it is `HttpOnly` and `SameSite=Strict`, so JavaScript cannot read it and other sites cannot send it.
+After sign-in the browser holds one session cookie: `__Host-Http-baffao-session`. The `__Host-` prefix binds it to your exact host (no `Domain`, `Path=/`, `Secure`), and it is `HttpOnly` and `SameSite=Strict`, so JavaScript cannot read it and other sites cannot send it. The only other cookie is the optional [CSRF cookie](#csrf-and-cross-origin-defenses) of `csrf.mode: "double_submit"`.
 
 ![With server sessions, the browser holds a random session ID and Baffao looks up an encrypted session record in storage. With cookie sessions, the browser holds the whole session in encrypted cookies and the shared store only keeps revocation markers.](./session-storage.svg)
 
@@ -67,7 +69,7 @@ Baffao keeps the refresh token and a small cache of access tokens in the session
 
 ## Sign out
 
-`POST /baffao/auth/logout` (with the CSRF header) revokes the refresh and access tokens at the authorization server (RFC 7009, `oauth.revoke_on_logout`), deletes the session and clears the cookie. The response contains a `logout_url`: the authorization server's end-session URL when `oauth.rp_initiated_logout` is on, otherwise `oauth.post_logout_redirect`.
+`POST /baffao/auth/logout` (with the CSRF header) revokes the refresh and access tokens at the authorization server (RFC 7009, `oauth.revoke_on_logout`), deletes the session and clears the cookies. The response contains a `logout_url`: the authorization server's end-session URL when `oauth.rp_initiated_logout` is on, otherwise `oauth.post_logout_redirect`.
 
 The other direction is **back-channel logout**: when enabled with `oauth.backchannel_logout`, the authorization server calls `POST /baffao/auth/backchannel-logout` with a signed logout token, and Baffao ends the matching sessions. This also works for cookie sessions through revocation markers in the shared store.
 
@@ -77,7 +79,15 @@ The session cookie is `SameSite=Strict`, but Baffao does not rely on a single pr
 
 ![A request must pass all of these checks to be handled: custom CSRF header, CORS, Sec-Fetch-Site, Origin and a valid session. Any failure rejects the request.](./csrf-checks.svg)
 
-If you cannot use a static header, `csrf.mode: "token"` binds a token to the session instead. `/auth/check` returns it.
+The header value depends on [`csrf.mode`](/docs/baffao/configuration/#csrf). The [JavaScript client](/docs/baffao/javascript-client/) handles all three:
+
+| `csrf.mode` | Value of the header |
+|---|---|
+| `header` (default, recommended) | A static value, `1`. |
+| `token` | A token bound to the session, returned by `/auth/check` as `csrf_token`. |
+| `double_submit` | The value of the `__Host-baffao-csrf` cookie, a token signed for the session, set at sign-in and readable by JavaScript. |
+
+In the `token` and `double_submit` modes, `/auth/check` accepts any non-empty header value, as this is where the application gets the token. In `double_submit` mode it also sets the cookie again when it is missing or invalid.
 
 <Aside type="note">
   These defenses stop other sites from using a user's session. They cannot stop JavaScript that runs **in your own
@@ -108,5 +118,5 @@ The application can either trust the identity headers, which is only safe when i
 | Logs | JSON or pretty logs. They never contain query strings, headers or tokens. |
 | Metrics | Prometheus on a separate listener (`telemetry.metrics`), plus optional OTLP traces. |
 | Security events | `login_succeeded`, `session_invalidated`, `csrf_rejected`, … sent to pluggable sinks. The open-source build logs them at debug level and counts them in metrics. |
-| Health | `GET /healthz` (at the root, outside `base_path`) |
+| Health | `GET /healthz` (at the root, outside `base_path`), and [`baffao-server healthcheck`](/docs/baffao/cli/) for containers |
 | Hardening | Rate limits per IP and session, body limits, timeouts, `Cache-Control: no-store` on auth endpoints, stable error codes with no internal details. |
