@@ -1,0 +1,143 @@
+---
+title: Exécution conditionnelle
+description: Ignorer des contrôles en fonction des résultats précédents
+sidebar:
+  order: 4
+---
+
+## Vue d’ensemble
+
+Les conditions permettent d’ignorer un contrôle selon le résultat d’une dépendance, sans créer de dépendance explicite dans le graphe de dépendances.
+
+## Conditions de base
+
+### Ignorer si le contrôle a réussi
+
+```go
+check := harnessx.Check{
+  ID:        "validate-cert-dates",
+  Scope:     harnessx.ScopeGlobal,
+  Condition: harnessx.IfCheckPassed("fetch-cert"),
+  // Only runs if "fetch-cert" passed
+}
+```
+
+### Exécuter si le contrôle a produit des observations
+
+```go
+check := harnessx.Check{
+  ID:        "deep-probe",
+  Condition: harnessx.IfCheckObserved("initial-check"),
+  // Runs if "initial-check" produced at least one observation
+}
+```
+
+### Ignorer si le contrôle a été ignoré
+
+```go
+check := harnessx.Check{
+  ID:        "enable-feature",
+  Condition: harnessx.IfCheckSkipped("check-precondition"),
+  // Only runs if "check-precondition" was skipped
+}
+```
+
+## Composer des conditions
+
+### Toutes les conditions doivent être vraies
+
+```go
+check := harnessx.Check{
+  ID: "validate-prod-certs",
+  Condition: harnessx.All(
+    harnessx.IfCheckPassed("is-production"),
+    harnessx.IfCheckPassed("fetch-cert"),
+  ),
+  // Runs only if both checks passed
+}
+```
+
+### Au moins une condition est vraie
+
+```go
+check := harnessx.Check{
+  ID: "validate-endpoints",
+  Condition: harnessx.Any(
+    harnessx.IfCheckPassed("discover-openapi"),
+    harnessx.IfCheckPassed("discover-graphql"),
+  ),
+  // Runs if either discovery check passed
+}
+```
+
+### Inverser une condition
+
+```go
+check := harnessx.Check{
+  ID: "use-fallback-method",
+  Condition: harnessx.Not(
+    harnessx.IfCheckPassed("primary-method"),
+  ),
+  // Runs only if "primary-method" did NOT pass
+}
+```
+
+### Conditions complexes
+
+```go
+check := harnessx.Check{
+  ID: "validate-legacy-endpoints",
+  Condition: harnessx.All(
+    harnessx.Any(
+      harnessx.IfCheckPassed("discover-rest"),
+      harnessx.IfCheckPassed("discover-soap"),
+    ),
+    harnessx.Not(
+      harnessx.IfCheckPassed("api-deprecated"),
+    ),
+  ),
+  // Runs if: (REST OR SOAP discovered) AND API is NOT deprecated
+}
+```
+
+## Conditions ou dépendances
+
+Utilisez les conditions lorsque vous voulez exécuter un contrôle **de manière facultative**.
+Utilisez les dépendances lorsqu’un contrôle **doit** s’exécuter d’abord (vous avez besoin de ses résultats).
+
+```go
+// Dependencies: B must run, A must complete first
+checkA := harnessx.Check{ID: "a", ...}
+checkB := harnessx.Check{ID: "b", DependsOn: []harnessx.CheckID{"a"}, ...}
+
+// Conditions: C is optional, only runs if A passed
+checkC := harnessx.Check{
+  ID:        "c",
+  Condition: harnessx.IfCheckPassed("a"),
+  ...
+}
+```
+
+## Accéder aux résultats d’une condition
+
+Pour utiliser les résultats d’un contrôle servant de condition, ajoutez-le à `DependsOn` :
+
+```go
+check := harnessx.Check{
+  ID:        "validate-dates",
+  DependsOn: []harnessx.CheckID{"fetch-cert"},  // Explicit dependency
+  Condition: harnessx.IfCheckPassed("fetch-cert"),
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // Can now access fetch-cert result via reporter
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+## Bonnes pratiques
+
+- Utilisez les conditions pour les contrôles facultatifs ou activés par un drapeau de fonctionnalité
+- Utilisez les dépendances pour les contrôles préalables indispensables
+- Gardez une logique de condition simple (avec `All` / `Any` / `Not`)
+- Documentez la raison pour laquelle un contrôle a une condition (par exemple « uniquement pour les cibles HTTPS »)
+- Testez à la fois le cas où la condition est vraie et celui où elle est fausse

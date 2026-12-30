@@ -1,0 +1,78 @@
+---
+title: Packs de contrôles
+description: Livrer des contrôles qu’un autre scanner harnessx peut intégrer, et les intégrer
+sidebar:
+  order: 11
+---
+
+## Vue d’ensemble
+
+Un pack de contrôles est l’ensemble des contrôles que livre un outil basé sur harnessx (jwtop, cache-detective, proxyaudit, ...). En respectant le contrat ci-dessous, n’importe quel autre scanner peut enregistrer ces contrôles dans son propre moteur avec `harnessx/embed`, en n’écrivant que le code qui construit le contexte du pack.
+
+## Contrat
+
+- **Les ID** prennent la forme `<pack>.<snake_case>` : `jwt.alg_none`, `cache.authenticated_cacheable`, `proxy.headers.csp`. Un pack n’enregistre jamais d’ID sans préfixe : deux packs n’entrent donc jamais en collision dans un même moteur.
+- **Les constats** sont signalés dans `Result.Observations`. `Result.Data` est réservé aux contrôles du pack qui en dépendent.
+- **Les contrôles de plomberie** (récupération, ligne de base, contexte) définissent `Internal: true` (`internal: true` dans un `check.yaml`). Ils s’exécutent et leurs résultats restent lisibles, mais les reporters et le `ScanSummary` ne les voient jamais.
+- **Un contexte, une liste.** Le pack exporte un constructeur de son contexte (la valeur que les contrôles lisent dans `Target.Data`) et une fonction qui renvoie ses contrôles. Il ne détient aucun état mutable au niveau du package : tout ce qu’un scan modifie vit dans le contexte.
+- **Les requêtes** sont construites par une fabrique de requêtes et envoyées par un `*probe.Probe` porté par le contexte, de sorte que l’intégrateur maîtrise la méthode, le corps, les en-têtes, les identifiants, le transport et la limite de débit.
+- **Les dépendances** se lisent uniquement par le `ResultStore` (`store.Get`, `store.GetForResource`), jamais par des variables partagées.
+
+```go
+package jwtpack
+
+type Context struct {
+  Probe      *probe.Probe
+  NewRequest func(ctx context.Context, token string) (*http.Request, error)
+  Token      string
+}
+
+func NewContext(token string, p *probe.Probe) *Context { ... }
+
+func Checks() []harnessx.Check {
+  return []harnessx.Check{baselineCheck, algNoneCheck}
+}
+```
+
+## Intégrer un pack
+
+`embed.Checks` enveloppe les contrôles du pack pour le moteur hôte :
+
+```go
+checks, err := embed.Checks(jwtpack.Checks(), embed.Options{
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"host.discover"},
+  Skip:      skipUnlessJWT,
+  Context: func(ctx context.Context, target harnessx.Target, resource *harnessx.Resource) (any, error) {
+    return jwtpack.NewContext(tokenOf(resource), probe.New()), nil
+  },
+})
+if err != nil {
+  return err
+}
+engine.Register(checks...)
+```
+
+Ce qu’il fait :
+
+- **Contexte** : `Context` s’exécute une fois par ressource de l’hôte (ou une seule fois pour un hôte `ScopeGlobal`) dans un contrôle interne `<pack>.context`. Chaque contrôle enveloppé en dépend et reçoit sa valeur dans `Target.Data`. S’il n’est pas renseigné, les contrôles du pack reçoivent le `Target.Data` de l’hôte tel quel. S’il échoue ou est ignoré, les contrôles du pack sont ignorés pour cette ressource, avec la raison.
+- **Conversion de portée** : un contrôle de pack `ScopeGlobal` dans un hôte `ScopePerResource` s’exécute une fois par ressource, contre `Target{URL: resource.URL}`. Un contrôle de pack `ScopePerResource` dans un hôte `ScopeGlobal` s’exécute une fois, contre une ressource unique (`Options.Resource`, par défaut un GET de l’URL cible).
+- **Magasin restreint** : un contrôle de pack global intégré par ressource lit avec `store.Get` les résultats de ses dépendances pour la ressource en cours. Un contrôle de pack par ressource intégré globalement voit son unique ressource.
+- **Graphe et omissions** : les `DependsOn`, `Skip`, `Conditions`, `Variants` et `Internal` du pack sont conservés. `Options.Skip` et `Options.DependsOn` y ajoutent les exigences de l’hôte.
+- **ID** : `Options.Prefix` et `Options.Rename` modifient de façon cohérente chaque ID, entrée de `DependsOn`, lecture dans le magasin et `CheckID` d’observation.
+
+Deux packs qui définissent chacun `baseline` s’enregistrent côte à côte une fois préfixés :
+
+```go
+jwtChecks := embed.MustChecks(jwtpack.Checks(), embed.Options{Prefix: "jwt."})
+cacheChecks := embed.MustChecks(cachepack.Checks(), embed.Options{Prefix: "cache."})
+engine.Register(append(jwtChecks, cacheChecks...)...)
+```
+
+Utilisez `embed.Select(pack, ids...)` pour ne conserver que certains contrôles d’un pack, avec tout ce dont ils dépendent.
+
+## Exécuter un contrôle en dehors du moteur
+
+`Check.Invoke` exécute une fois n’importe quel contrôle, y compris le déploiement des variantes avec ses propres `VariantMode`, `VariantConcurrency` et `VariantTimeout`, et `AggregateAttempts` fusionne les tentatives comme le fait le moteur. Un adaptateur n’a jamais à recopier la logique des variantes du moteur.
+
+Consultez [`examples/check-pack`](https://github.com/cerberauth/harnessx/tree/main/examples/check-pack) pour un pack exécutable intégré dans un hôte par ressource.

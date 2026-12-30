@@ -1,0 +1,421 @@
+---
+title: Concepts fondamentaux
+description: Comprendre les contrôles, les portées, les ressources et les observations
+sidebar:
+  order: 4
+---
+
+import { Card, CardGrid } from '@/components/docs'
+
+## Contrôles
+
+Un `Check` (contrôle) est une unité de travail. Chaque contrôle :
+- Possède un ID unique dans le moteur
+- S’exécute dans une portée (`ScopeGlobal` ou `ScopePerResource`)
+- Peut dépendre d’autres contrôles
+- Renvoie un `Result` avec un statut de réussite ou d’échec et d’éventuelles observations
+
+```go
+type Check struct {
+  ID         CheckID
+  Scope      CheckScope
+  Timeout    time.Duration
+  DependsOn  []CheckID
+  Run        func(context.Context, Target) (Result, error)
+  RunResource func(context.Context, Target, Resource) (Result, error)
+
+  // Variants: run the same check once per variant instead of Run/RunResource — see "Variants" below.
+  Variants           []string
+  VariantMode        VariantMode
+  RunVariant         func(context.Context, Target, string) (Result, error)
+  RunResourceVariant func(context.Context, Target, Resource, string) (Result, error)
+}
+```
+
+## Définitions de contrôles
+
+Pour un package de contrôles réutilisable, assembler à la main en Go les champs `ID`, `Name`, `Description`, `Tags`, `DependsOn`, `Findings` et `Cost` d’un `Check` devient répétitif. Le sous-package `checkdef` (`github.com/cerberauth/harnessx/checkdef`) lit ces métadonnées depuis un fichier YAML, TOML ou JSON embarqué :
+
+```go
+import "github.com/cerberauth/harnessx/checkdef"
+
+//go:embed check.yaml
+var checkYAML []byte
+
+var def = findings.Catalog.MustParseCheckDefYAML("algnone", checkYAML)
+
+var Check = checkdef.NewCheck(def, run) // Scope: ScopeGlobal, ID/Name/.../Findings wired from def
+```
+
+Une définition de contrôle liste les ID des constats qu’il peut signaler ; `Catalog.MustParseCheckDefYAML` (ou `Catalog.Resolve`) y rattache leurs définitions, dont `NewCheck` a besoin.
+
+`MustParseCheckDefYAML` / `MustParseCheckDefTOML` / `MustParseCheckDefJSON` provoquent chacune un panic (préfixé par le nom `pkg` indiqué) sur une entrée mal formée ou invalide — y compris une clé inconnue : une faute de frappe comme `depend_on` ne peut donc pas faire disparaître un champ sans bruit. Utilisez `ParseCheckDefYAML` / `ParseCheckDefTOML` / `ParseCheckDefJSON` pour obtenir une erreur à la place. Les définitions sont en général lues une seule fois, au moment de `init()` : un fichier de définition incorrect est donc un bug de compilation, pas une erreur d’exécution.
+
+`NewCheck` (`ScopeGlobal`) et `NewResourceCheck` (`ScopePerResource`) transforment un `CheckDef` et une fonction d’exécution en un `harnessx.Check`, sans recopier à la main chaque champ de métadonnées. `WithSkip`, `WithConditions`, `WithTimeout` et `WithConcurrency` renseignent les autres champs facultatifs de `Check` au moyen d’options fonctionnelles :
+
+```go
+var Check = checkdef.NewCheck(def, run,
+    checkdef.WithSkip(harnessx.SkipWhen(isOffline)),
+    checkdef.WithTimeout(10*time.Second),
+)
+```
+
+`checkdef` est un package distinct, pour que le package racine `harnessx` ne dépende pas d’un analyseur YAML/TOML ; seul le code qui importe `checkdef` en compile un.
+
+## Constats
+
+Un contrôle n’est pas un constat. Un **constat** (*finding*) est une faiblesse accompagnée de sa classification : `ID`, `Name`, `Description`, `Link` (sa page de documentation), `CVSSVector`, `CVSSScore`, `CWEID`, `CAPECID`, `OWASP`, `Tags` et `Implies` (les constats qu’il rend redondants). Un contrôle déclare les constats qu’il peut signaler dans `Check.Findings` ; un contrôle qui n’en déclare aucun relève de la reconnaissance. Plusieurs contrôles peuvent signaler le même constat, et un contrôle peut en signaler plusieurs.
+
+```yaml
+# findings/jwt-alg-none.yaml
+id: jwt-alg-none
+name: JWT None Algorithm Accepted
+link: https://example.com/vulnerabilities/jwt-alg-none
+cvss_vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"
+cvss_score: 9.3
+cwe_id: CWE-345
+owasp: API2:2023
+```
+
+```yaml
+# check.yaml
+id: jwt.alg_none
+name: JWT None Algorithm
+findings: [jwt-alg-none]
+cost: { requests: 4, weight: light }
+```
+
+```go
+//go:embed findings/*.yaml
+var files embed.FS
+
+var Catalog = checkdef.MustLoadCatalog("findings", files, "findings/*.yaml")
+```
+
+`cwe_id` est obligatoire, et `cvss_score` doit être le score que `cvss.Score` attribue à `cvss_vector`. Un package qui réutilise les contrôles d’un autre outil fusionne son catalogue (`Catalog.Merge`), afin que chaque constat soit défini une seule fois.
+
+Chaque `Observation` désigne son constat dans `FindingID`. Le moteur le renseigne lorsque le contrôle déclare un seul constat, et rejette avec `ErrUndeclaredFinding` une observation désignant un constat que le contrôle ne déclare pas. Définissez `Informational` sur une note qui n’est pas un constat (une directive redondante, un CDN détecté) : elle n’a pas besoin de `FindingID`, elle est tout de même signalée, et elle ne fait jamais compter un constat comme trouvé ni échouer le contrôle. Deux contrôles qui déclarent le même ID de constat avec des définitions différentes font échouer l’exécution avec `ErrConflictingFinding`.
+
+### Résultats et couverture par constat
+
+`Result.Findings` donne l’issue de chaque constat déclaré par le contrôle :
+
+| Statut | Signification |
+|---|---|
+| `found` | le contrôle l’a observé |
+| `clean` | le contrôle s’est exécuté sans erreur et ne l’a pas observé |
+| `covered` | le contrôle a été ignoré parce qu’un autre contrôle l’avait déjà observé (`CoveredBy`) |
+| `not_tested` | le contrôle n’a pas pu le tester ; `Reason` vaut `error`, `skipped`, `cancelled`, `filtered` ou `over_budget` |
+
+`ScanSummary.Coverage` les agrège par constat : un rapport liste ainsi ce qui a été testé sans rien trouver, en plus de ce qui a été trouvé. Un constat dont tous les contrôles ont été écartés de l’exécution par un filtre est signalé `not_tested: filtered`.
+
+### Coût, contrôles intrusifs et requêtes
+
+`Check.Cost` est le coût approximatif d’une exécution : `Requests` par ressource et un poids `Weight` (`light`, `medium`, `heavy`). Au sein d’un niveau de dépendance, les contrôles les moins coûteux démarrent en premier. `Result.Requests` compte les requêtes réellement émises : celles envoyées par un `probe.Probe` sont comptées pour vous, les autres avec `harnessx.AddRequests(ctx, n)`.
+
+`Check.Intrusive` marque les sondes qui modifient l’état de la cible (empoisonnement de cache, conditions de concurrence). Un contrôle intrusif s’exécute après les contrôles non intrusifs avec lesquels il partage des constats, et il est ignoré comme couvert lorsqu’ils ont déjà observé tous ses constats. `WithoutIntrusive()` écarte les contrôles intrusifs.
+
+### Court-circuit
+
+`WithShortCircuit(harnessx.ShortCircuitOn)` ignore un contrôle lorsque :
+
+1. aucun autre contrôle de l’exécution n’en dépend ;
+2. chaque constat qu’il peut signaler a déjà été observé, ou est impliqué par un constat observé, pour la même ressource et les mêmes identités ;
+3. le contrôle couvrant s’est terminé avant qu’il ne démarre.
+
+Les contrôles d’un niveau de dépendance qui partagent des constats s’exécutent l’un après l’autre, le moins coûteux d’abord, puis par ID, de sorte que la décision est déterministe. Un contrôle ignoré est signalé `skipped` avec `CoveredBy` et ses constats `covered`, jamais comme réussi. `ShortCircuitShadow` exécute tout et consigne la décision dans `Result.ShortCircuit` : `would-skip`, ou `would-skip-missed` lorsque le contrôle a signalé un constat qu’aucun contrôle précédent n’avait observé directement. La valeur par défaut est `ShortCircuitOff`.
+
+### Budget
+
+`WithBudget(requests)` plafonne le nombre de requêtes d’une exécution. Au début de chaque niveau, les contrôles sont classés par nombre de constats non couverts par requête estimée (`Cost.Requests` multiplié par les ressources, les variantes et les exécutions par identité), puis conservés tant que le budget restant le permet. Les contrôles dont d’autres dépendent, et ceux sans constats, s’exécutent toujours. Les autres sont ignorés avec `SkipReasonOverBudget` et leurs constats signalés `not_tested: over_budget`.
+
+## Portées d’exécution
+
+<CardGrid>
+  <Card title="ScopeGlobal" icon="document">
+    S’exécute **une fois par cible**. Exemples : validité du certificat TLS, résolution DNS, en-têtes CORS.
+  </Card>
+  <Card title="ScopePerResource" icon="puzzle">
+    S’exécute **une fois par ressource découverte**. Exemples : vérifier chaque point de terminaison, chaque utilisateur, chaque bucket.
+  </Card>
+</CardGrid>
+
+### Exemple : contrôle global
+
+```go
+harnessx.Check{
+  ID:    "tls-valid",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // Check target once
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+### Exemple : contrôle par ressource
+
+```go
+harnessx.Check{
+  ID:    "endpoint-auth",
+  Scope: harnessx.ScopePerResource,
+  RunResource: func(ctx context.Context, target harnessx.Target, res harnessx.Resource) (harnessx.Result, error) {
+    // Check each resource (e.g., each API endpoint)
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+## Variantes
+
+Un contrôle qui comporte plusieurs formes d’attaque équivalentes — un contournement JWT `alg: none` tenté avec `"none"`, `"NONE"`, `"None"` — n’a pas besoin d’un `Check` quasi identique par casse. Donnez-lui plutôt une liste `Variants` et une fonction d’exécution adaptée aux variantes ; le moteur l’appelle une fois par variante, avec les mêmes `ID`, `Skip`, `Conditions` et `DependsOn` :
+
+```go
+harnessx.Check{
+  ID:       "alg-none",
+  Scope:    harnessx.ScopeGlobal,
+  Variants: []string{"none", "NONE", "None"},
+  RunVariant: func(ctx context.Context, target harnessx.Target, variant string, store harnessx.ResultStore) (harnessx.Result, error) {
+    // try the "alg" header set to variant
+    return harnessx.Result{}, nil
+  },
+}
+```
+
+`VariantMode` choisit la manière dont les variantes s’exécutent : `VariantsSequential` (valeur par défaut, valeur zéro) une à une, dans l’ordre, ou `VariantsParallel` en parallèle. L’issue de chaque variante est placée dans `Result.Attempts` sous la forme d’un `Attempt{Variant, Observations, Resources, Duration, Data, Err}` : un contrôle qui a essayé cinq variantes sans rien trouver se distingue ainsi d’un contrôle qui ne s’est jamais exécuté. `Observation.Variant` est renseigné automatiquement lorsqu’une variante le laisse vide. Un panic dans une variante est récupéré dans l’`Attempt.Err` de cette variante, sans interrompre les autres.
+
+Les contrôles `ScopePerResource` utilisent `RunResourceVariant`, qui exécute chaque variante sur chaque ressource. Le sous-package `checkdef` propose l’équivalent avec `NewVariantCheck` / `NewVariantResourceCheck` et les options `WithVariants(...)` / `WithVariantMode(...)`, à côté de `NewCheck` / `NewResourceCheck`.
+
+## Ressources
+
+Une `Resource` est découverte par un contrôle global et consommée par des contrôles par ressource.
+
+```go
+type Resource struct {
+  ID     string
+  Type   string
+  Metadata map[string]any
+}
+```
+
+Les contrôles globaux émettent des ressources :
+
+```go
+harnessx.Check{
+  ID:    "discover-endpoints",
+  Scope: harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // Discover resources
+    resources := []harnessx.Resource{
+      {ID: "/api/users", Type: "endpoint"},
+      {ID: "/api/posts", Type: "endpoint"},
+    }
+
+    return harnessx.Result{
+      Passed:    true,
+      Resources: resources,
+    }, nil
+  },
+}
+```
+
+Les contrôles par ressource en aval les reçoivent :
+
+```go
+harnessx.Check{
+  ID:        "validate-endpoint",
+  Scope:     harnessx.ScopePerResource,
+  DependsOn: []harnessx.CheckID{"discover-endpoints"},
+  RunResource: func(ctx context.Context, target harnessx.Target, res harnessx.Resource) (harnessx.Result, error) {
+    // Check each endpoint
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+## Dépendances
+
+Des contrôles peuvent dépendre d’autres contrôles. Le moteur les trie automatiquement par ordre topologique et exécute en parallèle les contrôles indépendants.
+
+```go
+// B depends on A
+harnessx.Check{
+  ID:        "b",
+  DependsOn: []harnessx.CheckID{"a"},
+  // ...
+}
+```
+
+Le moteur détecte et rejette :
+- **Les cycles** : A → B → A
+- **Les dépendances inconnues** : B dépend d’un contrôle C inexistant
+- **Les ID en double** : deux contrôles portant le même ID
+
+## Scénarios
+
+Un `Scenario` est un sous-ensemble nommé et ordonné de contrôles. Utilisez `Engine.RunScenario` pour n’exécuter que ces contrôles avec les reporters, les limites de concurrence et le délai par défaut configurés sur le moteur. La liste des contrôles enregistrés sur le moteur est ignorée : `Scenario.Checks` se suffit entièrement à lui-même.
+
+```go
+type Scenario struct {
+  ID          string
+  Name        string
+  Description string
+  Tags        []string
+  Checks      []Check
+}
+```
+
+Des contrôles peuvent être partagés entre scénarios en référençant la même variable `CheckFunc` depuis plusieurs valeurs `Check`, chacune avec son propre câblage `DependsOn` :
+
+```go
+var checkAuthFn harnessx.CheckFunc = func(...) (harnessx.Result, error) { ... }
+
+// REST: auth after endpoint discovery
+var restAuth = harnessx.Check{ID: "rest-auth", DependsOn: []harnessx.CheckID{"rest-discovery"}, Run: checkAuthFn}
+
+// GraphQL: same logic, different position in the graph
+var gqlAuth  = harnessx.Check{ID: "gql-auth",  DependsOn: []harnessx.CheckID{"gql-introspection"}, Run: checkAuthFn}
+```
+
+Consultez le [guide des scénarios](/fr/docs/harnessx/guides/scenarios/) pour l’API complète et les modèles d’utilisation.
+
+## Sélectionner les contrôles d’une exécution
+
+`WithOnly` et `WithExclude` sont des `RunOption` qui restreignent un seul appel à `Engine.Run` à un sous-ensemble des contrôles enregistrés sur le moteur, sans modifier ce qui est enregistré. Le graphe de dépendances reste construit à partir des contrôles enregistrés : exclure un contrôle dont un autre dépend échoue donc avec `ErrUnknownDependency` — le même mode d’échec que lorsqu’un `RunScenario` omet une dépendance.
+
+```go
+summary, err := engine.Run(ctx, target, harnessx.WithOnly("auth-check", "schema-check"))
+summary, err := engine.Run(ctx, target, harnessx.WithExclude("slow-check"))
+```
+
+Si un ID figure à la fois dans `WithOnly` et dans `WithExclude`, l’exclusion l’emporte. Utilisez plutôt un `Scenario` lorsque le sous-ensemble a besoin de son propre graphe de dépendances ou doit être réutilisé sur de nombreuses exécutions ; utilisez une `RunOption` pour inclure ou exclure ponctuellement des contrôles déjà enregistrés sur le moteur.
+
+### Sélection par métadonnées de sécurité
+
+Les `RunOption` de métadonnées filtrent une exécution selon la classification des constats qu’un contrôle peut signaler : un contrôle est conservé lorsqu’au moins un de ses constats correspond.
+
+```go
+summary, err := engine.Run(ctx, target, harnessx.WithMinCVSSScore(9.0))
+summary, err := engine.Run(ctx, target, harnessx.WithOWASP("API2:2023"), harnessx.WithCWEID("CWE-287"))
+summary, err := engine.Run(ctx, target, harnessx.WithFindingID("jwt-alg-none"))
+```
+
+`WithFilter`, `WithMinCVSSScore`, `WithMaxCVSSScore`, `WithCVSSScoreRange`, `WithCVSSVector`, `WithCWEID`, `WithCAPECID`, `WithOWASP`, `WithFindingID` et `WithoutIntrusive` se combinent par un ET logique entre elles et avec `WithOnly`. Contrairement à `WithExclude`, un filtre de métadonnées ne supprime jamais une dépendance : si un contrôle sélectionné dépend d’un contrôle qui ne correspond pas au filtre, cette dépendance est rajoutée pour que le graphe reste valide.
+
+Consultez le [guide de sélection des contrôles](/fr/docs/harnessx/guides/check-selection/) pour le tableau complet et le comportement des dépendances.
+
+## Conditions
+
+Les conditions permettent d’ignorer des contrôles en fonction des résultats précédents.
+
+```go
+check := harnessx.Check{
+  ID:        "auth-method",
+  Condition: harnessx.IfCheckPassed("tls-valid"),
+  // Only runs if "tls-valid" passed
+}
+```
+
+Conditions disponibles :
+- `IfCheckPassed(id)` — exécuter si le contrôle a réussi
+- `IfCheckObserved(id)` — exécuter si le contrôle a produit au moins une observation
+- `IfCheckSkipped(id)` — exécuter si le contrôle a été ignoré
+- `All(conds...)` — toutes les conditions doivent être vraies
+- `Any(conds...)` — au moins une condition doit être vraie
+- `Not(cond)` — inverse une condition
+
+## Décisions d’omission
+
+`Skip` détermine si un contrôle (ou, pour les contrôles `ScopePerResource`, une ressource donnée) s’exécute ; il est évalué avant `Conditions` :
+
+```go
+func SkipAlways(reason string) SkipDecision
+func SkipWhen(fn func(ctx context.Context, target Target, store ResultStore) string) SkipDecision
+func SkipResourceWhen(fn func(ctx context.Context, target Target, resource Resource, store ResultStore) string) SkipDecision
+```
+
+- `SkipAlways` / `SkipWhen` ignorent le contrôle entier (toutes les ressources d’un coup, pour `ScopePerResource`).
+- `SkipResourceWhen` est évalué une fois par ressource : différentes ressources peuvent donc être ignorées pour des raisons différentes.
+- Si aucune décision par ressource n’est définie, l’évaluation par ressource se rabat sur celle qui s’applique au contrôle entier.
+
+Consultez le [guide des décisions d’omission](/fr/docs/harnessx/guides/skip-decisions/) pour des exemples.
+
+## Observations
+
+Une `Observation` décrit un problème ou un résultat notable trouvé par un contrôle.
+
+```go
+type Observation struct {
+  CheckID     CheckID
+  ResourceID  string
+  Variant     string // set automatically for checks that use Variants
+  Title       string
+  Description string
+  Evidence    string
+  Metadata    map[string]string
+}
+
+type Result struct {
+  Skipped      bool
+  Observations []Observation
+  Resources    []Resource
+  Attempts     []Attempt // one entry per variant, for checks that use Variants
+}
+```
+
+## Comparaison à une ligne de base
+
+Une `Baseline` (`Snapshot{StatusCode int, Data any}`) capture la réponse attendue pour une ressource. `NewBaselineCheck` la compare à une réponse fraîchement capturée et transforme tout écart en `Observation` — le cas typique étant un point de terminaison qui renvoie normalement `401` mais répond `200` à cause d’un contrôle d’autorisation défaillant.
+
+```go
+type BaselineSource func(ctx context.Context, target Target, resource Resource, store ResultStore) (Baseline, bool)
+type BaselineComparator func(baseline, current Snapshot) []Observation
+
+func StaticBaseline(b Baseline) BaselineSource
+func BaselineFromResource() BaselineSource
+func BaselineFromCheck(id CheckID) BaselineSource
+func CompareStatusCode(baseline, current Snapshot) []Observation // default comparator
+
+func NewBaselineCheck(cfg BaselineCheckConfig) Check
+func NewCaptureBaselineCheck(cfg CaptureBaselineCheckConfig) Check
+
+// ScopeGlobal counterparts, for targets with no per-resource dimension.
+func StaticGlobalBaseline(b Baseline) GlobalBaselineSource
+func BaselineFromGlobalCheck(id CheckID) GlobalBaselineSource
+func NewGlobalBaselineCheck(cfg GlobalBaselineCheckConfig) Check
+func NewCaptureGlobalBaselineCheck(cfg CaptureGlobalBaselineCheckConfig) Check
+
+// probe package: build a request, then apply named mutators (WithBearerToken,
+// WithBasicAuth, WithAPIKeyHeader, WithAPIKeyQuery, WithAuthCookie, WithFormCredential, ...).
+func NewRequest(ctx context.Context, method, target string, body io.Reader, mutators ...probe.RequestMutator) (*http.Request, error)
+func ProbeAndCompareBaseline(ctx context.Context, client probe.Doer, build probe.RequestBuilder, store ResultStore, baselineID CheckID) (Snapshot, bool, error)
+```
+
+- La ligne de base provient d’une **sonde de référence** (`NewCaptureBaselineCheck` + `BaselineFromCheck`) capturée à l’exécution, ou elle est **définie manuellement** (`StaticBaseline`, ou `BaselineFromResource` qui lit le `Resource.Data` renseigné lors de la découverte).
+- `Compare` vaut par défaut `CompareStatusCode`, mais peut être remplacé par n’importe quelle fonction pour juger les en-têtes, le corps ou d’autres données portées par `Snapshot.Data`.
+- Une ressource sans ligne de base résoluble est ignorée plutôt que comparée.
+- Pour les contrôles `ScopeGlobal` (sans dimension par ressource), utilisez `NewGlobalBaselineCheck`/`NewCaptureGlobalBaselineCheck` — la même API, sans le paramètre `Resource`.
+- Pour une sonde de placement d’identifiants (remplacer ou omettre un jeton, une clé d’API, un ID de session), `ProbeAndCompareBaseline` prend un `probe.RequestBuilder` et réunit construction, envoi et comparaison de la requête en un seul appel — sans câblage `Capture`/`Compare`.
+
+Consultez le [guide de comparaison à une ligne de base](/fr/docs/harnessx/guides/baseline/) pour des exemples.
+
+## Modèle d’exécution
+
+1. **Tri topologique** : le moteur répartit les contrôles en niveaux de dépendance avec le parcours en largeur de Kahn
+2. **Exécution par niveau** : chaque niveau s’exécute en parallèle (borné par `MaxConcurrency`)
+3. **Instantané** : avant chaque niveau, un instantané figé de tous les résultats précédents est pris
+4. **Parallélisme par ressource** : les contrôles par ressource se déploient sur les ressources (bornés par `MaxResourceConcurrency`)
+5. **Récupération des panics** : si un contrôle provoque un panic, celui-ci est consigné comme `ScanError` et le scan continue
+6. **Propagation du contexte** : toutes les opérations respectent le `context.Context` fourni et les délais de chaque contrôle
+
+## Gestion des erreurs
+
+La méthode `Run()` renvoie une erreur lorsque le scan ne peut pas s’exécuter ou est interrompu, par exemple lorsque :
+- Le contexte est annulé
+- Une dépendance est introuvable
+- Des ID de contrôle sont en double
+- Il existe des dépendances circulaires
+
+Un contrôle qui échoue, dépasse son délai ou provoque un panic ne fait pas renvoyer d’erreur à `Run` et n’arrête pas le scan : il est compté dans `ScanSummary.Failed` et son erreur se trouve dans son `Result`. Un panic y est consigné comme `*ScanError`.
+
+Les contrôles renvoient des erreurs ordinaires pour les échecs de logique applicative (erreurs réseau, d’analyse, etc.).

@@ -410,12 +410,12 @@ See the [Baseline Comparison guide](/docs/harnessx/guides/baseline/) for example
 
 ## Error Handling
 
-The `Run()` method returns a `ScanError` if:
+The `Run()` method returns an error when the scan cannot run or is interrupted, for example when:
 - The context is canceled
-- A check times out
-- A check panics
 - A dependency is not found
 - There are duplicate check IDs
 - There are circular dependencies
+
+A check that fails, times out or panics does not make `Run` return an error or stop the scan: it is counted in `ScanSummary.Failed` and its error is on its `Result`. A panic is recorded there as a `*ScanError`.
 
 Checks return regular errors for application logic failures (network errors, parsing, etc.).

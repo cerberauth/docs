@@ -1,0 +1,128 @@
+---
+title: Prise en main
+description: Écrivez et exécutez vos premiers contrôles
+sidebar:
+  order: 3
+---
+
+import { Steps, Aside } from '@/components/docs'
+
+<Steps>
+
+1. **Créer un contrôle simple**
+
+   ```go
+   package main
+
+   import (
+     "context"
+     "github.com/cerberauth/harnessx"
+   )
+
+   func main() {
+     ctx := context.Background()
+
+     // Define a simple check
+     check := harnessx.Check{
+       ID:    "tls-enabled",
+       Scope: harnessx.ScopeGlobal,
+       Run: func(ctx context.Context, target harnessx.Target, _ harnessx.ResultStore) (harnessx.Result, error) {
+         // Your check logic
+         return harnessx.Result{}, nil
+       },
+     }
+
+     // Create engine and register check
+     engine := harnessx.New()
+     engine.Register(check)
+
+     // Run the scan
+     summary, err := engine.Run(ctx, harnessx.Target{})
+     if err != nil {
+       panic(err)
+     }
+
+     println("Executed:", summary.Executed)
+     println("Failed:", summary.Failed)
+   }
+   ```
+
+2. **Créer une cible**
+
+   Une `Target` représente ce que vous analysez :
+
+   ```go
+   target := harnessx.Target{
+     URL: "https://api.example.com",
+     // Metadata helps checks identify the target
+   }
+   ```
+
+3. **Définir des observations**
+
+   Les contrôles renvoient des observations qui décrivent ce qu’ils ont trouvé :
+
+   ```go
+   check := harnessx.Check{
+     ID:    "weak-cipher",
+     Scope: harnessx.ScopeGlobal,
+     Run: func(ctx context.Context, target harnessx.Target, _ harnessx.ResultStore) (harnessx.Result, error) {
+       return harnessx.Result{
+         Observations: []harnessx.Observation{{
+           CheckID:     "weak-cipher",
+           Title:       "Weak cipher suite detected",
+           Evidence:    "TLS_RSA_WITH_AES_128_CBC_SHA",
+           Description: "Use TLS 1.3 with AEAD ciphers",
+         }},
+       }, nil
+     },
+   }
+   ```
+
+4. **Ajouter un reporter pour suivre la progression**
+
+   ```go
+   engine := harnessx.New(
+     harnessx.WithReporters(&MyReporter{}),
+   )
+
+   // Embed reporters.NoopReporter (github.com/cerberauth/harnessx/reporters)
+   // to implement only the callbacks you need.
+   type MyReporter struct{ reporters.NoopReporter }
+
+   func (r *MyReporter) OnCheckStart(check harnessx.Check, _ harnessx.Target, _ *harnessx.Resource) {
+     println("Starting:", string(check.ID))
+   }
+
+   func (r *MyReporter) OnCheckComplete(result harnessx.Result) {
+     println("Completed:", string(result.CheckID), "- Observations:", len(result.Observations))
+   }
+
+   func (r *MyReporter) OnScanComplete(summary harnessx.ScanSummary) {
+     println("Scan done. Total:", summary.TotalChecks, "Failed:", summary.Failed)
+   }
+   ```
+
+5. **Lancer le scan**
+
+   ```go
+   summary, err := engine.Run(ctx, target)
+   if err != nil {
+     // Handle scan errors (context canceled, check panicked, etc.)
+     panic(err)
+   }
+
+   // Check results
+   if summary.Failed > 0 {
+     println("Issues found!")
+   }
+   ```
+
+</Steps>
+
+## Prochaines étapes
+
+- [Concepts](/fr/docs/harnessx/concepts/) — les contrôles, les portées et les conditions en détail
+- [Dépendances entre contrôles](/fr/docs/harnessx/guides/dependencies/) — construire des workflows complexes avec l’ordonnancement DAG
+- [Découverte de ressources](/fr/docs/harnessx/guides/resources/) — découvrir et analyser plusieurs ressources par cible
+- [Exécution conditionnelle](/fr/docs/harnessx/guides/conditions/) — ignorer des contrôles selon les résultats précédents

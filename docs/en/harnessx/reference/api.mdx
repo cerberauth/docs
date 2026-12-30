@@ -958,6 +958,25 @@ if err != nil {
 }
 ```
 
+#### Checks
+
+List the registered checks without running them, for example to describe what an engine runs.
+
+```go
+func (e *Engine) Checks() []Check
+```
+
+**Returns:** the checks added with `WithChecks` and `Register`, in registration order (execution order follows `DependsOn` instead). The checks of a `Scenario` are not included. If `New` rejected the `WithChecks` checks, none of them is returned, and `Run` returns the reason.
+
+The returned slice is a copy: reordering it, or assigning a field of one of its checks, does not change the engine. The copy is shallow, so slice fields such as `Tags`, `DependsOn` and `Findings` still share the engine's data. Treat them as read-only.
+
+**Example:**
+```go
+for _, check := range engine.Checks() {
+  fmt.Println(check.ID, check.Name)
+}
+```
+
 #### Run
 
 Execute all registered checks against a target, optionally narrowed for this call by `RunOption`s.

@@ -20,7 +20,7 @@ check := harnessx.Check{
 }
 ```
 
-Si una comprobación supera su tiempo de espera, devuelve un `ScanError` y el escaneo se detiene (salvo que lo gestiones).
+Cuando una comprobación supera su tiempo de espera, se cancela el contexto que recibe. Una comprobación que lo respeta y devuelve `ctx.Err()` falla con `context.DeadlineExceeded`, y el escaneo continúa.
 
 ## Tiempo de espera del contexto global
 
@@ -75,9 +75,9 @@ engine := harnessx.New(
 Cuando una comprobación supera el tiempo de espera:
 
 1. Se cancela el contexto de la comprobación
-2. La comprobación se registra como fallida (si no ha provocado ya un panic)
+2. Si la función de ejecución devuelve `ctx.Err()`, la comprobación se registra como fallida, con ese error en su `Result`
 3. El escaneo continúa con las comprobaciones dependientes
-4. El tiempo de espera se registra en el `ScanError` si no se registraron comprobaciones
+4. `Run` no devuelve un error por el tiempo de espera
 
 ```go
 check := harnessx.Check{

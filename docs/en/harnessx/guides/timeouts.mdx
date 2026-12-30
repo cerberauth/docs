@@ -20,7 +20,7 @@ check := harnessx.Check{
 }
 ```
 
-If a check exceeds its timeout, it returns a `ScanError` and the scan stops (unless you handle it).
+When a check exceeds its timeout, the context passed to it is canceled. A check that honours it and returns `ctx.Err()` fails with `context.DeadlineExceeded`, and the scan continues.
 
 ## Global context timeout
 
@@ -75,9 +75,9 @@ engine := harnessx.New(
 When a check times out:
 
 1. The check's context is canceled
-2. The check is recorded as failed (if not already panicked)
+2. If the run function returns `ctx.Err()`, the check is recorded as failed, with that error on its `Result`
 3. The scan continues with dependent checks
-4. The timeout is recorded in the `ScanError` if no checks were registered
+4. `Run` does not return an error for the timeout
 
 ```go
 check := harnessx.Check{

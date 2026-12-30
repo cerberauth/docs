@@ -410,12 +410,12 @@ Consulta la [guía de comparación con línea base](/es/docs/harnessx/guides/bas
 
 ## Gestión de errores
 
-El método `Run()` devuelve un `ScanError` si:
+El método `Run()` devuelve un error cuando el escaneo no puede ejecutarse o se interrumpe, por ejemplo cuando:
 - Se cancela el contexto
-- Una comprobación supera su tiempo de espera
-- Una comprobación provoca un panic
 - No se encuentra una dependencia
 - Hay ID de comprobación duplicados
 - Hay dependencias circulares
+
+Una comprobación que falla, supera su tiempo de espera o provoca un panic no hace que `Run` devuelva un error ni detiene el escaneo: se cuenta en `ScanSummary.Failed` y su error está en su `Result`. Un panic se registra ahí como `*ScanError`.
 
 Las comprobaciones devuelven errores normales para los fallos de lógica de la aplicación (errores de red, de análisis, etc.).

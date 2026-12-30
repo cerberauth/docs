@@ -1,0 +1,85 @@
+---
+title: Introduction
+description: Moteur d’orchestration de contrôles concurrent et conscient des dépendances, pour Go
+hero:
+  tagline: Construisez des workflows de contrôles avec ordonnancement DAG, exécution parallèle et observations structurées.
+  actions:
+    - text: Commencer
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: Voir sur GitHub
+      link: https://github.com/cerberauth/harnessx
+      icon: github
+      variant: minimal
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+<CardGrid stagger>
+  <Card title="Ordonnancement DAG" icon="document">
+    Tri topologique automatique. Les contrôles s’exécutent en vagues parallèles qui respectent les dépendances.
+  </Card>
+  <Card title="Deux portées d’exécution" icon="approve-check">
+    Une exécution globale unique, ou un déploiement sur les ressources découvertes. Combinez les deux dans un même scan.
+  </Card>
+  <Card title="Dépendances minimales" icon="puzzle">
+    Le cœur ne nécessite que la bibliothèque standard et un limiteur de débit. YAML, TOML et OpenTelemetry ne sont compilés que si vous les importez.
+  </Card>
+  <Card title="Concurrence bornée" icon="rocket">
+    Sémaphores configurables par niveau et par ressource. Propagation complète du contexte.
+  </Card>
+</CardGrid>
+
+## Démarrage rapide
+
+```go
+import "github.com/cerberauth/harnessx"
+
+// Define a check
+check := harnessx.Check{
+  ID:       "check-1",
+  Scope:    harnessx.ScopeGlobal,
+  Run: func(ctx context.Context, _ harnessx.Target) (harnessx.Result, error) {
+    // Your check logic here
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+
+// Create engine and run
+engine := harnessx.New()
+engine.Register(check)
+summary, err := engine.Run(ctx, target)
+```
+
+## Explorer la documentation
+
+<CardGrid>
+  <LinkCard
+    title="Installation"
+    description="Ajoutez harnessx à votre projet Go avec go get."
+    href="/fr/docs/harnessx/installation/"
+  />
+  <LinkCard
+    title="Prise en main"
+    description="Écrivez et exécutez vos premiers contrôles en 5 minutes."
+    href="/fr/docs/harnessx/getting-started/"
+  />
+  <LinkCard
+    title="Concepts"
+    description="Comprendre les contrôles, les portées, les conditions, les ressources et les observations."
+    href="/fr/docs/harnessx/concepts/"
+  />
+  <LinkCard
+    title="Référence de l’API"
+    description="Documentation complète des types et des méthodes de harnessx."
+    href="/fr/docs/harnessx/reference/api/"
+  />
+  <LinkCard
+    title="Guides"
+    description="Modèles courants : dépendances, ressources, reporters, délais d’expiration."
+    href="/fr/docs/harnessx/guides/dependencies/"
+  />
+</CardGrid>

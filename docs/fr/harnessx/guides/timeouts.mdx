@@ -1,0 +1,132 @@
+---
+title: Délais d’expiration et concurrence
+description: Maîtriser la durée d’exécution des contrôles et le parallélisme
+sidebar:
+  order: 7
+---
+
+## Délais par contrôle
+
+Chaque contrôle peut avoir son propre délai d’expiration :
+
+```go
+check := harnessx.Check{
+  ID:      "fetch-cert",
+  Timeout: 5 * time.Second,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    // This check is canceled if it runs longer than 5 seconds
+    return harnessx.Result{Passed: true}, nil
+  },
+}
+```
+
+Lorsqu’un contrôle dépasse son délai, le contexte qui lui est passé est annulé. Un contrôle qui le respecte et renvoie `ctx.Err()` échoue avec `context.DeadlineExceeded`, et le scan continue.
+
+## Délai global par le contexte
+
+Utilisez un contexte pour limiter la durée de l’ensemble du scan :
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+defer cancel()
+
+summary, err := engine.Run(ctx, target)
+if errors.Is(err, context.DeadlineExceeded) {
+  println("Scan exceeded 30 seconds")
+}
+```
+
+## Maîtrise de la concurrence
+
+### Concurrence par niveau
+
+Limitez le nombre de contrôles exécutés en parallèle à chaque niveau de dépendance :
+
+```go
+engine := harnessx.New(
+  harnessx.WithMaxConcurrency(4),  // Max 4 checks at once
+)
+```
+
+### Concurrence par ressource
+
+Limitez le nombre d’exécutions en parallèle d’un contrôle par ressource :
+
+```go
+engine := harnessx.New(
+  harnessx.WithMaxResourceConcurrency(8),  // Max 8 resources at once
+)
+```
+
+### Les deux ensemble
+
+```go
+// Level concurrency: 4
+// Resource concurrency: 8
+// Total: up to 4 × 8 = 32 concurrent operations
+engine := harnessx.New(
+  harnessx.WithMaxConcurrency(4),
+  harnessx.WithMaxResourceConcurrency(8),
+)
+```
+
+## Comportement à l’expiration
+
+Lorsqu’un contrôle dépasse son délai :
+
+1. Le contexte du contrôle est annulé
+2. Si la fonction d’exécution renvoie `ctx.Err()`, le contrôle est consigné comme échoué, avec cette erreur dans son `Result`
+3. Le scan continue avec les contrôles dépendants
+4. `Run` ne renvoie pas d’erreur pour ce dépassement
+
+```go
+check := harnessx.Check{
+  ID:      "slow-check",
+  Timeout: 1 * time.Second,
+  Run: func(ctx context.Context, target harnessx.Target) (harnessx.Result, error) {
+    select {
+    case <-time.After(2 * time.Second):
+      return harnessx.Result{Passed: true}, nil
+    case <-ctx.Done():
+      // Context canceled due to timeout
+      return harnessx.Result{Passed: false}, ctx.Err()
+    }
+  },
+}
+```
+
+## Bonnes pratiques
+
+- Définissez des délais par contrôle pour les contrôles limités par les entrées-sorties (réseau, fichiers)
+- Utilisez un délai global par le contexte pour les scans interactifs
+- Commencez avec des limites de concurrence prudentes et augmentez-les si vous constatez de la marge
+- Surveillez les erreurs de dépassement pour repérer les contrôles lents
+- Exploitez correctement les signaux d’annulation du contexte :
+  ```go
+  select {
+  case result := <-someChannel:
+    return result
+  case <-ctx.Done():
+    return ctx.Err()
+  }
+  ```
+
+## Exemple : délai adaptatif
+
+```go
+getTimeout := func(checkID string) time.Duration {
+  switch checkID {
+  case "network-check":
+    return 10 * time.Second
+  case "cpu-check":
+    return 5 * time.Second
+  default:
+    return 30 * time.Second
+  }
+}
+
+checks := []harnessx.Check{
+  {ID: "network-check", Timeout: getTimeout("network-check"), ...},
+  {ID: "cpu-check", Timeout: getTimeout("cpu-check"), ...},
+}
+```

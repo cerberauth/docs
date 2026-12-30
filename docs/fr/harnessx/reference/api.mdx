@@ -1,0 +1,1246 @@
+---
+title: Référence de l’API
+description: Documentation complète des types et des fonctions
+sidebar:
+  order: 1
+---
+
+## Types
+
+### Target
+
+Ce que vous analysez. Le moteur ne l’interprète jamais ; elle est transmise telle quelle à chaque contrôle et à chaque reporter.
+
+```go
+type Target struct {
+  URL        string
+  Host       string
+  Metadata   map[string]string
+  Data       any
+  Identities []Identity
+}
+```
+
+### Identity
+
+Un jeu d’identifiants nommé sous lequel les contrôles peuvent s’exécuter. Voir le [guide des identités multiples](/fr/docs/harnessx/guides/identities/).
+
+```go
+type Identity struct {
+  Name     string
+  Metadata map[string]string
+  Data     any
+}
+
+type IdentityPair struct{ First, Second Identity }
+
+type IdentityMode int
+
+const (
+  IdentitiesNone IdentityMode = iota
+  IdentitiesEach
+  IdentityPairs
+)
+
+func IdentityFrom(ctx context.Context) (Identity, bool)
+func IdentityPairFrom(ctx context.Context) (IdentityPair, bool)
+func ContextWithIdentity(ctx context.Context, identity Identity) context.Context
+func ContextWithIdentityPair(ctx context.Context, pair IdentityPair) context.Context
+func (t Target) IdentityByName(name string) (Identity, bool)
+
+type IdentityResultStore interface {
+  GetForIdentity(id CheckID, resourceID string, identities ...string) (Result, bool)
+}
+
+func GetForIdentity(store ResultStore, id CheckID, resourceID string, identities ...string) (Result, bool)
+func BaselineFromIdentityCheck(id CheckID, identities ...string) BaselineSource
+```
+
+`Run` et `RunScenario` renvoient `ErrInvalidIdentity` lorsqu’une identité a un nom vide ou en double.
+
+### Resource
+
+Découverte par des contrôles (via `Result.Resources`) et consommée par les contrôles par ressource qui en dépendent. Les ressources sont identifiées par leur `ID` sur toute une exécution : lorsque plusieurs contrôles émettent le même `ID`, les contrôles par ressource ne s’exécutent tout de même qu’une fois pour lui, sur la version retenue par la `ResourceMergeFunc` du moteur (la première découverte, par défaut ; voir `WithResourceMerge`).
+
+```go
+type Resource struct {
+  ID       string
+  URL      string
+  Method   string // defaults to GET in NewRequestFromResource when empty
+  Metadata map[string]string
+  Data     any // read back with ResourceDataAs
+}
+```
+
+### CheckID
+
+Identifiant unique d’un contrôle. C’est un type défini sur `string`, et non un alias.
+
+```go
+type CheckID string
+```
+
+### CheckScope
+
+La fréquence d’exécution d’un contrôle. La valeur zéro est `ScopeGlobal`.
+
+```go
+type CheckScope int
+
+const (
+  ScopeGlobal      CheckScope = iota // runs once
+  ScopePerResource                   // runs once per resource known when its level starts
+)
+```
+
+### Observation
+
+Un problème ou un résultat notable trouvé par un contrôle. Un contrôle n’a pas besoin de renseigner `CheckID`, `ResourceID` ni `Variant` : le moteur remplit chaque champ laissé vide avec le contrôle, la ressource (pour un contrôle par ressource) et la variante (pour un contrôle avec `Variants`) qui l’ont produit, de sorte que `ScanSummary.Observations` indique toujours d’où vient chaque constat.
+
+```go
+type Observation struct {
+  CheckID     CheckID
+  ResourceID  string
+  Variant     string
+  Identities  []string
+  Title       string
+  Description string
+  Evidence    string
+  Metadata    map[string]string
+}
+```
+
+### Result
+
+Le résultat d’une exécution unique d’un contrôle (une ressource, pour un contrôle par ressource). Le moteur renseigne `CheckID`, `ResourceID` et `Duration` sur les résultats qu’il enregistre.
+
+```go
+type Result struct {
+  CheckID      CheckID
+  ResourceID   string
+  Observations []Observation
+  Resources    []Resource    // discovered resources, visible to later levels
+  Skipped      bool
+  SkipReason   string
+  Duration     time.Duration
+  Metadata     map[string]string
+  Data         any           // output for later checks, see GetData / DataAs
+  Err          error         // non-nil marks the check as failed
+  Attempts     []Attempt     // one entry per variant, or per identity run for checks with an IdentityMode
+  Identities   []string      // identity, or ordered pair, of one identity run
+}
+```
+
+Les observations signalent des constats et ne font pas à elles seules échouer un contrôle ; seul un `Err` non nil le fait.
+
+`Result.Status()` classe un résultat dans l’une des quatre valeurs de `ResultStatus`. Une erreur l’emporte sur tout le reste, puis l’omission, puis les observations :
+
+```go
+const (
+  StatusPassed  ResultStatus = "passed"  // ran, no error, no observations
+  StatusFailed  ResultStatus = "failed"  // ran without error but made observations
+  StatusSkipped ResultStatus = "skipped"
+  StatusError   ResultStatus = "error"   // returned an error or panicked
+)
+
+func (r Result) Status() ResultStatus
+```
+
+`IfCheckPassed`, les compteurs du résumé de scan et l’attribut `status` d’OpenTelemetry l’utilisent tous.
+
+### Attempt / VariantMode
+
+L’issue d’une seule variante d’un contrôle avec `Variants` — voir [Check](#check) et [NewVariantCheck / NewVariantResourceCheck](#newvariantcheck--newvariantresourcecheck).
+
+```go
+type Attempt struct {
+  Variant      string
+  Identities   []string
+  Observations []Observation
+  Resources    []Resource
+  Skipped      bool
+  SkipReason   string
+  Duration     time.Duration
+  Data         any
+  Err          error
+}
+
+type VariantCheckFunc func(ctx context.Context, target Target, variant string, store ResultStore) (Result, error)
+type VariantResourceCheckFunc func(ctx context.Context, target Target, resource Resource, variant string, store ResultStore) (Result, error)
+
+type VariantMode int
+
+const (
+  VariantsSequential VariantMode = iota // default: variants run one at a time, in order
+  VariantsParallel                      // variants run concurrently
+)
+```
+
+Un panic dans la fonction d’exécution d’une variante est récupéré dans l’`Attempt.Err` de cette variante — il n’interrompt ni les autres variantes ni le reste du scan.
+
+### Snapshot / Baseline
+
+Une réponse capturée, réduite à ce dont un comparateur a besoin. `Baseline` est un alias de `Snapshot`, employé lorsqu’il sert de valeur attendue, de référence.
+
+```go
+type Snapshot struct {
+  StatusCode int
+  Header     http.Header
+  Body       []byte
+  Duration   time.Duration
+  Data       any
+
+  Truncated bool   // Body was cut at probe.DefaultMaxBodySize
+  BodyHash  uint64 // SimHash of Body, set by CaptureSnapshot; 0 means unset
+}
+type Baseline = Snapshot
+```
+
+### BaselineSource
+
+Détermine la ligne de base d’une ressource. `ok=false` signifie qu’aucune ligne de base n’est disponible et que le contrôle de comparaison est ignoré.
+
+```go
+type BaselineSource func(ctx context.Context, target Target, resource Resource, store ResultStore) (Baseline, bool)
+
+func StaticBaseline(b Baseline) BaselineSource
+func BaselineFromResource() BaselineSource
+func BaselineFromCheck(id CheckID) BaselineSource
+```
+
+### BaselineComparator
+
+Compare une ligne de base à un instantané fraîchement capturé et renvoie les `Observation` qui en résultent. Un résultat vide signifie qu’il n’y a aucun écart.
+
+```go
+type BaselineComparator func(baseline, current Snapshot) []Observation
+
+func CompareStatusCode(baseline, current Snapshot) []Observation // default comparator
+func CompareStatusAndLength(tolerance float64) BaselineComparator
+func CompareSimilarity(threshold float64) BaselineComparator
+func SimHash(body []byte) uint64
+```
+
+- `CompareStatusCode` signale tout changement de code de statut.
+- `CompareStatusAndLength(tolerance)` signale un changement de statut, ou une longueur de corps qui s’écarte de plus de ±`tolerance` de celle de la ligne de base (`0.1` autorise ±10 %). Une tolérance négative est traitée comme `0`. Si l’un des instantanés est `Truncated`, sa longueur n’est pas celle de la réponse : la vérification de longueur est alors omise et seul le statut est comparé.
+- `CompareSimilarity(threshold)` signale un changement de statut, ou un corps dont la similarité avec celui de la ligne de base tombe sous `threshold` (0..1, 1 = identique ; les valeurs hors limites sont ramenées dans l’intervalle). La similarité vaut `1 −` la distance de Hamming normalisée entre les `SimHash` des deux corps : une page « introuvable » générique qui répète le chemin demandé obtient donc un score élevé, tandis qu’une page réellement différente obtient un score faible. Un seuil typique se situe entre 0,8 et 0,95. Un `Snapshot.BodyHash` non nul est utilisé au lieu de calculer le hachage de `Body`. Avec un instantané `Truncated`, la similarité est celle des préfixes capturés, et un écart signalé le précise.
+- `SimHash` renvoie une empreinte de 64 bits sensible à la localité, calculée sur les jetons de lettres et de chiffres de `body`, sans tenir compte de la casse ; un corps vide ou sans jeton donne `0`.
+
+La longueur et la similarité sont calculées sur `Snapshot.Body`, plafonné par la limite de corps de la sonde — vérifiez `Snapshot.Truncated` avant de vous y fier sur de très grandes réponses.
+
+### BaselineCheckConfig
+
+Configure un contrôle de comparaison à une ligne de base.
+
+```go
+type BaselineCheckConfig struct {
+  ID          CheckID
+  Name        string
+  Description string
+  DependsOn   []CheckID
+  Baseline    BaselineSource
+  Capture     func(ctx context.Context, target Target, resource Resource, store ResultStore) (Snapshot, error)
+  Compare     BaselineComparator // nil -> CompareStatusCode
+  Timeout     time.Duration
+  Concurrency int
+}
+
+func NewBaselineCheck(cfg BaselineCheckConfig) Check
+
+// The "baseline probe": captures a Snapshot per resource and stores it as Result.Data.
+type CaptureBaselineCheckConfig struct {
+  ID          CheckID
+  Name        string
+  Description string
+  DependsOn   []CheckID // must include the check that discovers the resources
+  Capture     func(ctx context.Context, target Target, resource Resource, store ResultStore) (Snapshot, error)
+  Timeout     time.Duration
+  Concurrency int
+}
+
+func NewCaptureBaselineCheck(cfg CaptureBaselineCheckConfig) Check
+func CaptureBaselineCheck(id CheckID, name string, capture func(ctx context.Context, target Target, resource Resource, store ResultStore) (Snapshot, error)) Check // no DependsOn: set it on the returned Check
+```
+
+### GlobalBaselineSource / GlobalCapture
+
+Les équivalents `ScopeGlobal` de `BaselineSource` et de la fonction `Capture` — sans paramètre `Resource`, pour les cibles sans dimension par ressource.
+
+```go
+type GlobalBaselineSource func(ctx context.Context, target Target, store ResultStore) (Baseline, bool)
+type GlobalCapture func(ctx context.Context, target Target, store ResultStore) (Snapshot, error)
+
+func StaticGlobalBaseline(b Baseline) GlobalBaselineSource
+func BaselineFromGlobalCheck(id CheckID) GlobalBaselineSource
+```
+
+### GlobalBaselineCheckConfig
+
+L’équivalent `ScopeGlobal` de `BaselineCheckConfig`.
+
+```go
+type GlobalBaselineCheckConfig struct {
+  ID          CheckID
+  Name        string
+  Description string
+  DependsOn   []CheckID
+  Baseline    GlobalBaselineSource
+  Capture     GlobalCapture
+  Compare     BaselineComparator // nil -> CompareStatusCode
+  Timeout     time.Duration
+}
+
+func NewGlobalBaselineCheck(cfg GlobalBaselineCheckConfig) Check
+
+type CaptureGlobalBaselineCheckConfig struct {
+  ID          CheckID
+  Name        string
+  Description string
+  DependsOn   []CheckID
+  Capture     GlobalCapture
+  Timeout     time.Duration
+}
+
+func NewCaptureGlobalBaselineCheck(cfg CaptureGlobalBaselineCheckConfig) Check
+func CaptureGlobalBaselineCheck(id CheckID, name string, capture GlobalCapture) Check
+```
+
+### Construction des requêtes
+
+Package `probe`. `NewRequest` est le point d’entrée unique pour construire une requête HTTP sortante ; de petites fonctions `RequestMutator` nommées s’y composent pour façonner les en-têtes, les cookies, les paramètres de requête ou les identifiants.
+
+```go
+type RequestMutator func(*http.Request) error
+type RequestBuilder func(ctx context.Context) (*http.Request, error)
+
+func NewRequest(ctx context.Context, method, target string, body io.Reader, mutators ...RequestMutator) (*http.Request, error)
+
+func WithHeader(name, value string) RequestMutator
+func WithCookie(cookie *http.Cookie) RequestMutator
+func WithQuery(name, value string) RequestMutator
+```
+
+`NewRequestFromResource` (package racine `harnessx`) est une surcouche pratique de `NewRequest` pour une `Resource`, qui utilise `GET` par défaut lorsque `Resource.Method` est vide :
+
+```go
+func NewRequestFromResource(ctx context.Context, r Resource, mutators ...probe.RequestMutator) (*http.Request, error)
+```
+
+### Mutateurs d’identifiants
+
+Package `probe`. Un `RequestMutator` léger par cas d’authentification réel — pour placer un secret ou un identifiant quelconque (jeton, clé d’API, ID de session, couple d’authentification basique, ...) sur une requête sortante.
+
+```go
+func WithBearerToken(token string) RequestMutator                // Authorization: Bearer <token>
+func WithBasicAuth(username, password string) RequestMutator     // Authorization: Basic <base64>
+func WithAPIKeyHeader(name, value string) RequestMutator          // arbitrary header, e.g. X-API-Key
+func WithAPIKeyQuery(name, value string) RequestMutator           // arbitrary query param
+func WithAuthCookie(name, value string) RequestMutator            // cookie (name and value only)
+func WithFormCredential(name, value string) RequestMutator        // urlencoded form body field, switches method to POST
+```
+
+### CredentialLocation / ApplyCredential
+
+Package `probe`. Le pendant déclaratif des mutateurs ci-dessus, pour les appelants qui choisissent l’emplacement à l’exécution.
+
+```go
+type CredentialLocation struct {
+  In     string // CredentialLocationHeader (default), CredentialLocationCookie, CredentialLocationQuery or CredentialLocationBody
+  Name   string // header/cookie/query/form-field name
+  Prefix string // value prefix, e.g. "Bearer "
+}
+
+func (l CredentialLocation) WithDefaults() CredentialLocation // Authorization: Bearer when nothing is set
+func (l CredentialLocation) Validate() error                  // rejects an unknown In
+
+func NewCredentialRequest(ctx context.Context, target, value string, loc CredentialLocation) (*http.Request, error)
+func ApplyCredential(req *http.Request, value string, loc CredentialLocation) (*http.Request, error)
+```
+
+`NewCredentialRequest` construit un `GET` vers `target` et applique `value` à l’emplacement `loc`. `ApplyCredential` place `loc.Prefix+value` sur une requête que vous avez déjà construite et en renvoie une copie ; `req` n’est jamais modifiée et conserve sa méthode, son URL, ses en-têtes, ses cookies et son corps :
+
+- `header` / `query` : l’en-tête ou le paramètre de requête nommé est défini, en remplaçant toute valeur existante ;
+- `cookie` : le cookie est défini comme le fait `WithAuthCookie`, en remplaçant tout cookie existant du même nom et en conservant les autres ;
+- `body` : comme `WithFormCredential` — la méthode devient `POST` et le corps est remplacé par un formulaire urlencoded ne contenant que `loc.Name`.
+
+### Probe
+
+Package `probe`. Un `http.RoundTripper` qui ajoute un `User-Agent` par défaut, réessaie avec un recul exponentiel et de la gigue, respecte `Retry-After` / `X-RateLimit-Reset` et peut limiter le débit.
+
+```go
+func New(opts ...Option) *Probe
+func (p *Probe) Client() *http.Client
+func (p *Probe) RoundTrip(req *http.Request) (*http.Response, error)
+func (p *Probe) Do(req *http.Request) (*http.Response, error) // via Client(); an error, not a panic, on a nil *Probe
+
+func WithUserAgent(ua string) Option          // default for requests that set none; a caller-set User-Agent is never overridden
+func WithMaxRetries(n int) Option             // 0 = a single attempt (default 3)
+func WithRetryDelay(d time.Duration) Option   // base backoff delay, capped at 60s (default 500ms)
+func WithTransport(t http.RoundTripper) Option
+func WithTimeout(d time.Duration) Option      // timeout of Client(), retries and waits included (default 30s; 0 = none)
+func WithNoRedirects() Option                 // Client() returns 3xx responses instead of following them
+func WithCheckRedirect(fn func(req *http.Request, via []*http.Request) error) Option
+func WithRetryNonIdempotent() Option          // also retry POST/PATCH on network errors and 503
+func WithRateLimiter(l *rate.Limiter) Option  // waits before every attempt, retries included
+
+var ErrMaxRetriesExceeded error
+```
+
+Les requêtes non idempotentes ne sont réessayées que sur `429`, sauf si `WithRetryNonIdempotent` est défini. Seules les erreurs réseau passagères sont réessayées — dépassements de délai, connexion réinitialisée, refusée ou abandonnée, tube rompu, EOF inattendu, échecs DNS temporaires ; les erreurs permanentes, comme un hôte inconnu ou un certificat TLS qui ne se vérifie pas, sont renvoyées immédiatement. Par défaut, `Client()` suit jusqu’à 10 redirections, ce qui masque la réponse 3xx et peut faire quitter l’hôte cible ; utilisez `WithNoRedirects` ou `WithCheckRedirect` pour changer ce comportement. `WithTimeout` borne la requête entière telle que la voit l’appelant — chaque tentative, chaque pause de recul et chaque attente `Retry-After` comprises — et `0` le désactive. `RoundTrip` ne modifie pas la requête qu’on lui donne (il lit le corps via `GetBody` lorsqu’il est défini), et envoie un corps vide avec une longueur connue égale à zéro plutôt qu’en mode fragmenté (*chunked*). `X-RateLimit-Reset` est lu comme un horodatage epoch, ou comme un nombre de secondes avant réinitialisation lorsqu’il est inférieur à 10⁹.
+
+### Do / DoResponse
+
+Package `probe`. Envoient une requête et lisent la réponse entière, avec un corps plafonné en mémoire.
+
+```go
+const DefaultMaxBodySize = 10 << 20 // 10 MiB
+
+type Response struct {
+  StatusCode int
+  Header     http.Header
+  Body       []byte
+  Duration   time.Duration
+  Truncated  bool // Body holds only the first bytes of a longer response
+}
+
+type DoOption func(*doConfig)
+func WithMaxBodySize(n int64) DoOption // n <= 0 means unlimited
+
+type Doer interface{ Do(*http.Request) (*http.Response, error) } // *http.Client and *Probe implement it
+
+func DoResponse(ctx context.Context, client Doer, req *http.Request, opts ...DoOption) (Response, error)
+func Do(ctx context.Context, client Doer, req *http.Request) (statusCode int, header http.Header, body []byte, duration time.Duration, err error)
+```
+
+`Do` est obsolète : c’est `DoResponse` avec le plafond par défaut et sans indication de troncature. Utilisez `DoResponse`.
+
+### CaptureSnapshot
+
+Envoie la requête renvoyée par un `probe.RequestBuilder` via `probe.DoResponse`, à travers `client` (un `*probe.Probe` ou un simple `*http.Client`, avec son propre transport et sa propre politique de redirection), et renvoie la réponse sous forme de `Snapshot` : statut, en-têtes, corps (plafonné à `probe.DefaultMaxBodySize`, avec `Truncated` défini en cas de coupure), durée et `BodyHash`. C’est la brique de base d’une ligne de base — typiquement une requête vers un chemin aléatoire et forcément absent, pour distinguer avec `CompareSimilarity` une « soft 404 » générique d’une vraie page.
+
+```go
+func CaptureSnapshot(ctx context.Context, client probe.Doer, build probe.RequestBuilder, opts ...probe.DoOption) (Snapshot, error)
+```
+
+### ProbeAndCompareBaseline
+
+Capture la requête renvoyée par un `probe.RequestBuilder` (voir [CaptureSnapshot](#capturesnapshot)) et la compare à la ligne de base stockée sous `baselineID`. Utile pour les sondes ponctuelles (échange d’identifiants, falsification d’en-têtes ou de paramètres, tests de contournement d’authentification) qui n’ont pas besoin de tout le câblage de `NewBaselineCheck`.
+
+```go
+func ProbeAndCompareBaseline(ctx context.Context, client probe.Doer, build probe.RequestBuilder, store ResultStore, baselineID CheckID, comparators ...BaselineComparator) (Snapshot, bool, error)
+```
+
+Sans comparateur, seul un changement de code de statut compte comme un écart (`CompareStatusCode`). Sinon, chaque comparateur est appliqué et la réponse s’écarte si l’un d’eux signale une observation : les comparateurs se composent donc. La fonction renvoie le `Snapshot` capturé et indique s’il s’écarte. La construction d’un `Result` ou d’une `Observation` à partir de là est laissée à l’appelant.
+
+La ligne de base est lue avec `GetData[Snapshot]`. Si aucune n’est stockée, la fonction renvoie l’instantané capturé, `false` et `ErrNoBaseline` (enveloppée avec l’ID du contrôle), au lieu de comparer à un `Snapshot` vide.
+
+### Check
+
+Un contrôle à exécuter.
+
+```go
+type Check struct {
+  ID          CheckID
+  Name        string
+  Description string
+  Tags        []string
+  DependsOn   []CheckID
+  Conditions  []Condition
+
+  Findings  []Finding
+  Cost      Cost
+  Intrusive bool
+
+  Skip SkipDecision
+
+  Scope       CheckScope
+  Run         CheckFunc
+  RunResource ResourceCheckFunc
+
+  // Variants: run the same check once per variant, instead of Run/RunResource.
+  Variants           []string
+  VariantMode        VariantMode
+  RunVariant         VariantCheckFunc
+  RunResourceVariant VariantResourceCheckFunc
+  VariantTimeout     time.Duration
+  VariantConcurrency int
+
+  Timeout     time.Duration
+  Concurrency int
+
+  Internal bool
+  IdentityMode       IdentityMode
+  RequiresIdentities int
+}
+
+func (c Check) Invoke(ctx context.Context, target Target, resource *Resource, store ResultStore) (Result, error)
+
+type CheckFunc func(ctx context.Context, target Target, store ResultStore) (Result, error)
+type ResourceCheckFunc func(ctx context.Context, target Target, resource Resource, store ResultStore) (Result, error)
+```
+
+**Champs :**
+- `ID` : identifiant unique (obligatoire)
+- `Name` / `Description` / `Tags` : métadonnées descriptives (facultatif)
+- `DependsOn` : ID des contrôles qui doivent se terminer d’abord (facultatif)
+- `Conditions` : le contrôle ne s’exécute que si elles sont toutes vraies (facultatif)
+- `Findings` : les [types de constats](#finding) que le contrôle peut signaler ; vide pour la reconnaissance. Renseigné à partir du catalogue de constats lorsque le contrôle est construit depuis un `CheckDef` ; utilisé par la couverture, le court-circuit et les `RunOption` de métadonnées ci-dessous
+- `Cost` : coût approximatif d’une exécution, `Requests` par ressource et un `Weight` (`WeightLight`, `WeightMedium`, `WeightHeavy`) ; ordonne un niveau, le moins coûteux d’abord, et pilote [`WithBudget`](#withbudget)
+- `Intrusive` : sondes qui modifient l’état de la cible ; le contrôle s’exécute après les contrôles non intrusifs avec lesquels il partage des constats, et il est ignoré lorsqu’ils ont déjà observé tous ses constats
+- `Skip` : une [`SkipDecision`](#skipdecision) évaluée avant l’exécution du contrôle (facultatif)
+- `Scope` : `ScopeGlobal` (par défaut) ou `ScopePerResource`
+- `Run` : fonction à exécuter pour les contrôles globaux (obligatoire si `Scope == ScopeGlobal` et `Variants` est vide)
+- `RunResource` : fonction à exécuter pour les contrôles par ressource (obligatoire si `Scope == ScopePerResource` et `Variants` est vide)
+- `Variants` : variantes de tentative d’un même contrôle (par exemple les casses de `alg: none`) ; lorsqu’il est défini, `RunVariant`/`RunResourceVariant` est utilisé au lieu de `Run`/`RunResource`
+- `VariantMode` : `VariantsSequential` (par défaut) ou `VariantsParallel` — la manière dont les `Variants` sont exécutées
+- `RunVariant` : fonction appelée une fois par variante (obligatoire si `Scope == ScopeGlobal` et `Variants` n’est pas vide)
+- `RunResourceVariant` : fonction appelée une fois par variante et par ressource (obligatoire si `Scope == ScopePerResource` et `Variants` n’est pas vide)
+- `VariantTimeout` : durée d’exécution maximale de chaque variante prise séparément (facultatif) ; `Timeout` borne toujours l’ensemble des variantes
+- `VariantConcurrency` : nombre maximal de variantes en cours en même temps en mode `VariantsParallel` (facultatif, illimité à `0`)
+- `Timeout` : durée d’exécution maximale de chaque appel à la fonction d’exécution — par ressource pour un contrôle par ressource, et pour l’ensemble des variantes lorsque `Variants` est défini (utilisez `VariantTimeout` pour borner chaque variante). Reprend la valeur par défaut du moteur (30 s, voir [`WithDefaultTimeout`](#withdefaulttimeout)) à `0`
+- `Concurrency` : nombre maximal de ressources traitées en même temps pour ce contrôle ; reprend `WithMaxResourceConcurrency` à `0`
+- `Internal` : contrôle de plomberie (récupération, ligne de base, contexte) : il s’exécute et les contrôles dépendants lisent son résultat, mais les reporters et le `ScanSummary` ne le voient jamais
+- `IdentityMode` : déploie le contrôle sur `Target.Identities`, une fois par identité (`IdentitiesEach`) ou par paire ordonnée (`IdentityPairs`) ; chaque exécution est un `Attempt` avec ses `Identities`. Ne peut pas être combiné avec `Variants`
+- `RequiresIdentities` : ignore le contrôle lorsque moins d’identités sont configurées
+
+`Invoke` exécute le contrôle une fois en dehors du moteur, pour `resource` (ou pour toute la cible si `nil`), y compris le déploiement des variantes avec les réglages de variantes du contrôle. Le délai d’expiration et la récupération des panics sont laissés à l’appelant.
+
+**Résultats par ressource.** Un contrôle `ScopePerResource` est enregistré une fois par ressource, lisible avec `store.GetForResource(id, resourceID)`. `store.Get(id)` renvoie pour lui un `Result` agrégé au niveau du contrôle, disponible une fois que toutes les ressources ont été traitées : ses `Observations` sont celles de toutes les ressources, son `Err` est la première erreur de ressource, et il n’est `Skipped` que si toutes les ressources ont été ignorées. `Data` et `Resources` ne sont pas agrégés ; lisez-les ressource par ressource. C’est ce qui permet à `IfCheckPassed`, `IfCheckObserved` et `IfCheckSkipped` de fonctionner sur une dépendance par ressource. L’agrégat n’est pas compté dans `ScanSummary`.
+
+**Concurrence.** Un contrôle occupe une place de `WithMaxConcurrency` pendant toute son exécution, y compris pendant qu’un contrôle par ressource se déploie : jusqu’à `WithMaxConcurrency × WithMaxResourceConcurrency` appels sur des ressources peuvent donc être en cours en même temps.
+
+### Finding
+
+Un type de constat : une faiblesse et sa classification. Les contrôles déclarent les constats qu’ils peuvent signaler, et chaque `Observation` en désigne un dans `FindingID`.
+
+```go
+type FindingID string
+
+type Finding struct {
+  ID          FindingID
+  Name        string
+  Description string
+  Link        string
+  CVSSVector  string
+  CVSSScore   float64
+  CWEID       string
+  CAPECID     string
+  OWASP       string
+  Tags        []string
+  Implies     []FindingID // findings made redundant once this one is observed
+}
+
+type FindingResult struct {
+  FindingID FindingID
+  Status    FindingStatus // FindingFound, FindingClean, FindingCovered, FindingNotTested
+  CoveredBy CheckID
+  Reason    string        // NotTestedError, NotTestedSkipped, NotTestedCancelled, NotTestedFiltered, NotTestedOverBudget
+}
+
+type FindingCoverage struct {
+  Finding   Finding
+  Status    FindingStatus // best outcome: found, then clean, covered, not tested
+  Checks    []CheckID
+  CoveredBy CheckID
+  Reason    string
+  Found, Clean, Covered, NotTested int
+}
+
+func AddRequests(ctx context.Context, n int)
+```
+
+`Result` comporte aussi `Findings []FindingResult`, `Requests int` (les requêtes émises via `probe` ou comptées avec `AddRequests`), `CoveredBy CheckID` et `ShortCircuit ShortCircuitOutcome` (`skipped`, `would-skip`, `would-skip-missed`). `ScanSummary` comporte aussi `Coverage []FindingCoverage`, `Requests`, `ShortCircuit` et `Budget`.
+
+Une `Observation` dont `Informational` est défini est une note : elle n’a pas besoin de `FindingID`, ne fait jamais compter un constat comme trouvé et ne fait pas passer `Result.Status` à l’échec. Le moteur remplit le `FindingID` vide d’une observation lorsque son contrôle déclare un seul constat, et écarte avec `ErrUndeclaredFinding` (dans `Result.Err`) une observation désignant un constat non déclaré, ou aucun alors que plusieurs sont déclarés. `Run` échoue avec `ErrConflictingFinding` lorsque deux contrôles déclarent le même ID avec des définitions différentes.
+
+### SkipDecision
+
+Décide à l’exécution si un contrôle, ou l’une de ses ressources, est ignoré. La valeur zéro n’ignore jamais rien.
+
+```go
+func SkipAlways(reason string) SkipDecision
+func SkipWhen(fn func(ctx context.Context, target Target, store ResultStore) string) SkipDecision
+func SkipResourceWhen(fn func(ctx context.Context, target Target, resource Resource, store ResultStore) string) SkipDecision
+```
+
+`fn` renvoie une raison non vide pour ignorer, ou `""` pour exécuter. `SkipResourceWhen` est évalué une fois par ressource d’un contrôle `ScopePerResource`, au lieu d’une fois par contrôle. Voir [Décisions d’omission](/fr/docs/harnessx/guides/skip-decisions/).
+
+### CheckDef
+
+Package `checkdef` (`github.com/cerberauth/harnessx/checkdef`). Les métadonnées déclaratives d’un `Check` — tout sauf son comportement — lues depuis un fichier de définition YAML, TOML ou JSON embarqué au lieu d’être assemblées à la main en Go. Ce package reste hors du package racine pour que le cœur du moteur ne dépende pas d’un analyseur YAML/TOML ; seuls ceux qui importent `checkdef` en compilent un.
+
+```go
+type CheckDef struct {
+  ID          string
+  Name        string
+  Description string
+  Tags        []string
+  DependsOn   []string
+  Findings    []string // finding IDs, resolved against a Catalog
+  Cost        CostDef  // requests, weight
+  Intrusive   bool
+  Internal    bool
+  Extra       map[string]any // def-specific fields this package doesn't model yet, nested under "extra"
+}
+
+func (d CheckDef) DependsOnIDs() []harnessx.CheckID
+func (d CheckDef) FindingDefs() []FindingDef // attached by Catalog.Resolve
+
+// Copy-and-set helpers, each returning a modified CheckDef:
+func (d CheckDef) WithName(name string) CheckDef
+func (d CheckDef) WithDescription(description string) CheckDef
+func (d CheckDef) WithTags(tags ...string) CheckDef
+func (d CheckDef) WithDependsOn(ids ...string) CheckDef
+func (d CheckDef) WithFindings(ids ...string) CheckDef
+func (d CheckDef) WithCost(requests int, weight harnessx.Weight) CheckDef
+func (d CheckDef) WithIntrusive(intrusive bool) CheckDef
+func (d CheckDef) WithExtra(extra map[string]any) CheckDef
+
+// Validate reports every problem at once: an empty id, an empty or
+// self-referencing depends_on entry, an empty or repeated finding, an empty
+// tag, an unknown cost weight or a negative cost.
+func (d CheckDef) Validate() error
+
+func ParseCheckDefYAML(data []byte) (CheckDef, error)
+func ParseCheckDefTOML(data []byte) (CheckDef, error)
+func ParseCheckDefJSON(data []byte) (CheckDef, error)
+
+func MustParseCheckDefYAML(pkg string, data []byte) CheckDef
+func MustParseCheckDefTOML(pkg string, data []byte) CheckDef
+func MustParseCheckDefJSON(pkg string, data []byte) CheckDef
+```
+
+Les fonctions `Parse*` sont strictes : une clé inconnue (une faute de frappe comme `depend_on` au lieu de `depends_on`) est une erreur plutôt qu’un champ abandonné sans bruit, un JSON suivi de données superflues est rejeté, et le résultat doit passer `Validate`. Les champs libres se placent sous `extra`.
+
+Chaque `MustParse*` est la fonction `Parse*` correspondante qui provoque un panic, préfixé par `pkg`, sur une entrée mal formée ou invalide — les définitions sont en général lues une seule fois, au moment de `init()`, depuis un fichier embarqué avec `//go:embed` : une définition incorrecte est donc un bug de compilation plutôt qu’une situation à rattraper à l’exécution.
+
+`NewCheck` et les fonctions apparentées copient `Tags` : modifier les étiquettes d’un contrôle ne change donc ni le `CheckDef` ni les autres contrôles construits à partir de lui.
+
+### FindingDef et Catalog
+
+Package `checkdef`. Les définitions de constats vivent dans leurs propres fichiers, un par constat, et sont chargées dans un `Catalog` à partir duquel les définitions de contrôles sont résolues.
+
+```go
+type FindingDef struct {
+  ID, Name, Description, Link string
+  CVSSVector string
+  CVSSScore  float64
+  CWEID, CAPECID, OWASP string
+  Tags    []string
+  Implies []string
+}
+
+func (d FindingDef) Validate() error     // id, name and cwe_id required; score matches the vector; implies sane
+func (d FindingDef) ValidateCVSS() error // cvss_score is cvss.Score(cvss_vector)
+func (d FindingDef) Finding() harnessx.Finding
+
+func ParseFindingDefYAML(data []byte) (FindingDef, error)
+func ParseFindingDefTOML(data []byte) (FindingDef, error)
+func ParseFindingDefJSON(data []byte) (FindingDef, error)
+
+func NewCatalog(defs ...FindingDef) (*Catalog, error)
+func LoadCatalog(fsys fs.FS, pattern string) (*Catalog, error) // by extension: .yaml/.yml, .json, .toml
+func MustLoadCatalog(pkg string, fsys fs.FS, pattern string) *Catalog
+
+func (c *Catalog) Get(id string) (FindingDef, bool)
+func (c *Catalog) All() []FindingDef
+func (c *Catalog) Merge(others ...*Catalog) (*Catalog, error) // an ID defined twice is an error
+func (c *Catalog) MustMerge(pkg string, others ...*Catalog) *Catalog
+func (c *Catalog) Validate() error // implies only names known findings
+func (c *Catalog) Resolve(def CheckDef) (CheckDef, error)
+func (c *Catalog) MustResolve(pkg string, def CheckDef) CheckDef
+func (c *Catalog) MustParseCheckDefYAML(pkg string, data []byte) CheckDef
+```
+
+`NewCheck` provoque un panic sur un `CheckDef` dont les constats n’ont pas été résolus.
+
+### NewCheck / NewResourceCheck
+
+Package `checkdef`. Construisent un `harnessx.Check` à partir d’un `CheckDef` et d’une fonction d’exécution, en câblant pour vous `ID`/`Name`/`Description`/`Tags`/`DependsOn`/`Findings`/`Cost`/`Intrusive`. `NewCheck` définit `Scope: ScopeGlobal` ; `NewResourceCheck` définit `Scope: ScopePerResource`.
+
+```go
+func NewCheck(def CheckDef, run harnessx.CheckFunc, opts ...Option) harnessx.Check
+func NewResourceCheck(def CheckDef, run harnessx.ResourceCheckFunc, opts ...Option) harnessx.Check
+```
+
+**Options** (tout ce que `harnessx.Check` contient et que ni le `CheckDef` ni la fonction d’exécution ne portent déjà) :
+
+```go
+func WithSkip(s harnessx.SkipDecision) Option
+func WithConditions(c ...harnessx.Condition) Option
+func WithTimeout(d time.Duration) Option
+func WithConcurrency(n int) Option // meaningful on NewResourceCheck / NewVariantResourceCheck only
+func WithVariants(variants ...string) Option
+func WithVariantMode(mode harnessx.VariantMode) Option // default VariantsSequential
+func WithVariantTimeout(d time.Duration) Option        // bounds each variant on its own
+func WithVariantConcurrency(n int) Option              // cap on parallel variants
+```
+
+### NewVariantCheck / NewVariantResourceCheck
+
+Package `checkdef`. Même câblage que `NewCheck` / `NewResourceCheck`, mais la fonction d’exécution reçoit une `variant string` et est appelée une fois pour chaque entrée passée à `WithVariants(...)` — voir [Attempt / VariantMode](#attempt--variantmode).
+
+```go
+func NewVariantCheck(def CheckDef, run harnessx.VariantCheckFunc, opts ...Option) harnessx.Check
+func NewVariantResourceCheck(def CheckDef, run harnessx.VariantResourceCheckFunc, opts ...Option) harnessx.Check
+```
+
+### Condition
+
+Un prédicat qui détermine si un contrôle doit s’exécuter, évalué sur les résultats des niveaux de dépendance précédents. Un contrôle ne s’exécute que si toutes ses `Conditions` sont vraies.
+
+```go
+type Condition func(store ResultStore) bool
+```
+
+**Constructeurs :**
+- `IfCheckPassed(CheckID)` — exécuter si le contrôle s’est exécuté, n’a pas été ignoré, n’a renvoyé aucune erreur et n’a produit aucune observation
+- `IfCheckObserved(CheckID)` — exécuter si le contrôle a produit au moins une observation
+- `IfCheckSkipped(CheckID)` — exécuter si le contrôle a été ignoré
+- `All(...Condition)` — toutes les conditions doivent être vraies
+- `Any(...Condition)` — au moins une doit être vraie
+- `Not(Condition)` — inverse une condition
+
+Les trois constructeurs `IfCheck*` sont faux lorsqu’aucun résultat n’est enregistré pour le contrôle. Pour un contrôle `ScopePerResource`, ils utilisent son résultat agrégé (voir [Check](#check)) : `IfCheckPassed` n’est vrai que si toutes les ressources ont réussi, `IfCheckObserved` si au moins une ressource a observé quelque chose, `IfCheckSkipped` si toutes les ressources ont été ignorées.
+
+### ResultStore
+
+Vue en lecture seule des résultats enregistrés jusque-là. Les décisions d’omission, les conditions et les fonctions d’exécution reçoivent un instantané pris au démarrage de leur niveau de dépendance : elles ne voient donc que les résultats des niveaux précédents.
+
+```go
+type ResultStore interface {
+  Get(id CheckID) (Result, bool)                                // a check's result; the aggregate for a per-resource check
+  GetForResource(id CheckID, resourceID string) (Result, bool)  // a per-resource check's result for one resource
+  Observations() []Observation                                  // every observation so far, unordered, each counted once
+  Resources() []Resource                                        // every resource discovered so far
+}
+```
+
+### Fonctions utilitaires sur les résultats
+
+```go
+func ResultData(id CheckID, data any) Result // Result carrying data
+func DataResult(data any) Result             // same without an ID; the engine sets CheckID anyway
+func Skip(id CheckID, reason string) Result  // a skipped Result
+
+func DataAs[T any](r Result) (T, bool)
+func GetData[T any](store ResultStore, id CheckID) (T, bool) // false for a missing result or a different type; a per-resource check's aggregate has no Data
+func ResourceDataAs[T any](resource Resource) (T, bool)
+```
+
+### StaticResultStore
+
+Un `ResultStore` de test : préchargez les résultats qu’une décision d’omission ou une condition doit voir, sans exécuter le moteur.
+
+```go
+func NewStaticResultStore(results ...Result) *StaticResultStore // keyed by each Result's CheckID
+func (s *StaticResultStore) WithResources(resources ...Resource) *StaticResultStore
+```
+
+Un `Result` doté d’un `ResourceID` est préchargé comme le résultat d’un contrôle par ressource pour cette ressource : c’est ce que renvoie `GetForResource(id, resourceID)` ; `Get(id)` renvoie alors l’agrégat de ces résultats, comme le fait le moteur. Un `Result` sans `ResourceID` répond à `Get`, et `GetForResource` s’y rabat pour une ressource sans résultat propre. `Observations()` est trié par ID de contrôle, puis par ID de ressource. `Resources()` renvoie ce que `WithResources` a préchargé.
+
+### RunVariants
+
+Exécute `fn` une fois par variante et fusionne les issues en un seul `Result`, comme le fait le moteur pour un contrôle avec `Variants`. Destiné au code qui enveloppe des contrôles à variantes en dehors du moteur.
+
+```go
+func RunVariants(ctx context.Context, variants []string, mode VariantMode, fn func(context.Context, string) (Result, error)) Result
+```
+
+- `Attempts` contient un `Attempt` par variante, dans l’ordre de `variants`.
+- `Observations` et `Resources` sont les slices des tentatives concaténés dans cet ordre ; une observation dont le champ `Variant` est vide reçoit le nom de sa variante.
+- `Err` est la première erreur de tentative non nil dans l’ordre de `variants` (et non dans l’ordre d’achèvement). Une variante en échec n’arrête pas les autres.
+- `Skipped` n’est défini que lorsque chaque variante a renvoyé un `Result` ignoré, avec le `SkipReason` de la première ; sinon, le contrôle compte comme exécuté.
+- Un panic dans `fn` est récupéré dans l’`Err` de cette tentative sous la forme d’un `*ScanError`.
+- Si `ctx` est annulé, les variantes qui n’ont pas démarré ne s’exécutent pas ; chacune est consignée comme une tentative dont l’`Err` vaut `ctx.Err()`.
+- `Result.Data` n’est pas renseigné ; les `Data` de chaque tentative restent sur son `Attempt`.
+
+`AggregateAttempts(attempts []Attempt) Result` fusionne des tentatives de la même façon.
+
+### embed
+
+Enveloppe les contrôles d’un pack de contrôles pour un moteur hôte. Voir le [guide des packs de contrôles](/fr/docs/harnessx/guides/check-packs/).
+
+```go
+type ContextFunc func(ctx context.Context, target harnessx.Target, resource *harnessx.Resource) (any, error)
+
+type Options struct {
+  Scope     harnessx.CheckScope
+  Prefix    string
+  Rename    func(harnessx.CheckID) harnessx.CheckID
+  Context   ContextFunc
+  ContextID harnessx.CheckID
+  Resource  func(target harnessx.Target) harnessx.Resource
+  DependsOn []harnessx.CheckID
+  Skip      harnessx.SkipDecision
+}
+
+func Checks(pack []harnessx.Check, opts Options) ([]harnessx.Check, error)
+func MustChecks(pack []harnessx.Check, opts Options) []harnessx.Check
+func Select(pack []harnessx.Check, ids ...harnessx.CheckID) ([]harnessx.Check, error)
+```
+
+### callback
+
+Confirmation d’interaction hors bande. Voir le [guide des callbacks hors bande](/fr/docs/harnessx/guides/callback/).
+
+```go
+type Collector interface {
+  NewToken(checkID, resourceID string) (url, id string)
+  Received(ctx context.Context, id string) (Hit, bool)
+  Handle(id string, h http.Handler) error
+  Close() error
+}
+
+type Hit struct {
+  ID, CheckID, ResourceID string
+  Time                    time.Time
+  RemoteAddr, Method, Path string
+  Header                  http.Header
+  Body                    []byte
+  BodyTruncated           bool
+}
+
+func Listen(ctx context.Context, opts ListenerOptions) (*Listener, error)
+func NewPoller(opts PollerOptions) *Poller
+func WaitReceived(ctx context.Context, c Collector, id string, timeout time.Duration) (Hit, bool)
+```
+
+### ScanSummary
+
+Le résumé des résultats d’un scan, renvoyé par `Run` / `RunScenario` et passé à `Reporter.OnScanComplete`.
+
+```go
+type ScanSummary struct {
+  Target       Target
+  TotalChecks  int // scheduled checks; a per-resource check counts once
+  Executed     int // executions that did not fail or skip; a per-resource check counts once per resource
+  Skipped      int // skip decisions, unmet conditions, and results that report Skipped (such as Skip(...))
+  Failed       int // executions whose Result.Err is non-nil
+  Observations []Observation
+  Results      []Result // ordered by dependency level, then check ID, then resource ID
+  Duration     time.Duration
+  Err          error
+}
+```
+
+### Reporter
+
+Interface de rappel pour suivre la progression d’un scan. Les contrôles d’un même niveau de dépendance s’exécutent en parallèle : `OnCheckStart` et `OnCheckComplete` peuvent donc être appelés depuis plusieurs goroutines à la fois ; les implémentations doivent supporter un usage concurrent.
+
+```go
+type Reporter interface {
+  OnScanStart(target Target, totalChecks int)
+  OnCheckStart(check Check, target Target, resource *Resource)
+  OnCheckComplete(result Result)
+  OnScanComplete(summary ScanSummary)
+}
+```
+
+Un contrôle ignoré est signalé par `OnCheckComplete` uniquement, sans `OnCheckStart` préalable. Un contrôle par ressource est signalé une fois par ressource, avec `resource` renseigné.
+
+**Implémentations :**
+- `reporters.NoopReporter` — ne fait rien (utile comme base à incorporer)
+- `reporters.TextReporter` — `NewTextReporter(w io.Writer)` : une ligne lisible par contrôle terminé, ses observations indentées en dessous, puis un résumé
+- `reporters.JSONReporter` — `NewJSONReporter(w io.Writer)` : JSON Lines avec les évènements `scan_start`, `check_complete` et `scan_complete`
+- `reporters.OTelReporter` — émet des spans et des métriques via OpenTelemetry (`github.com/cerberauth/harnessx/reporters`)
+
+`TextReporter` et `JSONReporter` supportent un usage concurrent, et une méthode `Err()` renvoie la première erreur d’écriture ; une erreur d’écriture n’interrompt jamais le scan.
+
+### ResourcePlanReporter
+
+Extension facultative de `Reporter`. Un reporter qui l’implémente aussi apprend sur combien de ressources se déploie chaque contrôle `ScopePerResource` — de quoi dimensionner une barre de progression, avec le `totalChecks` de `OnScanStart`.
+
+```go
+type ResourcePlanReporter interface {
+  OnResourcesDiscovered(check Check, resources int)
+}
+```
+
+Appelée une fois par contrôle par ressource, juste avant sa première exécution ; elle n’est pas appelée lorsque le contrôle est ignoré faute de ressources. Les appels peuvent se chevaucher entre eux et avec les autres méthodes de `Reporter`.
+
+### OTelReporter
+
+```go
+// reporters sub-package
+func NewOTelReporter(ctx context.Context, tracer trace.Tracer, meter metric.Meter, opts ...OTelOption) (*OTelReporter, error)
+
+type OTelOption func(*otelConfig)
+
+func WithPrefix(prefix string) OTelOption
+```
+
+Métriques : `{prefix}.check.duration`, `{prefix}.check.executions`, `{prefix}.observations`, `{prefix}.scan.duration` (préfixe par défaut : `"harnessx"`). `NewOTelReporter` renvoie une erreur si un instrument ne peut pas être créé.
+
+Les spans forment un arbre : un span `{prefix}.scan`, ouvert dans `OnScanStart` avec `target.url` / `target.host` et fermé dans `OnScanComplete` avec les totaux, est le parent d’un span `{prefix}.check` par exécution de contrôle. Un contrôle ignoré ne démarre jamais, il n’a donc pas de span ; il est consigné comme un évènement `check.skipped` (`check.id`, `resource.id`, `check.skip_reason`) sur le span du scan. Un scan qui échoue avant de démarrer (par exemple avec `ErrNoChecks`) obtient tout de même un span de scan portant l’erreur.
+
+Un reporter détient un seul span de scan à la fois, et les spans de contrôle sont indexés par contrôle et ressource : utilisez donc un reporter par scan concurrent ; il peut être réutilisé pour des scans exécutés l’un après l’autre.
+
+### ScanError
+
+Consigne un contrôle en échec — généralement un panic récupéré — et est stocké dans `Result.Err`. Pour un panic récupéré, `Stack` contient la pile de la goroutine, et `CheckID` désigne le contrôle en échec (y compris pour un panic dans une variante d’un contrôle avec `Variants`).
+
+```go
+type ScanError struct {
+  CheckID CheckID
+  Cause   error
+  Stack   []byte
+}
+
+func (e *ScanError) Error() string
+func (e *ScanError) Unwrap() error
+```
+
+**Erreurs sentinelles**, renvoyées (généralement enveloppées avec l’ID du contrôle en cause) par `Engine.Run` et `Engine.RunScenario` ; testez-les avec `errors.Is` :
+
+```go
+var (
+  ErrCycleDetected     // circular dependency found
+  ErrDuplicateCheckID  // two checks have the same ID
+  ErrUnknownDependency // dependency not registered (or removed by WithExclude)
+  ErrNoChecks          // no check left to run
+  ErrUnknownCheckID    // WithOnly names an ID that matches no check
+)
+
+// Returned by ProbeAndCompareBaseline:
+var ErrNoBaseline error // nothing is stored under the baseline check's ID
+```
+
+### Engine
+
+Le moteur d’orchestration principal. Les appels concurrents à `Run` / `RunScenario` sont sûrs, y compris un `RunScenario` lancé depuis un contrôle sur le même moteur.
+
+```go
+type Engine struct {
+  // Private fields
+}
+```
+
+**Méthodes :**
+
+#### New
+
+Crée un nouveau moteur.
+
+```go
+func New(opts ...Option) *Engine
+```
+
+Les contrôles passés avec `WithChecks` sont enregistrés immédiatement. `New` ne peut pas renvoyer d’erreur d’enregistrement, comme un ID en double : c’est donc `Run` qui la renvoie (sans rien exécuter) — utilisez `Register` pour la voir tout de suite.
+
+**Exemple :**
+```go
+engine := harnessx.New(
+  harnessx.WithMaxConcurrency(4),
+  harnessx.WithReporters(myReporter, otherReporter),
+)
+```
+
+#### Register
+
+Enregistre un ou plusieurs contrôles.
+
+```go
+func (e *Engine) Register(checks ...Check) error
+```
+
+**Renvoie :**
+- `ErrDuplicateCheckID`, enveloppée avec l’ID, si un contrôle portant le même ID est déjà enregistré ou répété dans `checks`.
+- une erreur nommant le contrôle s’il ne peut pas s’exécuter : un `Scope` inconnu, une décision d’omission par ressource (`SkipResourceWhen`) sur un contrôle `ScopeGlobal`, ou aucune fonction d’exécution pour son `Scope` et ses `Variants`.
+
+L’enregistrement est tout ou rien : aucun contrôle de `checks` n’est ajouté lorsque l’un d’eux est rejeté. Les dépendances inconnues et les cycles concernent plusieurs contrôles, ils sont donc signalés par `Run` ; leurs erreurs nomment le contrôle et la dépendance manquante, ou les contrôles qui n’ont pas pu être ordonnés.
+
+**Exemple :**
+```go
+err := engine.Register(check1, check2)
+if err != nil {
+  panic(err)
+}
+```
+
+#### Checks
+
+Liste les contrôles enregistrés sans les exécuter, par exemple pour décrire ce qu’un moteur exécute.
+
+```go
+func (e *Engine) Checks() []Check
+```
+
+**Renvoie :** les contrôles ajoutés avec `WithChecks` et `Register`, dans l’ordre d’enregistrement (l’ordre d’exécution suit quant à lui `DependsOn`). Les contrôles d’un `Scenario` ne sont pas inclus. Si `New` a rejeté les contrôles de `WithChecks`, aucun d’eux n’est renvoyé, et `Run` en renvoie la raison.
+
+Le slice renvoyé est une copie : le réordonner, ou affecter un champ de l’un de ses contrôles, ne modifie pas le moteur. La copie est superficielle : les champs de type slice comme `Tags`, `DependsOn` et `Findings` partagent donc toujours les données du moteur. Traitez-les comme en lecture seule.
+
+**Exemple :**
+```go
+for _, check := range engine.Checks() {
+  fmt.Println(check.ID, check.Name)
+}
+```
+
+#### Run
+
+Exécute tous les contrôles enregistrés contre une cible, avec une restriction facultative pour cet appel au moyen de `RunOption`.
+
+```go
+func (e *Engine) Run(ctx context.Context, target Target, opts ...RunOption) (ScanSummary, error)
+```
+
+**Renvoie :**
+- `ScanSummary` avec le nombre de contrôles exécutés, en échec et ignorés. Il est renvoyé avec toute erreur, et `Reporter.OnScanComplete` est toujours appelé.
+- `ErrNoChecks` s’il ne reste aucun contrôle à exécuter
+- `ErrUnknownCheckID`, qui nomme les ID, si `WithOnly` désigne un contrôle qui n’existe pas
+- `ErrDuplicateCheckID`, `ErrUnknownDependency` ou `ErrCycleDetected` pour un graphe invalide — y compris `ErrUnknownDependency` si `WithOnly`/`WithExclude` retire un contrôle dont un autre contrôle sélectionné dépend, et `ErrDuplicateCheckID` pour un doublon parmi les contrôles `WithChecks` passés à `New`
+- les mêmes erreurs de contrôle invalide que `Register`, pour les contrôles qui ne sont jamais passés par lui (ceux d’un `Scenario`)
+- l’erreur du contexte si `ctx` est annulé
+
+Un contrôle qui échoue ou provoque un panic ne fait pas renvoyer d’erreur à `Run` : il est compté dans `ScanSummary.Failed` et son erreur se trouve dans son `Result`.
+
+**Exemple :**
+```go
+ctx := context.Background()
+summary, err := engine.Run(ctx, target)
+if err != nil {
+  println("Scan error:", err)
+}
+
+// Only run these checks this time.
+summary, err = engine.Run(ctx, target, harnessx.WithOnly("auth-check", "schema-check"))
+
+// Run everything except these.
+summary, err = engine.Run(ctx, target, harnessx.WithExclude("slow-check"))
+```
+
+#### RunScenario
+
+Exécute les contrôles d’un `Scenario` au lieu de ceux qui sont enregistrés, avec les limites de concurrence et le délai par défaut du moteur. Cette méthode ne lit ni ne modifie les contrôles enregistrés sur le moteur. Les `RunOption` restreignent `scenario.Checks` exactement comme elles restreignent les contrôles enregistrés dans `Run`.
+
+```go
+func (e *Engine) RunScenario(ctx context.Context, target Target, scenario Scenario, opts ...RunOption) (ScanSummary, error)
+
+type Scenario struct {
+  ID          string
+  Name        string
+  Description string
+  Tags        []string
+  Checks      []Check
+  Reporters   []Reporter // when non-empty, used instead of the engine's reporters for this call
+}
+```
+
+Voir [Scénarios](/fr/docs/harnessx/guides/scenarios/).
+
+## Options d’exécution
+
+### WithRunReporters
+
+Donne à un appel de `Run` ou de `RunScenario` ses propres reporters, qui remplacent ceux du moteur (`WithReporters`) et, pour `RunScenario`, `Scenario.Reporters`. L’appeler plusieurs fois complète la liste.
+
+```go
+func WithRunReporters(reporters ...Reporter) RunOption
+```
+
+### WithOnly
+
+Restreint un appel à `Run` aux ID de contrôle indiqués.
+
+```go
+func WithOnly(ids ...CheckID) RunOption
+```
+
+`Run` et `RunScenario` renvoient `ErrUnknownCheckID` (en les nommant) si un ID ne correspond à aucun contrôle : une faute de frappe ne peut donc pas conduire à ne rien sélectionner sans bruit.
+
+### WithExclude
+
+Retire les ID de contrôle indiqués d’un appel à `Run`. L’emporte sur `WithOnly` si un ID figure dans les deux — y compris sur le rajout de dépendances des filtres de métadonnées ci-dessous.
+
+```go
+func WithExclude(ids ...CheckID) RunOption
+```
+
+### Filtres de métadonnées
+
+Sélectionnent les contrôles d’après leurs métadonnées de sécurité plutôt que par ID. Ils se
+combinent tous par un ET logique entre eux et avec `WithOnly`. Un contrôle dont un contrôle
+sélectionné dépend (`DependsOn`) est conservé même s’il ne passe pas le filtre, pour que le
+graphe de dépendances reste valide ; seul `WithExclude` supprime une dépendance.
+
+```go
+func WithFilter(keep func(Check) bool) RunOption // arbitrary predicate
+
+func WithMinCVSSScore(min float64) RunOption      // CVSSScore >= min
+func WithMaxCVSSScore(max float64) RunOption      // CVSSScore <= max
+func WithCVSSScoreRange(min, max float64) RunOption
+
+func WithCVSSVector(vectors ...string) RunOption  // case-insensitive, any of
+func WithCWEID(ids ...string) RunOption           // case-insensitive, any of
+func WithCAPECID(ids ...string) RunOption         // case-insensitive, any of
+func WithOWASP(ids ...string) RunOption           // case-insensitive, any of
+func WithFindingID(ids ...FindingID) RunOption
+func WithoutIntrusive() RunOption
+```
+
+Chaque option de métadonnées conserve un contrôle lorsqu’au moins un de ses constats correspond.
+
+### WithShortCircuit
+
+```go
+func WithShortCircuit(mode ShortCircuitMode) RunOption // ShortCircuitOff (default), ShortCircuitShadow, ShortCircuitOn
+```
+
+Avec `ShortCircuitOn`, un contrôle est ignoré, avec `CoveredBy` renseigné et ses constats `covered`, lorsqu’aucun autre contrôle n’en dépend et que chaque constat qu’il peut signaler a déjà été observé, ou est impliqué par un constat observé, pour la même ressource et les mêmes identités, par un contrôle terminé avant qu’il ne démarre. Les contrôles d’un niveau qui partagent des constats s’exécutent l’un après l’autre, le moins coûteux d’abord, puis par ID. `ShortCircuitShadow` exécute chaque contrôle et consigne `would-skip` ou `would-skip-missed` dans `Result.ShortCircuit`.
+
+### WithBudget
+
+```go
+func WithBudget(requests int) RunOption
+```
+
+Plafonne le nombre de requêtes d’une exécution. Au début de chaque niveau, les contrôles sont classés par nombre de constats non couverts par requête estimée et conservés tant que le budget restant le permet ; les contrôles dont d’autres dépendent et ceux sans constats s’exécutent toujours. Les autres sont ignorés avec `SkipReasonOverBudget`, leurs constats étant `not_tested: over_budget`.
+
+`FilterChecks` applique des options d’exécution à un slice de contrôles comme le fait `Run`, et renvoie les contrôles qui s’exécuteraient, dépendances comprises :
+
+```go
+func FilterChecks(checks []Check, opts ...RunOption) []Check
+```
+
+```go
+// Critical-only sweep, dependencies pulled in automatically.
+summary, err := engine.Run(ctx, target, harnessx.WithMinCVSSScore(9.0))
+
+// Everything mapped to a specific OWASP API category or CWE.
+summary, err := engine.Run(ctx, target,
+    harnessx.WithOWASP("API2:2023"),
+    harnessx.WithCWEID("CWE-287", "CWE-345"),
+)
+```
+
+## Options
+
+### WithMaxConcurrency
+
+Définit le nombre maximal de contrôles en parallèle par niveau de dépendance. La limite s’applique séparément à chaque appel de `Run` / `RunScenario` ; elle n’est pas partagée entre les appels sur un même moteur.
+
+```go
+func WithMaxConcurrency(n int) Option
+```
+
+**Valeur par défaut :** `runtime.NumCPU()`. Les valeurs non positives sont ignorées.
+
+### WithMaxResourceConcurrency
+
+Définit le nombre maximal de ressources traitées en parallèle par contrôle par ressource. `Check.Concurrency` la remplace pour un contrôle donné.
+
+```go
+func WithMaxResourceConcurrency(n int) Option
+```
+
+**Valeur par défaut :** `runtime.NumCPU()`. Les valeurs non positives sont ignorées.
+
+Un contrôle par ressource conserve sa place de `WithMaxConcurrency` pendant son déploiement : jusqu’à `WithMaxConcurrency × WithMaxResourceConcurrency` appels sur des ressources peuvent donc s’exécuter en même temps.
+
+### WithReporters
+
+Définit un ou plusieurs reporters. Ils sont utilisés par `Run`, et par les appels à `RunScenario` dont `Scenario.Reporters` est vide. Chaque reporter reçoit tous les rappels.
+
+```go
+func WithReporters(reporters ...Reporter) Option
+```
+
+**Valeur par défaut :** aucun reporter.
+
+### WithDefaultTimeout
+
+Définit le délai d’expiration appliqué aux contrôles qui laissent `Check.Timeout` à zéro.
+
+```go
+func WithDefaultTimeout(d time.Duration) Option
+```
+
+**Valeur par défaut :** `30s`. Les valeurs non positives sont ignorées.
+
+### WithResourceMerge
+
+Choisit ce qui se passe lorsqu’un contrôle découvre une ressource dont l’`ID` est déjà connu. La ressource n’est jamais ajoutée deux fois : les contrôles par ressource s’exécutent donc une fois par ID ; la fonction de fusion décide quelle version est conservée.
+
+```go
+type ResourceMergeFunc func(existing, incoming Resource) Resource
+
+func KeepFirstResource(existing, _ Resource) Resource  // default
+func KeepLastResource(_, incoming Resource) Resource
+func WithResourceMerge(fn ResourceMergeFunc) Option    // nil is ignored
+```
+
+Les contrôles d’un même niveau de dépendance s’exécutent en parallèle : laquelle de leurs versions arrive en « dernier » n’est donc pas déterministe ; faites dépendre un contrôle de l’autre pour fixer l’ordre.
+
+### WithChecks
+
+Enregistre des contrôles à la création du moteur. `New` ne peut pas renvoyer d’erreur d’enregistrement, comme un ID en double : c’est donc `Run` qui la renvoie et n’exécute rien ; utilisez `Register` pour la voir tout de suite.
+
+```go
+func WithChecks(checks ...Check) Option
+```
+
+## Flux d’exécution
+
+1. **Validation** : recherche des doublons, des dépendances manquantes et des cycles
+2. **Tri topologique** : répartition des contrôles en niveaux de dépendance avec l’algorithme de Kahn
+3. **Exécution des niveaux** : pour chaque niveau :
+   - Prendre un instantané des résultats précédents
+   - Exécuter les contrôles indépendants en parallèle (bornés par `MaxConcurrency`)
+   - Attendre la fin du niveau
+4. **Contrôles par ressource** : pour les contrôles `ScopePerResource` :
+   - Pour chaque ressource issue des dépendances :
+     - Exécuter le contrôle (borné par `MaxResourceConcurrency`)
+5. **Rappels** : appel du reporter à chaque début et fin, puis à la fin du scan
+
+## Gestion des erreurs
+
+### Panics
+
+Si un contrôle provoque un panic, celui-ci est récupéré et consigné comme `*ScanError` dans le `Result.Err` de ce contrôle (et, pour une variante, dans son `Attempt.Err`). Le contrôle compte comme échoué et le scan continue ; `Run` ne renvoie pas d’erreur pour lui.
+
+### Délais d’expiration
+
+Chaque appel à la fonction d’exécution d’un contrôle a son propre délai : `Check.Timeout`, ou la valeur par défaut du moteur lorsqu’il vaut zéro. Le contexte passé à la fonction est annulé à l’expiration ; une fonction qui le respecte et renvoie `ctx.Err()` échoue avec `context.DeadlineExceeded`, et le scan continue. Un contrôle avec `Variants` partage un seul délai entre toutes ses variantes.
+
+### Annulation du contexte
+
+Si le contexte racine est annulé, les contrôles en cours sont annulés et aucun nouveau niveau ne démarre. Le scan renvoie l’erreur du contexte avec le `ScanSummary`, dans lequel chaque contrôle qui n’a pas pu s’exécuter est consigné comme ignoré avec la raison `"scan cancelled"`, de sorte que `Executed + Skipped + Failed` les comptabilise toujours tous.
+
+## Modèles courants
+
+### Vérifier que le scan a réussi
+
+```go
+summary, err := engine.Run(ctx, target)
+if err != nil {
+  panic(err)
+}
+
+if summary.Failed > 0 {
+  println("Issues found!")
+}
+```
+
+### Collecter les observations
+
+```go
+summary, err := engine.Run(ctx, target)
+if err != nil {
+  return err
+}
+for _, o := range summary.Observations {
+  fmt.Printf("%s: %s\n", o.CheckID, o.Title)
+}
+```
+
+Ou bien, pour les recevoir au fil de l’achèvement des contrôles, implémentez `Reporter.OnCheckComplete` (en protégeant l’état partagé avec un mutex, puisque les contrôles s’exécutent en parallèle).
+
+### Limiter la durée de tout le scan
+
+```go
+ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+defer cancel()
+
+summary, err := engine.Run(ctx, target)
+```

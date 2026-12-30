@@ -1,0 +1,129 @@
+---
+title: Scénarios
+description: Exécuter des sous-ensembles nommés de contrôles selon le type d’API ou le contexte
+sidebar:
+  order: 3
+---
+
+Un `Scenario` regroupe un ensemble nommé de contrôles en une unité exécutable. Utilisez `RunScenario` pour exécuter un sous-ensemble ciblé de contrôles — par exemple le scan d’une API REST plutôt que celui d’une API GraphQL — sans tous les enregistrer sur un même moteur et tout exécuter.
+
+Pour un besoin plus léger — ignorer ou isoler quelques contrôles de l’ensemble déjà enregistré sur le moteur, le temps d’un appel — utilisez plutôt `WithOnly`/`WithExclude` sur `Run` ; voir [Sélectionner les contrôles d’une exécution](/fr/docs/harnessx/concepts/#sélectionner-les-contrôles-dune-exécution). Tournez-vous vers un `Scenario` lorsque le sous-ensemble a besoin de son propre graphe de dépendances ou doit être réutilisé sur de nombreuses exécutions.
+
+## Définir un Scenario
+
+Un `Scenario` est un simple type valeur, comme `Check` et `Target` :
+
+```go
+type Scenario struct {
+    ID          string
+    Name        string
+    Description string
+    Tags        []string
+    Checks      []Check
+}
+```
+
+Construisez-en un en listant les contrôles qu’il contient :
+
+```go
+restScenario := harnessx.Scenario{
+    ID:          "rest-api",
+    Name:        "REST API Scan",
+    Description: "Discovers endpoints, verifies auth, validates schema",
+    Tags:        []string{"rest", "openapi"},
+    Checks:      []harnessx.Check{discoveryCheck, authCheck, schemaCheck},
+}
+```
+
+Les contrôles d’un scénario suivent les mêmes règles de dépendance et de concurrence que dans `Run` : `DependsOn`, `Conditions`, `Scope` et les délais d’expiration fonctionnent à l’identique.
+
+## Exécuter un Scenario
+
+Passez un `Scenario` à `Engine.RunScenario` :
+
+```go
+engine := harnessx.New(
+    harnessx.WithMaxConcurrency(4),
+    harnessx.WithReporters(myReporter),
+)
+
+summary, err := engine.RunScenario(context.Background(), target, restScenario)
+```
+
+`RunScenario` utilise les reporters, les limites de concurrence et le délai par défaut configurés sur le moteur, mais ignore les contrôles enregistrés avec `Register` ou `WithChecks` : `Scenario.Checks` se suffit entièrement à lui-même.
+
+`Reporter.OnScanComplete` est toujours appelé avant le retour, même lorsque `Scenario.Checks` est vide.
+
+## Partager la logique métier entre scénarios
+
+La même `CheckFunc` peut être référencée par plusieurs scénarios, chacun la plaçant à un endroit différent de son graphe de dépendances.
+
+```go
+// Shared function — defined once.
+var checkAuthFn harnessx.CheckFunc = func(ctx context.Context, t harnessx.Target, store harnessx.ResultStore) (harnessx.Result, error) {
+    // verify credentials ...
+    return harnessx.Result{}, nil
+}
+
+// REST: auth runs after endpoint discovery.
+var restAuth = harnessx.Check{
+    ID:        "rest-auth",
+    Scope:     harnessx.ScopeGlobal,
+    DependsOn: []harnessx.CheckID{"rest-discovery"},
+    Run:       checkAuthFn,
+}
+
+// GraphQL: auth runs after schema introspection — different position, same logic.
+var gqlAuth = harnessx.Check{
+    ID:        "gql-auth",
+    Scope:     harnessx.ScopeGlobal,
+    DependsOn: []harnessx.CheckID{"gql-introspection"},
+    Run:       checkAuthFn,
+}
+
+var restScenario = harnessx.Scenario{
+    ID:     "rest-api",
+    Checks: []harnessx.Check{restDiscovery, restAuth, restSchemaCheck},
+}
+
+var gqlScenario = harnessx.Scenario{
+    ID:     "graphql-api",
+    Checks: []harnessx.Check{gqlIntrospection, gqlAuth, gqlDepthCheck},
+}
+```
+
+Les deux scénarios exécutent `checkAuthFn`, mais à des profondeurs de dépendance différentes. Le moteur construit un DAG distinct pour chaque appel à `RunScenario` : l’ordonnancement est donc totalement indépendant.
+
+## Choisir un scénario à l’exécution
+
+Un modèle courant consiste à indexer les scénarios par ID et à en sélectionner un à partir d’une option de ligne de commande ou d’une variable d’environnement :
+
+```go
+var scenarios = map[string]harnessx.Scenario{
+    "rest-api":    restScenario,
+    "graphql-api": gqlScenario,
+}
+
+func run(ctx context.Context, target harnessx.Target, scenarioID string) error {
+    scenario, ok := scenarios[scenarioID]
+    if !ok {
+        return fmt.Errorf("unknown scenario: %s", scenarioID)
+    }
+    engine := harnessx.New(harnessx.WithReporters(myReporter))
+    _, err := engine.RunScenario(ctx, target, scenario)
+    return err
+}
+```
+
+## Gestion des erreurs
+
+`RunScenario` renvoie les mêmes erreurs que `Run` :
+
+| Erreur | Cause |
+|---|---|
+| `ErrNoChecks` | `Scenario.Checks` est vide |
+| `ErrDuplicateCheckID` | Deux contrôles du scénario partagent le même ID |
+| `ErrUnknownDependency` | Une entrée de `DependsOn` référence un contrôle absent du scénario |
+| `ErrCycleDetected` | Le graphe de dépendances contient un cycle |
+
+Les dépendances doivent être entièrement contenues dans le scénario. Un contrôle du scénario A ne peut pas dépendre d’un contrôle qui n’existe que dans le scénario B.
