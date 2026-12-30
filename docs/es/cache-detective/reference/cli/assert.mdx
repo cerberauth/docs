@@ -44,6 +44,8 @@ Una expectativa sobre una cabecera puede definir:
 - `matches`: el valor de la cabecera debe coincidir con esta expresión regular.
 - `absent`: la cabecera no debe aparecer en la respuesta.
 
+Deben cumplirse todas las condiciones de una cabecera, y una cabecera que falta en la respuesta hace fallar la regla salvo que se defina `absent`. Cada URL se solicita con `GET`.
+
 ## Opciones
 
 | Opción | Predeterminado | Descripción |
@@ -55,6 +57,23 @@ Una expectativa sobre una cabecera puede definir:
 | `--bearer` | *(ninguno)* | Bearer token que se envía con cada solicitud |
 | `--timeout` | `15s` | Tiempo de espera por solicitud |
 
+## Ejemplos
+
+Comprueba otro entorno con las mismas reglas:
+
+```sh
+cache-detective assert --rules rules.yaml --base-url https://staging.example.com --bearer "$TOKEN"
+```
+
+```text
+PASS static assets are immutable (https://staging.example.com/static/app.js)
+FAIL login is never cached (https://staging.example.com/login)
+  - Cache-Control is "no-cache", want it to contain "no-store"
+  - Set-Cookie is "session=x", want it absent
+
+1 of 2 rules passed
+```
+
 ## Códigos de salida
 
-`assert` termina con `1` cuando una regla falla o no se puede obtener su URL, y con `0` en los demás casos.
+`assert` termina con `1` cuando una regla falla o no se puede obtener su URL, y con `0` en los demás casos. También termina con `1` cuando el archivo de reglas falta o no es válido.

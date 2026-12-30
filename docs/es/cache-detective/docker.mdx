@@ -21,7 +21,7 @@ docker run --rm cerberauth/cache-detective scan --url https://example.com/
 
 ## Montar un archivo de lista, la salida de un sitemap o una importación .har
 
-Los comandos que leen un archivo local (`--list`, `--har`) necesitan tener ese archivo dentro del contenedor. Monta como volumen el directorio que lo contiene y usa la ruta dentro del contenedor:
+Los comandos que leen un archivo local (`--list`, `--har`, el archivo `--rules` de `assert` y los dos informes de `diff`) necesitan tener ese archivo dentro del contenedor. Monta como volumen el directorio que lo contiene y usa la ruta dentro del contenedor:
 
 ```sh
 docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
@@ -31,6 +31,18 @@ docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
 ```sh
 docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
   scan --har /data/session.har
+```
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  assert --rules /data/rules.yaml
+```
+
+La imagen se ejecuta con un usuario sin privilegios. Para escribir un informe en el directorio montado, ejecuta el contenedor con tu propio usuario:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd)":/data ghcr.io/cerberauth/cache-detective \
+  scan --url https://example.com/ --output /data/report.json
 ```
 
 ## Sondear un servidor en funcionamiento
@@ -104,5 +116,7 @@ Para ejecutar `cache-detective` en CI, consulta la [guía de GitHub Actions](/es
 
 ```yaml
 - name: Scan for cache misconfigurations
-  run: docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://staging.example.com/ --output-format json --output report.json
+  run: |
+    docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/data ghcr.io/cerberauth/cache-detective \
+      scan --url https://staging.example.com/ --output /data/report.json
 ```

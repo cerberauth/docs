@@ -1,0 +1,68 @@
+---
+title: Crawler et analyser un site entier
+description: Établissez la liste des ressources d'une analyse à partir d'une seule URL, d'un fichier de liste, d'un sitemap, d'un import .har ou d'un crawl de même origine.
+---
+
+`cache-detective scan` a besoin d'une liste d'URL résolue avant de pouvoir exécuter un contrôle : exactement une option parmi `--url`, `--list`, `--sitemap` ou `--har` la fournit, et `--crawl` fait de `--url` la page de départ d'un crawl. Tous les contrôles s'exécutent ensuite en parallèle sur cette liste de ressources (`--max-resource-concurrency` la borne).
+
+## À partir d'un sitemap
+
+```sh
+cache-detective scan --sitemap https://example.com/sitemap.xml
+```
+
+Les index de sitemaps (`<sitemapindex>`) sont suivis, jusqu'à trois niveaux d'imbrication et 50 sitemaps, et les sitemaps compressés en gzip (`.xml.gz`) sont décompressés. Ajoutez `--path-prefix` pour ne garder que les URL situées sous un chemin, sur l'hôte du sitemap.
+
+## À partir d'un fichier de liste
+
+```sh
+cat > urls.txt <<'EOF'
+# pages de production à surveiller
+https://example.com/
+https://example.com/pricing
+https://example.com/blog/getting-started
+EOF
+
+cache-detective scan --list urls.txt
+```
+
+## À partir d'une session de navigateur (.har)
+
+Enregistrez un fichier `.har` depuis les outils de développement de votre navigateur (onglet Network → « Save all as HAR »), puis :
+
+```sh
+cache-detective scan --har session.har
+```
+
+Seules les entrées `GET`/`HEAD` sont importées, chacune rejouée avec sa méthode d'origine : cache-detective n'a pas à rejouer les requêtes non idempotentes qu'une capture HAR contient aussi. Les en-têtes et cookies enregistrés ne sont pas envoyés, sauf si vous ajoutez `--har-replay-headers`, qui les rejoue, jetons de session compris.
+
+## Crawl de même origine
+
+```sh
+cache-detective scan --url https://example.com/ --crawl
+```
+
+Cette commande découvre les liens de même origine à partir de `--url`, en largeur, jusqu'à `--max-pages` (par défaut `50`). C'est un crawl de même origine qui extrait les liens page par page, et non un robot qui parcourt tout un site en suivant les redirections d'un hôte à l'autre ou en exécutant du JavaScript.
+
+### Restreindre à un préfixe de chemin
+
+```sh
+cache-detective scan --url https://example.com/blog/ --crawl --path-prefix /blog
+```
+
+### Courtoisie : robots.txt
+
+`--respect-robots` (par défaut `true`) respecte les règles `Disallow` du fichier `robots.txt` pour l'agent utilisateur `*` pendant un crawl. Ne le désactivez que si vous avez une raison précise de passer outre sur une cible que vous êtes autorisé à analyser plus en profondeur :
+
+```sh
+cache-detective scan --url https://example.com/ --crawl --respect-robots=false
+```
+
+## Limitation de débit
+
+`--interval` espace les requêtes de sonde successives vers une *même* ressource (pour échantillonner l'état du cache en temps réel) ; `--max-concurrency` et `--max-resource-concurrency` bornent le nombre de contrôles et de ressources traités en parallèle sur toute l'analyse, et `--rate-limit` plafonne le nombre de requêtes de sonde par seconde pour l'ensemble. `--crawl-delay` espace les téléchargements de pages du crawl lui-même. Combinez ces options pour rester sous les limites de débit d'une cible lors d'un crawl important :
+
+```sh
+cache-detective scan --url https://example.com/ --crawl --max-pages 200 \
+  --max-resource-concurrency 4 --interval 1s --rate-limit 10
+```

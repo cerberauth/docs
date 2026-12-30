@@ -15,11 +15,11 @@ import { Aside } from '@/components/docs';
 cache-detective scan --url https://staging.example.com/ --aggressive
 ```
 
-Esto activa las comprobaciones de [envenenamiento de caché](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/unkeyed-input-cache-poisoning/) y de [engaño de caché](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/): búsqueda de entradas que no forman parte de la clave (cabeceras, cookies, parámetros de consulta), engaño de caché, análisis de delimitadores y normalización, almacenamiento en caché de respuestas de error, response splitting mediante la manipulación de la clave de caché y Cache-Poisoned Denial of Service (CPDoS). Las demás comprobaciones (capacidad de almacenamiento en caché, estado de la caché en vivo, identificación de la CDN, clave de caché y Vary, consistencia de las respuestas) se ejecutan con independencia de `--aggressive`.
+Esto activa las comprobaciones de [envenenamiento de caché](/es/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/unkeyed-input-cache-poisoning/) y de [engaño de caché](/es/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/): búsqueda de entradas que no forman parte de la clave (cabeceras, cookies, parámetros de consulta) y de su impacto explotable, fat GET y parameter cloaking, engaño de caché (confusión de rutas, delimitadores, recorrido de rutas desde un directorio estático), análisis de delimitadores y normalización, envenenamiento por discrepancias entre analizadores de URL, colisión y explosión de claves de caché, almacenamiento en caché de respuestas de error, response splitting mediante la manipulación de la clave de caché y Cache-Poisoned Denial of Service (CPDoS). [`cache-detective catalog checks`](/es/docs/cache-detective/reference/cli/catalog/) las marca como `intrusive`. Las demás comprobaciones (capacidad de almacenamiento en caché, estado de la caché en vivo, identificación de la CDN, clave de caché y Vary, consistencia de las respuestas) se ejecutan con independencia de `--aggressive`. Sin esa opción, las comprobaciones intrusivas se cuentan como omitidas y lo que prueban figura como no probado.
 
 ## Limitar el volumen de solicitudes
 
-Cada comprobación agresiva envía solicitudes adicionales al objetivo en funcionamiento. `--max-aggressive-requests` (predeterminado `10`) es un límite estricto por recurso, que se aplica incluso con `--aggressive` activado:
+Cada comprobación agresiva envía solicitudes adicionales al objetivo en funcionamiento. `--max-aggressive-requests` (predeterminado `10`) es un límite estricto por recurso, que se aplica incluso con `--aggressive` activado. La comprobación de explosión de claves de caché necesita al menos `21`:
 
 ```sh
 cache-detective scan --url https://staging.example.com/ --aggressive --max-aggressive-requests 4
@@ -62,7 +62,7 @@ Consulta las [opciones de cache-buster de `scan`](/es/docs/cache-detective/refer
 cache-detective scan --url https://staging.example.com/poison --aggressive --show-all-findings
 ```
 
-Un hallazgo **Unkeyed header injection via X-Forwarded-Host** significa que un valor marcador enviado en esa cabecera se reflejó en la respuesta y que una solicitud posterior completamente normal recibió la misma respuesta envenenada. Es la prueba de que la cabecera no forma parte de la clave de caché en tu capa de CDN o proxy inverso: cualquier atacante que pueda llegar al endpoint puede colocar contenido arbitrario para otros visitantes hasta que la entrada de caché caduque o se purgue.
+Un hallazgo **Unkeyed header injection via X-Forwarded-Host** significa que un valor marcador enviado en esa cabecera se reflejó en la respuesta y que una solicitud posterior completamente normal recibió la misma respuesta envenenada. Es la prueba de que la cabecera no forma parte de la clave de caché en tu capa de CDN o proxy inverso: cualquier atacante que pueda llegar al endpoint puede colocar contenido arbitrario para otros visitantes hasta que la entrada de caché caduque o se purgue. La sección `Remediation` del hallazgo explica cómo corregirlo.
 
 ## Integración con CI
 

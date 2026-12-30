@@ -1,0 +1,94 @@
+---
+title: Formats de sortie
+description: Référence des formats de rapport terminal, JSON, YAML, JSONL, SARIF, Markdown, HTML, JUnit et GitLab de Cache Detective, et de l'intégration CI/CD.
+sidebar:
+  order: 2
+---
+
+Cache Detective prend en charge neuf formats de rapport : `terminal` (par défaut), `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `junit` et `gitlab`. Utilisez `--format` pour choisir le format affiché sur stdout, `--output` et `--output-format` pour écrire aussi le rapport dans un fichier, et `--report-url` pour l'envoyer à un point de terminaison HTTP.
+
+| Format | À utiliser pour |
+|--------|-----------------|
+| `terminal` | Rapport lisible, par défaut sur stdout |
+| `json` | Traitement automatisé, tableaux de bord et artefacts CI/CD. Format par défaut de `--output` et `--report-url` |
+| `yaml` | Les mêmes données que le JSON, en syntaxe YAML |
+| `jsonl` | Un résultat par ligne, pour les pipelines de logs |
+| `sarif` | Le code scanning de GitHub et les autres visualiseurs SARIF |
+| `markdown` | Commentaires de pull request, résumés de job et wikis |
+| `html` | Un rapport autonome à partager |
+| `junit` | Les systèmes de CI qui affichent des résultats de tests |
+| `gitlab` | Les rapports de sécurité GitLab (DAST) |
+
+## Terminal (par défaut)
+
+Le format terminal affiche un rapport lisible, en quatre parties :
+
+- **En-tête** : la cible, la version de l'outil et la date de l'analyse.
+- **Résumé** : le nombre de résultats par niveau de risque, Critical / High / Medium / Low / Info.
+- **Erreurs / Couverture** : combien de contrôles ont été exécutés, ignorés ou en erreur.
+- **Résultats** : regroupés par niveau de risque, chacun avec sa CWE, son score et son vecteur CVSS 4.0, sa catégorie OWASP, son statut, ses tags, sa preuve, sa description, sa remédiation et ses références.
+
+Seuls les résultats vulnérables sont affichés : ajoutez `--show-all-findings` pour afficher le résultat de chaque contrôle. `--no-color` désactive les couleurs et `--quiet` masque le rapport, par exemple quand seul un fichier est utile.
+
+### Résultats sans score CVSS
+
+Certains types de résultats n'ont pas de score CVSS, par exemple `authenticated-response-served-to-unauthenticated-request` ou `cache-control-misconfiguration`. Le rapport terminal les compte dans `Total` mais ne les liste pas, même avec `--show-all-findings`, et les rapports Markdown et HTML ne les listent pas non plus. Consultez-les dans le rapport JSON, YAML, JSONL, SARIF, JUnit ou GitLab. En JSON, leur `severity` est vide et, pour une vulnérabilité trouvée, `extra.severity` contient la sévérité indiquée par le contrôle.
+
+## JSON
+
+Écrivez un rapport JSON structuré dans un fichier, en plus du rapport terminal :
+
+```bash
+cache-detective scan --url https://example.com/ \
+  --output report.json
+```
+
+Le rapport contient un objet `metadata` (titre, outil, version, date de l'analyse, cible et nombre de résultats par sévérité), un objet `coverage` (`run`, `skipped`, `errored`) et un tableau `findings`. Chaque résultat a un `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `remediation`, `references`, `status`, des `tags` et `extra`, dans la mesure où ils s'appliquent à lui. `extra.finding_id` indique le type du résultat. La clé `$schema` pointe vers le JSON Schema du rapport.
+
+Les fichiers et `--report-url` reçoivent toujours le résultat de chaque contrôle, quel que soit `--show-all-findings`. Une vulnérabilité trouvée a le statut `active`, et une vulnérabilité testée mais non trouvée a le statut `mitigated`. Une vulnérabilité qu'aucun contrôle n'a testée, par exemple parce qu'elle nécessite `--aggressive`, n'a aucune entrée. Les comptes par sévérité de `metadata` incluent les entrées `mitigated` : filtrez sur `status` pour compter les vulnérabilités.
+
+## Remédiation
+
+Chaque vulnérabilité trouvée est accompagnée d'une `remediation` : la façon de corriger ce type de résultat, comme ajouter une entrée à la clé de cache, envoyer `Cache-Control: no-store, private` ou corriger `Vary`. Tous les formats la contiennent, sauf SARIF, qui n'a pas de champ prévu pour elle.
+
+## SARIF
+
+```bash
+cache-detective scan --url https://example.com/ \
+  --output report.sarif --output-format sarif
+```
+
+Envoyez le fichier vers le code scanning de GitHub pour voir les résultats dans l'onglet Security : voir [GitHub Actions](/fr/docs/cache-detective/github-actions/).
+
+## Autres formats
+
+`yaml`, `jsonl`, `markdown` et `html` fonctionnent de la même façon, avec `--output-format` pour un fichier ou `--format` pour stdout :
+
+```bash
+# Markdown sur stdout, HTML dans un fichier
+cache-detective scan --url https://example.com/ \
+  --format markdown --output report.html --output-format html > report.md
+```
+
+## Envoyer le rapport à un point de terminaison
+
+`--report-url` envoie le rapport en POST à un point de terminaison HTTP, comme un tableau de bord ou un webhook de ticketing, au format `--report-format` (par défaut `json`). Ajoutez des en-têtes avec `--report-header` (répétable) :
+
+```bash
+cache-detective scan --url https://example.com/ \
+  --report-url https://reports.example.com/ingest \
+  --report-header "Authorization=Bearer $REPORT_TOKEN"
+```
+
+## Codes de sortie et intégration CI/CD
+
+`cache-detective scan` se termine avec le code `1` quand un contrôle ne peut pas s'exécuter (erreur réseau, délai dépassé, etc.) et `0` sinon : les résultats sont rapportés mais ne changent pas le code de sortie. Pour faire échouer une étape CI/CD sur des résultats, évaluez les résultats actifs du rapport JSON, en écartant les notes `info` comme l'absence d'en-tête d'état du cache :
+
+```bash
+cache-detective scan --url https://staging.example.com/ --output report.json --quiet
+jq -e '[.findings[] | select(.status == "active" and .severity != "info")] | length == 0' report.json
+```
+
+Pour n'échouer que lorsque le comportement du cache a changé, comparez deux analyses avec [`diff`](/fr/docs/cache-detective/reference/cli/diff/), qui se termine avec le code `1` quand un résultat apparaît ou voit sa sévérité augmenter au niveau de `--fail-on` ou au-dessus. Pour exiger des en-têtes de cache, utilisez [`assert`](/fr/docs/cache-detective/reference/cli/assert/).
+
+Voir [codes de sortie](/fr/docs/cache-detective/reference/cli/scan/#codes-de-sortie).

@@ -24,7 +24,7 @@ cache-detective --help
 cache-detective --version
 ```
 
-`scan` termina con `0` si tiene éxito (incluso cuando se notifican hallazgos; consulta [`scan`](/es/docs/cache-detective/reference/cli/scan/#códigos-de-salida)) y con un valor distinto de cero si se produce un error de escaneo o de generación del informe. `diff` termina con un valor distinto de cero cuando se han añadido hallazgos o ha cambiado su severidad entre los dos escaneos.
+`scan` termina con `0` si tiene éxito (incluso cuando se notifican hallazgos; consulta [`scan`](/es/docs/cache-detective/reference/cli/scan/#códigos-de-salida)) y con un valor distinto de cero si se produce un error de escaneo o de generación del informe. `diff` termina con `1` cuando un hallazgo aparece o sube de severidad hasta el nivel de `--fail-on` o por encima, y `assert` termina con `1` cuando una regla falla.
 
 ## Opciones globales
 

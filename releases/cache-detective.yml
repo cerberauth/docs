@@ -4,4 +4,29 @@ repo: cerberauth/cache-detective
 docs:
   - cache-detective
 since: 2026-12-16
-releases: {}
+releases:
+  v0.3.1:
+    published: 2026-12-21T17:14:59Z
+    status: documented
+    docs:
+      - cache-detective/docker.mdx
+      - cache-detective/first-scan.mdx
+      - cache-detective/getting-started.mdx
+      - cache-detective/github-actions.mdx
+      - cache-detective/guides/_meta.yml
+      - cache-detective/guides/crawl-a-site.mdx
+      - cache-detective/guides/detect-cache-config-drift.mdx
+      - cache-detective/guides/index.mdx
+      - cache-detective/guides/test-cache-poisoning.mdx
+      - cache-detective/index.mdx
+      - cache-detective/installation.mdx
+      - cache-detective/reference/_meta.yml
+      - cache-detective/reference/cli/_meta.yml
+      - cache-detective/reference/cli/assert.mdx
+      - cache-detective/reference/cli/catalog.mdx
+      - cache-detective/reference/cli/diff.mdx
+      - cache-detective/reference/cli/index.mdx
+      - cache-detective/reference/cli/scan.mdx
+      - cache-detective/reference/output-formats.mdx
+      - cache-detective/vulnerabilities.mdx
+    pr: 19

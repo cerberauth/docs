@@ -1,0 +1,26 @@
+---
+title: Guides
+description: Guides orientés tâches pour Cache Detective.
+sidebar:
+  order: 0
+---
+
+import { CardGrid, LinkCard } from '@/components/docs'
+
+<CardGrid>
+  <LinkCard
+    title="Crawler et analyser un site entier"
+    description="Établir la liste des ressources d'une analyse à partir d'une seule URL, d'un fichier de liste, d'un sitemap, d'un import .har ou d'un crawl de même origine."
+    href="/fr/docs/cache-detective/guides/crawl-a-site/"
+  />
+  <LinkCard
+    title="Détecter une dérive de la configuration du cache"
+    description="Utiliser la sortie JSON de scan et la commande diff pour détecter les régressions du comportement du cache entre deux déploiements."
+    href="/fr/docs/cache-detective/guides/detect-cache-config-drift/"
+  />
+  <LinkCard
+    title="Tester l'empoisonnement et la tromperie de cache"
+    description="Lancer les contrôles agressifs de cache-detective contre une cible en production et interpréter les résultats."
+    href="/fr/docs/cache-detective/guides/test-cache-poisoning/"
+  />
+</CardGrid>

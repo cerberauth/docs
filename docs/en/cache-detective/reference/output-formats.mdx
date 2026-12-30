@@ -1,11 +1,11 @@
 ---
 title: Output Formats
-description: Reference for Cache Detective's terminal, JSON, YAML, JSONL, SARIF, Markdown and HTML report formats and CI/CD integration.
+description: Reference for Cache Detective's terminal, JSON, YAML, JSONL, SARIF, Markdown, HTML, JUnit and GitLab report formats and CI/CD integration.
 sidebar:
   order: 2
 ---
 
-Cache Detective supports seven report formats: `terminal` (default), `json`, `yaml`, `jsonl`, `sarif`, `markdown` and `html`. Use `--format` to select the format printed on stdout, `--output` and `--output-format` to also write the report to a file, and `--report-url` to send it to an HTTP endpoint.
+Cache Detective supports nine report formats: `terminal` (default), `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `junit` and `gitlab`. Use `--format` to select the format printed on stdout, `--output` and `--output-format` to also write the report to a file, and `--report-url` to send it to an HTTP endpoint.
 
 | Format | Use it for |
 |--------|------------|
@@ -16,6 +16,8 @@ Cache Detective supports seven report formats: `terminal` (default), `json`, `ya
 | `sarif` | GitHub code scanning and other SARIF viewers |
 | `markdown` | Pull request comments, job summaries and wikis |
 | `html` | A standalone report to share |
+| `junit` | CI systems that display test results |
+| `gitlab` | GitLab security reports (DAST) |
 
 ## Terminal (Default)
 
@@ -24,9 +26,13 @@ The terminal format prints a human-readable report, in four parts:
 - **Header**: the target, the tool version and the scan date.
 - **Summary**: the number of findings by risk level, Critical / High / Medium / Low / Info.
 - **Errors / Coverage**: how many checks ran, were skipped or failed.
-- **Findings**: grouped by risk level, each with its CWE, CVSS 4.0 score and vector, OWASP category, status, tags, evidence, description and references.
+- **Findings**: grouped by risk level, each with its CWE, CVSS 4.0 score and vector, OWASP category, status, tags, evidence, description, remediation and references.
 
 Only vulnerable findings are shown: add `--show-all-findings` to show every check result. `--no-color` disables the colors and `--quiet` hides the report, for example when only a file is needed.
+
+### Findings without a CVSS score
+
+Some finding types have no CVSS score, for example `authenticated-response-served-to-unauthenticated-request` or `cache-control-misconfiguration`. The terminal report counts them in `Total` but doesn't list them, even with `--show-all-findings`, and the Markdown and HTML reports don't list them either. Read them in the JSON, YAML, JSONL, SARIF, JUnit or GitLab report. In JSON, their `severity` is empty, and for a vulnerability found `extra.severity` holds the severity the check reported.
 
 ## JSON
 
@@ -37,9 +43,13 @@ cache-detective scan --url https://example.com/ \
   --output report.json
 ```
 
-The report has a `metadata` object (title, tool, version, scan date, target and number of findings by severity), a `coverage` object (`run`, `skipped`, `errored`) and a `findings` array. Each finding has an `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` and `tags`. The `$schema` key points to the JSON Schema of the report.
+The report has a `metadata` object (title, tool, version, scan date, target and number of findings by severity), a `coverage` object (`run`, `skipped`, `errored`) and a `findings` array. Each finding has an `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `remediation`, `references`, `status`, `tags` and `extra`, as far as they apply to it. `extra.finding_id` names the type of the finding. The `$schema` key points to the JSON Schema of the report.
 
-Files and `--report-url` always receive every check result, whatever `--show-all-findings`. A vulnerability found has the `active` status, and a vulnerability the scan tested without finding it has the `mitigated` status.
+Files and `--report-url` always receive every check result, whatever `--show-all-findings`. A vulnerability found has the `active` status, and a vulnerability the scan tested without finding it has the `mitigated` status. A vulnerability no check tested, for example because it needs `--aggressive`, has no entry. The severity counts of `metadata` include the `mitigated` entries: filter on `status` to count vulnerabilities.
+
+## Remediation
+
+Each vulnerability found comes with a `remediation`: how to fix that type of finding, such as adding an input to the cache key, sending `Cache-Control: no-store, private` or fixing `Vary`. Every format has it except SARIF, which has no field for it.
 
 ## SARIF
 
@@ -72,13 +82,13 @@ cache-detective scan --url https://example.com/ \
 
 ## Exit Codes and CI/CD Integration
 
-`cache-detective scan` exits `1` when a check fails to run (network error, timeout, ...) and `0` otherwise: findings are reported but do not change the exit code. To fail a CI/CD step on findings, assert on the active findings of the JSON report:
+`cache-detective scan` exits `1` when a check fails to run (network error, timeout, ...) and `0` otherwise: findings are reported but do not change the exit code. To fail a CI/CD step on findings, assert on the active findings of the JSON report, leaving out the `info` notes such as a missing cache-status header:
 
 ```bash
 cache-detective scan --url https://staging.example.com/ --output report.json --quiet
-jq -e '[.findings[] | select(.status == "active")] | length == 0' report.json
+jq -e '[.findings[] | select(.status == "active" and .severity != "info")] | length == 0' report.json
 ```
 
-To fail only when the cache behavior changed, compare two scans with [`diff`](/docs/cache-detective/reference/cli/diff/), which exits `1` when findings were added or changed severity.
+To fail only when the cache behavior changed, compare two scans with [`diff`](/docs/cache-detective/reference/cli/diff/), which exits `1` when a finding appears or rises in severity at or above `--fail-on`. To require caching headers, use [`assert`](/docs/cache-detective/reference/cli/assert/).
 
 See [exit codes](/docs/cache-detective/reference/cli/scan/#exit-codes).

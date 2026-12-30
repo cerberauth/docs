@@ -25,18 +25,22 @@ Exactly one of these must be set:
 |---|---|
 | `--url` | Single target URL to scan |
 | `--list` | Path to a newline-delimited list of URLs (`#`-prefixed lines are comments) |
-| `--sitemap` | URL of a `sitemap.xml` to scan (flat `<urlset>` only, not `<sitemapindex>`) |
-| `--har` | Path to a `.har` file to import GET/HEAD requests from |
-| `--crawl` | Crawl same-origin links starting from `--url` instead of scanning it alone |
-| `--crawl-delay` | Delay between page fetches during `--crawl` |
-| `--har-replay-headers` | Replay each `--har` entry's recorded request headers and cookies (including any session tokens in the capture); explicit `--header`/`--cookie`/`--bearer` still override them by name |
-| `--rate-limit` | Maximum probe requests per second across all concurrent resources (0 = unlimited) |
+| `--sitemap` | URL of a `sitemap.xml` to scan. Sitemap indexes are followed and `.xml.gz` sitemaps decompressed |
+| `--har` | Path to a `.har` file to import GET/HEAD requests from, each replayed with its recorded method |
 
-### Crawl-specific flags
+`--url` and `--har` each have an option:
+
+| Flag | Description |
+|---|---|
+| `--crawl` | Crawl same-origin links starting from `--url` instead of scanning it alone |
+| `--har-replay-headers` | Replay each `--har` entry's recorded request headers and cookies (including any session tokens in the capture); explicit `--header`/`--cookie`/`--bearer` still override them by name |
+
+### Crawl and sitemap flags
 
 | Flag | Default | Description |
 |---|---|---|
-| `--path-prefix` | *(none)* | Restrict `--crawl` to URLs under this path prefix |
+| `--crawl-delay` | `0` | Delay between page fetches during `--crawl` |
+| `--path-prefix` | *(none)* | Restrict `--crawl` and `--sitemap` to URLs under this path prefix |
 | `--max-pages` | `50` | Maximum pages to discover with `--crawl` |
 | `--respect-robots` | `true` | Honor `robots.txt` `Disallow` rules for `*` during `--crawl` |
 
@@ -58,8 +62,9 @@ cache-detective scan --url https://example.com/ --crawl --path-prefix /blog --ma
 | `--requests` | `3` | Probe requests issued per resource for live cache-state detection |
 | `--interval` | `500ms` | Delay between consecutive probe requests to the same resource |
 | `--timeout` | `15s` | Per-request timeout |
+| `--rate-limit` | `0` | Maximum probe requests per second across all concurrent resources (`0` = unlimited) |
 | `--stale-window-max-wait` | `30s` | Maximum time to wait for a resource to enter its declared stale-while-revalidate window before giving up on actively confirming it |
-| `--budget` | `0` | Maximum number of requests the scan may send, cheapest and most useful checks first (`0` = unlimited) |
+| `--budget` | `0` | Request budget of the scan, spent on the cheapest and most useful checks first (`0` = unlimited). See [Request budget](#request-budget) |
 | `--max-concurrency` | number of CPUs | Maximum concurrent checks |
 | `--max-resource-concurrency` | number of CPUs | Maximum concurrent resources per check |
 
@@ -69,6 +74,10 @@ cache-detective scan --url https://example.com/account \
   --cookie "session=abc123" \
   --header "X-Api-Version=2"
 ```
+
+### Request budget
+
+`--budget` leaves checks out, based on the number of requests each one is expected to make. It is not a hard limit: the checks that other checks depend on always run, and a check can make more requests than expected, so a scan can send more requests than its budget. The checks left out are counted as skipped, and what they test is reported as not tested.
 
 ### Per-target auth profiles
 
@@ -99,12 +108,12 @@ cache-detective scan --list urls.txt --auth-profiles auth-profiles.json
 | Flag | Default | Description |
 |---|---|---|
 | `--aggressive` | `false` | Enable cache poisoning/deception probing |
-| `--max-aggressive-requests` | `10` | Hard cap on extra probe requests per resource for `--aggressive` checks (and the read-only vary-key check), even with `--aggressive` set |
+| `--max-aggressive-requests` | `10` | Hard cap on extra probe requests per resource for `--aggressive` checks (and the read-only vary-key check), even with `--aggressive` set. The cache-key-explosion check needs at least `21` |
 | `--cache-buster-mode` | `query` | How `--aggressive` checks isolate poison/confirm requests from the resource's real cache entry: `query`, `header`, or `both` |
 | `--cache-buster-param` | `cd_cachebuster` | Query parameter name used in `query`/`both` cache-buster mode |
 | `--cache-buster-header` | `X-Cache-Detective-Buster` | Request header name used in `header`/`both` cache-buster mode |
 | `--unkeyed-wordlist` | *(none)* | Path to a newline-delimited wordlist of extra candidate names to supplement the bundled header/cookie/query-parameter unkeyed-input mining wordlists |
-| `--enable-smuggling` | `false` | Additionally enable the [request-smuggling/desync](/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/) probe — requires `--aggressive` too; higher blast-radius than the rest of §5, so it stays off by default even under `--aggressive` |
+| `--enable-smuggling` | `false` | Additionally enable the [request-smuggling/desync](/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/) probe — requires `--aggressive` too; higher blast-radius than the other aggressive checks, so it stays off by default even under `--aggressive` |
 
 ```sh
 cache-detective scan --url https://staging.example.com/ --aggressive
@@ -130,7 +139,7 @@ cache-detective scan --url https://staging.example.com/ --aggressive --cache-bus
 
 ### Unkeyed-input mining wordlist
 
-The unkeyed-header-injection check (§5) mines each of three input surfaces — headers, cookies, and query parameters — against a bundled default wordlist per surface. `--unkeyed-wordlist` supplements all three with app-specific candidate names of your own, e.g. an internal feature-flag cookie or an API-gateway routing header the bundled lists don't cover:
+The unkeyed-header-injection check mines each of three input surfaces — headers, cookies, and query parameters — against a bundled default wordlist per surface. `--unkeyed-wordlist` supplements all three with app-specific candidate names of your own, e.g. an internal feature-flag cookie or an API-gateway routing header the bundled lists don't cover:
 
 ```txt title="wordlist.txt"
 # blank lines and "#" comments are ignored
@@ -166,6 +175,8 @@ cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-w
 cache-detective scan --url https://example.com/ --output-format json --output report.json --quiet
 ```
 
+Every vulnerability found carries a remediation, in every format except SARIF. The checks that need `--aggressive` or `--enable-smuggling` are counted as skipped in the coverage of the report. See [Output Formats](/docs/cache-detective/reference/output-formats/) for the formats and their differences.
+
 ## Exit codes
 
-`scan` exits `1` if any check itself failed to execute (network errors, timeouts, ...) and `0` otherwise — findings are reported but don't affect the exit code on their own. To gate a build on specific findings, parse the JSON output (see the [GitHub Actions guide](/docs/cache-detective/github-actions/#fail-the-build-on-a-specific-finding)) or use [`diff`](/docs/cache-detective/reference/cli/diff/) to detect drift against a baseline.
+`scan` exits `1` if any check itself failed to execute (network errors, timeouts, ...) and `0` otherwise — findings are reported but don't affect the exit code on their own. To gate a build on specific findings, parse the JSON output (see the [GitHub Actions guide](/docs/cache-detective/github-actions/#fail-the-build-on-a-specific-finding)) or use [`diff`](/docs/cache-detective/reference/cli/diff/) to detect drift against a baseline, or [`assert`](/docs/cache-detective/reference/cli/assert/) to require caching headers.

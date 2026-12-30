@@ -1,0 +1,35 @@
+---
+title: Référence de la CLI
+description: Vue d'ensemble de toutes les commandes de la CLI cache-detective.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid } from '@/components/docs';
+
+La CLI `cache-detective` a quatre commandes : `scan` pour analyser une ou plusieurs URL, `diff` pour comparer deux analyses dans le temps, `assert` pour contrôler des en-têtes de réponse à partir d'un fichier de règles, et `catalog` pour parcourir les contrôles et les résultats.
+
+<CardGrid>
+  <LinkCard title="scan" description="Analyser la cacheabilité et le comportement du cache en temps réel d'une ou plusieurs URL." href="/fr/docs/cache-detective/reference/cli/scan/" />
+  <LinkCard title="diff" description="Comparer deux analyses JSON pour détecter une dérive de la configuration du cache." href="/fr/docs/cache-detective/reference/cli/diff/" />
+  <LinkCard title="assert" description="Contrôler des en-têtes de réponse à partir des règles d'un fichier." href="/fr/docs/cache-detective/reference/cli/assert/" />
+  <LinkCard title="catalog" description="Parcourir les contrôles et les résultats hors ligne." href="/fr/docs/cache-detective/reference/cli/catalog/" />
+</CardGrid>
+
+## Utilisation globale
+
+```sh
+cache-detective <command> [flags]
+cache-detective --help
+cache-detective --version
+```
+
+`scan` se termine avec le code `0` en cas de succès (même quand des résultats sont rapportés : voir [`scan`](/fr/docs/cache-detective/reference/cli/scan/#codes-de-sortie)) et avec un code non nul en cas d'erreur d'analyse ou de génération du rapport. `diff` se termine avec le code `1` quand un résultat apparaît ou voit sa sévérité augmenter au niveau de `--fail-on` ou au-dessus, et `assert` avec le code `1` quand une règle échoue.
+
+## Options globales
+
+| Option | Description |
+|---|---|
+| `--sqa-opt-out` | Désactive les statistiques d'utilisation anonymes et les rapports de plantage |
+| `-h, --help` | Affiche l'aide d'une commande |
+| `-v, --version` | Affiche la version et quitte |

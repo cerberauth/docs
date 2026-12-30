@@ -24,7 +24,7 @@ cache-detective --help
 cache-detective --version
 ```
 
-`scan` exits `0` on success (even when findings were reported — see [`scan`](/docs/cache-detective/reference/cli/scan/#exit-codes)) and non-zero on a scan/reporting error. `diff` exits non-zero when findings were added or changed severity between the two scans.
+`scan` exits `0` on success (even when findings were reported — see [`scan`](/docs/cache-detective/reference/cli/scan/#exit-codes)) and non-zero on a scan/reporting error. `diff` exits `1` when a finding appears or rises in severity at or above its `--fail-on` level, and `assert` exits `1` when a rule fails.
 
 ## Global flags
 

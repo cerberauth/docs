@@ -1,0 +1,128 @@
+---
+title: Votre première analyse
+description: Lancez votre première analyse de cache HTTP et de CDN en moins d'une minute avec cache-detective scan.
+sidebar:
+  order: 4
+---
+
+import { Aside, CardGrid, LinkCard } from '@/components/docs'
+
+Le moyen le plus rapide d'essayer Cache Detective est `cache-detective scan --url`. Pointez-le vers une page servie à travers votre CDN ou votre reverse proxy : il commence immédiatement à analyser la façon dont la réponse est mise en cache.
+
+## Analyse de base
+
+```bash
+cache-detective scan --url https://example.com/
+```
+
+C'est tout. Cache Detective envoie quelques requêtes à l'URL, lit les en-têtes de cache et l'état du cache en temps réel, identifie le CDN et affiche un rapport. Aucun des contrôles par défaut n'écrit dans le cache.
+
+## Analyser une page authentifiée
+
+Le contenu propre à un utilisateur ne doit jamais être stocké par un cache partagé. Transmettez des identifiants pour que les requêtes accèdent à la page comme le ferait un utilisateur connecté :
+
+```bash
+cache-detective scan --url https://example.com/account \
+  --bearer "$TOKEN" \
+  --cookie "session=abc123"
+```
+
+## Rechercher l'empoisonnement et la tromperie de cache
+
+Les contrôles d'empoisonnement et de tromperie de cache confirment un résultat en déposant du contenu dans le cache partagé : ils ne s'exécutent donc qu'avec `--aggressive` :
+
+```bash
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+<Aside type="caution">
+  N'exécutez des analyses `--aggressive` que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite. Voir [Tester l'empoisonnement et la tromperie de cache](/fr/docs/cache-detective/guides/test-cache-poisoning/).
+</Aside>
+
+## Lire le rapport
+
+Une fois l'analyse terminée, Cache Detective affiche un rapport comme celui-ci :
+
+```
+Cache Behavior Scan
+────────────────────────────────────────────────────────────
+
+  Target:     https://example.com/account
+  Tool:       cache-detective 0.3.1
+  Scan date:  2026-12-29T17:44:54Z
+
+SUMMARY
+──────────────────────────────
+  CRITICAL     0
+  HIGH         1
+  MEDIUM       0
+  LOW          0
+  INFO         0
+──────────────────────────────
+  Total        1
+
+ERRORS / COVERAGE
+──────────────────────────────
+  Coverage:  9 run, 14 skipped, 0 errored
+
+HIGH FINDINGS (1)
+────────────────────────────────────────────────────────────
+  ■  Authenticated response marked cacheable
+    URL:        https://example.com/account
+    CWE:        CWE-524
+    CVSS 4.0:   8.8  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N
+    OWASP:      API1:2023
+    Status:     active
+    Tags:       caching
+    Evidence:   evidence=max-age=3600
+
+    Description
+      the request carried credentials (bearer token or cookie) and the
+      response is cacheable but carries none of the RFC 9111 §3.5 opt-in
+      directives (must-revalidate, public, s-maxage) — a shared cache/CDN in
+      front of the origin may store and serve it to other users
+
+    Remediation
+      Send `Cache-Control: no-store, private` on every response that depends
+      on the Authorization header or a session cookie, or add `Vary:
+      Authorization, Cookie` so the cache never shares it across users.
+
+    References
+      https://www.cerberauth.com/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/authenticated-response-cacheable/
+```
+
+Les 14 contrôles ignorés sont ceux qui ne s'exécutent qu'avec `--aggressive` : ce qu'ils testent est rapporté comme non testé, et non comme conforme.
+
+| Champ | Signification |
+|--------|---------------|
+| **Title** | Le problème trouvé, regroupé par niveau de risque : Critical / High / Medium / Low / Info |
+| **URL** | La ressource concernée par le résultat |
+| **CWE** | La faiblesse CWE du problème |
+| **CVSS** | Score CVSS 4.0 de 0.0 à 10.0, et son vecteur |
+| **OWASP** | La catégorie du Top 10 OWASP |
+| **Description** | Une courte description du résultat |
+| **Remediation** | Comment corriger ce type de résultat |
+| **References** | La page du catalogue de vulnérabilités qui le traite |
+
+<Aside type="tip">
+Le résumé en haut du rapport compte les résultats par niveau de risque. Commencez par là pour savoir rapidement si la configuration du cache présente des problèmes critiques.
+</Aside>
+
+<Aside type="caution">
+  Les résultats sans score CVSS sont comptés dans `Total`, mais ne sont pas listés dans le rapport terminal. Consultez-les dans le [rapport JSON](/fr/docs/cache-detective/reference/output-formats/#résultats-sans-score-cvss).
+</Aside>
+
+## Aucun résultat ?
+
+Une analyse sans résultat signifie que Cache Detective n'a trouvé aucun des problèmes qu'il teste. C'est bon signe, mais ce n'est pas une garantie : Cache Detective teste un ensemble précis de [vulnérabilités connues](/fr/docs/cache-detective/vulnerabilities/). Analysez les pages authentifiées avec des identifiants, et utilisez `--aggressive` sur un environnement de préproduction pour couvrir l'empoisonnement et la tromperie de cache.
+
+`cache-detective scan` se termine avec le code `0` même quand il rapporte des résultats, et `1` quand un contrôle ne peut pas s'exécuter. Voir la [référence de la CLI](/fr/docs/cache-detective/reference/cli/scan/#codes-de-sortie).
+
+## Prochaines étapes
+
+<CardGrid>
+  <LinkCard title="GitHub Actions" href="/fr/docs/cache-detective/github-actions/" description="Automatiser les analyses à chaque pull request." />
+  <LinkCard title="Formats de sortie" href="/fr/docs/cache-detective/reference/output-formats/" description="Exporter les résultats en JSON, SARIF et plus." />
+  <LinkCard title="Référence de la CLI" href="/fr/docs/cache-detective/reference/cli/" description="Toutes les options d'analyse et leurs valeurs par défaut." />
+  <LinkCard title="Vulnérabilités" href="/fr/docs/cache-detective/vulnerabilities/" description="Toutes les vulnérabilités que recherche Cache Detective." />
+</CardGrid>

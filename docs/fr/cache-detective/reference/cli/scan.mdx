@@ -1,0 +1,182 @@
+---
+title: scan
+description: Analyse la cacheabilité et le comportement du cache en temps réel d'une ou plusieurs URL.
+sidebar:
+  order: 2
+---
+
+import { Aside } from '@/components/docs';
+
+Sonde une ou plusieurs URL pour déterminer si chaque réponse est cacheable selon la sémantique HTTP (RFC 9111), si elle est réellement mise en cache, et comment le CDN ou le reverse proxy placé devant gère la clé de cache.
+
+## Utilisation
+
+```sh
+cache-detective scan --url <url> [flags]
+cache-detective scan --list <file> | --sitemap <url> | --har <file> [flags]
+cache-detective scan --url <url> --crawl [flags]
+```
+
+## Sélection des ressources
+
+Exactement une de ces options doit être définie :
+
+| Option | Description |
+|---|---|
+| `--url` | Une seule URL cible à analyser |
+| `--list` | Chemin d'une liste d'URL, une par ligne (les lignes commençant par `#` sont des commentaires) |
+| `--sitemap` | URL d'un `sitemap.xml` à analyser. Les index de sitemaps sont suivis et les sitemaps `.xml.gz` décompressés |
+| `--har` | Chemin d'un fichier `.har` dont importer les requêtes GET/HEAD, chacune rejouée avec sa méthode d'origine |
+
+`--url` et `--har` ont chacune une option :
+
+| Option | Description |
+|---|---|
+| `--crawl` | Crawle les liens de même origine à partir de `--url` au lieu d'analyser cette seule URL |
+| `--har-replay-headers` | Rejoue les en-têtes et cookies de requête enregistrés dans chaque entrée de `--har` (y compris les jetons de session de la capture) ; les `--header`/`--cookie`/`--bearer` explicites restent prioritaires, par nom |
+
+### Options du crawl et du sitemap
+
+| Option | Par défaut | Description |
+|---|---|---|
+| `--crawl-delay` | `0` | Délai entre les téléchargements de pages pendant `--crawl` |
+| `--path-prefix` | *(aucun)* | Restreint `--crawl` et `--sitemap` aux URL situées sous ce préfixe de chemin |
+| `--max-pages` | `50` | Nombre maximal de pages découvertes avec `--crawl` |
+| `--respect-robots` | `true` | Respecte les règles `Disallow` de `robots.txt` pour `*` pendant `--crawl` |
+
+```sh
+cache-detective scan --url https://example.com/ --crawl --path-prefix /blog --max-pages 100
+```
+
+## Configuration des requêtes
+
+| Option | Par défaut | Description |
+|---|---|---|
+| `--method` | `GET` | Méthode HTTP à tester |
+| `--header` | *(aucun)* | En-tête de requête personnalisé `"Name=Value"` (répétable) |
+| `--cookie` | *(aucun)* | Cookie `"name=value"` envoyé avec chaque requête (répétable) |
+| `--bearer` | *(aucun)* | Bearer token pour les tests de cache authentifiés |
+| `--auth-profiles` | *(aucun)* | Chemin d'un fichier JSON associant chaque origine cible (`scheme://host[:port]`) à ses en-têtes, cookies et bearer token, prioritaires sur `--header`/`--cookie`/`--bearer` pour les ressources correspondantes |
+| `--max-retries` | `0` | Nombre maximal de nouvelles tentatives par requête de sonde en cas d'échec transitoire (`0` = aucune) |
+| `--retry-delay` | `500ms` | Délai de base entre les tentatives (augmente avec le backoff et respecte `Retry-After`) |
+| `--requests` | `3` | Nombre de requêtes de sonde envoyées par ressource pour détecter l'état du cache en temps réel |
+| `--interval` | `500ms` | Délai entre les requêtes de sonde successives vers une même ressource |
+| `--timeout` | `15s` | Délai d'expiration par requête |
+| `--rate-limit` | `0` | Nombre maximal de requêtes de sonde par seconde, toutes ressources concurrentes confondues (`0` = illimité) |
+| `--stale-window-max-wait` | `30s` | Durée maximale d'attente pour qu'une ressource entre dans sa fenêtre stale-while-revalidate déclarée avant de renoncer à la confirmer activement |
+| `--budget` | `0` | Budget de requêtes de l'analyse, consacré d'abord aux contrôles les moins coûteux et les plus utiles (`0` = illimité). Voir [Budget de requêtes](#budget-de-requêtes) |
+| `--max-concurrency` | nombre de CPU | Nombre maximal de contrôles concurrents |
+| `--max-resource-concurrency` | nombre de CPU | Nombre maximal de ressources concurrentes par contrôle |
+
+```sh
+cache-detective scan --url https://example.com/account \
+  --bearer "$TOKEN" \
+  --cookie "session=abc123" \
+  --header "X-Api-Version=2"
+```
+
+### Budget de requêtes
+
+`--budget` écarte des contrôles en fonction du nombre de requêtes que chacun est censé envoyer. Ce n'est pas une limite stricte : les contrôles dont d'autres dépendent s'exécutent toujours, et un contrôle peut envoyer plus de requêtes que prévu, si bien qu'une analyse peut dépasser son budget. Les contrôles écartés sont comptés comme ignorés, et ce qu'ils testent est rapporté comme non testé.
+
+### Profils d'authentification par cible
+
+`--header`, `--cookie` et `--bearer` appliquent les mêmes identifiants à toutes les ressources de l'analyse. Quand une exécution avec `--list`, `--sitemap`, `--har` ou `--crawl` couvre plusieurs hôtes qui nécessitent chacun des identifiants différents, utilisez plutôt `--auth-profiles` : un fichier JSON qui associe l'origine de chaque cible à ses propres en-têtes, cookies et/ou bearer token. Une ressource dont l'origine n'a pas d'entrée correspondante se rabat sur `--header`/`--cookie`/`--bearer`.
+
+```json title="auth-profiles.json"
+{
+  "https://api.example.com": {
+    "bearer": "eyJhbGciOi...",
+    "headers": { "X-Api-Version": ["2"] }
+  },
+  "https://admin.example.com": {
+    "cookies": { "session": "abc123" }
+  }
+}
+```
+
+```sh
+cache-detective scan --list urls.txt --auth-profiles auth-profiles.json
+```
+
+## Tests de sécurité
+
+<Aside type="caution">
+  `--aggressive` recherche l'empoisonnement et la tromperie de cache : un résultat positif signifie que la sonde vient de démontrer qu'elle peut déposer du contenu dans un cache partagé que d'autres utilisateurs peuvent recevoir. Ne l'exécutez que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+| Option | Par défaut | Description |
+|---|---|---|
+| `--aggressive` | `false` | Active les sondes d'empoisonnement et de tromperie de cache |
+| `--max-aggressive-requests` | `10` | Plafond strict de requêtes de sonde supplémentaires par ressource pour les contrôles de `--aggressive` (et pour le contrôle en lecture seule de la clé vary), même avec `--aggressive`. Le contrôle d'explosion de clés de cache en nécessite au moins `21` |
+| `--cache-buster-mode` | `query` | Comment les contrôles de `--aggressive` isolent les requêtes d'empoisonnement et de confirmation de l'entrée de cache réelle de la ressource : `query`, `header` ou `both` |
+| `--cache-buster-param` | `cd_cachebuster` | Nom du paramètre de requête utilisé dans le mode de cache-buster `query`/`both` |
+| `--cache-buster-header` | `X-Cache-Detective-Buster` | Nom de l'en-tête de requête utilisé dans le mode de cache-buster `header`/`both` |
+| `--unkeyed-wordlist` | *(aucun)* | Chemin d'une liste de noms candidats supplémentaires, un par ligne, qui complète les listes de mots fournies (en-têtes, cookies, paramètres de requête) pour la recherche d'entrées hors clé |
+| `--enable-smuggling` | `false` | Active en plus la sonde de [request smuggling / désynchronisation](/fr/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/) ; nécessite aussi `--aggressive`. Son rayon d'impact est plus large que celui des autres contrôles agressifs, elle reste donc désactivée par défaut même avec `--aggressive` |
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive
+```
+
+`--aggressive` conditionne aussi la [confirmation de stale-if-error](/fr/docs/security-testing/vulnerabilities/cwe-16-configuration/stale-directives-not-honored/), car la confirmer implique de demander à l'origine de simuler une panne.
+
+`--enable-smuggling` est une seconde activation, en plus de `--aggressive`, pour le [module de request smuggling / désynchronisation](/fr/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/request-smuggling/) :
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --enable-smuggling
+```
+
+### Isolation par cache-buster
+
+Chaque contrôle qui réécrit un contenu contrôlé par l'attaquant ou une réponse d'erreur via la propre URL de la ressource (injection par en-tête hors clé, mise en cache des réponses d'erreur, response splitting, CPDoS) envoie sa paire de requêtes, empoisonnement puis confirmation, vers une URL ou un en-tête isolé par un cache-buster au lieu de l'URL ordinaire de la ressource : un nouveau jeton aléatoire à chaque tentative, réutilisé pour la requête d'empoisonnement et pour sa confirmation. Le contrôle peut ainsi confirmer qu'un cache partagé rejoue réellement ce qu'il vient de déposer, sans jamais empoisonner l'entrée de cache que lirait la requête ordinaire d'un vrai visiteur vers cette URL.
+
+Si le cache d'une cible normalise ou retire une forme de cache-buster (par exemple, ignore les paramètres de requête non reconnus), passez à l'autre :
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --cache-buster-mode header
+```
+
+### Liste de mots pour les entrées hors clé
+
+Le contrôle d'injection par en-tête hors clé explore trois surfaces d'entrée (en-têtes, cookies et paramètres de requête), chacune avec une liste de mots par défaut fournie. `--unkeyed-wordlist` complète les trois avec des candidats propres à votre application, par exemple un cookie interne de feature flag ou un en-tête de routage d'une passerelle d'API que les listes fournies ne couvrent pas :
+
+```txt title="wordlist.txt"
+# les lignes vides et les commentaires "#" sont ignorés
+X-Internal-Route
+feature-flag
+api_version
+```
+
+```sh
+cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-wordlist wordlist.txt
+```
+
+`--max-aggressive-requests` est partagé entre les trois surfaces (les en-têtes sont explorés avant les cookies, puis les paramètres de requête) : explorer toute la liste de mots fournie, et a fortiori une liste personnalisée, peut nécessiter de le porter bien au-delà de sa valeur par défaut de `10`.
+
+## Sortie
+
+`scan` partage ses options de sortie et de rapport avec le reste des CLI de CerberAuth :
+
+| Option | Par défaut | Description |
+|---|---|---|
+| `--format` | `terminal` | Format d'affichage dans le terminal |
+| `--no-color` | `false` | Désactive les couleurs ANSI dans la sortie du terminal |
+| `--quiet` | `false` | Masque l'affichage du rapport dans le terminal |
+| `--output` | *(aucun)* | Chemin d'un fichier dans lequel écrire aussi le rapport |
+| `--output-format` | `json` | Format pour `--output` |
+| `--short-circuit` | `off` | Ignore les contrôles dont les résultats sont déjà trouvés sur la ressource : `off`, `shadow` (exécute tout et enregistre ce qui serait ignoré) ou `on` |
+| `--show-all-findings` | `false` | Affiche tous les résultats sur stdout, pas seulement les actifs |
+| `--report-url` | *(aucun)* | Point de terminaison HTTP auquel envoyer le rapport en POST |
+| `--report-header` | *(aucun)* | En-têtes HTTP supplémentaires pour l'envoi du rapport (`key=value`) |
+| `--report-format` | `json` | Format pour `--report-url` |
+
+```sh
+cache-detective scan --url https://example.com/ --output-format json --output report.json --quiet
+```
+
+Chaque vulnérabilité trouvée est accompagnée d'une remédiation (`remediation`), dans tous les formats sauf SARIF. Les contrôles qui nécessitent `--aggressive` ou `--enable-smuggling` sont comptés comme ignorés dans la couverture du rapport. Voir [Formats de sortie](/fr/docs/cache-detective/reference/output-formats/) pour les formats et leurs différences.
+
+## Codes de sortie
+
+`scan` se termine avec le code `1` si un contrôle n'a pas pu s'exécuter (erreurs réseau, délais dépassés, etc.) et `0` sinon : les résultats sont rapportés mais n'influent pas à eux seuls sur le code de sortie. Pour bloquer un build sur des résultats précis, analysez la sortie JSON (voir le [guide GitHub Actions](/fr/docs/cache-detective/github-actions/#faire-échouer-le-build-sur-un-résultat-précis)), utilisez [`diff`](/fr/docs/cache-detective/reference/cli/diff/) pour détecter une dérive par rapport à une référence, ou [`assert`](/fr/docs/cache-detective/reference/cli/assert/) pour exiger des en-têtes de cache.

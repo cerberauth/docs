@@ -1,0 +1,79 @@
+---
+title: assert
+description: Contrôle les en-têtes de réponse des URL d'un fichier de règles, par exemple que les ressources statiques sont immutable.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs';
+
+Récupère les URL d'un fichier de règles et contrôle leurs en-têtes de réponse, par exemple que les ressources statiques sont `immutable` et que les pages de connexion sont `no-store`. La commande ne suit pas les redirections : chaque règle contrôle la réponse de sa propre URL.
+
+<Aside type="caution">
+  À n'utiliser que sur des systèmes que vous possédez ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+## Utilisation
+
+```sh
+cache-detective assert --rules <rules.yaml> [flags]
+```
+
+## Fichier de règles
+
+```yaml title="rules.yaml"
+base_url: https://example.com        # facultatif, préfixe des URL relatives
+rules:
+  - name: static assets are immutable
+    url: /static/app.js
+    status: 200                       # facultatif
+    expect:
+      Cache-Control:
+        contains: [immutable, max-age=31536000]
+  - name: login is never cached
+    url: /login
+    expect:
+      Cache-Control: {contains: [no-store]}
+      Set-Cookie: {absent: true}
+```
+
+Une attente sur un en-tête peut définir :
+
+- `equals` : la valeur de l'en-tête doit être exactement celle-ci.
+- `contains` : la valeur de l'en-tête doit contenir chacune des chaînes listées (sans tenir compte de la casse).
+- `matches` : la valeur de l'en-tête doit correspondre à cette expression régulière.
+- `absent` : l'en-tête ne doit pas figurer dans la réponse.
+
+Toutes les conditions d'un en-tête doivent être remplies, et un en-tête absent de la réponse fait échouer la règle, sauf si `absent` est défini. Chaque URL est demandée avec `GET`.
+
+## Options
+
+| Option | Par défaut | Description |
+|---|---|---|
+| `--rules` | *(aucun)* | Chemin du fichier de règles YAML |
+| `--base-url` | *(aucun)* | Préfixe des URL relatives des règles, prioritaire sur le `base_url` du fichier de règles |
+| `--header` | *(aucun)* | En-tête de requête personnalisé `"Name=Value"` (répétable) |
+| `--cookie` | *(aucun)* | Cookie `"name=value"` envoyé avec chaque requête (répétable) |
+| `--bearer` | *(aucun)* | Bearer token envoyé avec chaque requête |
+| `--timeout` | `15s` | Délai d'expiration par requête |
+
+## Exemples
+
+Contrôlez un autre environnement avec les mêmes règles :
+
+```sh
+cache-detective assert --rules rules.yaml --base-url https://staging.example.com --bearer "$TOKEN"
+```
+
+```text
+PASS static assets are immutable (https://staging.example.com/static/app.js)
+FAIL login is never cached (https://staging.example.com/login)
+  - Cache-Control is "no-cache", want it to contain "no-store"
+  - Set-Cookie is "session=x", want it absent
+
+1 of 2 rules passed
+```
+
+## Codes de sortie
+
+`assert` se termine avec le code `1` quand une règle échoue ou que son URL ne peut pas être récupérée, et `0` sinon. Il se termine aussi avec le code `1` quand le fichier de règles est absent ou invalide.

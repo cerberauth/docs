@@ -27,20 +27,35 @@ cache-detective diff baseline.json after.json
 Target: https://example.com/ -> https://example.com/
 
 Added (1):
-  + [medium] Undeclared cache-key input: accept-language ()
+  + [medium] Undeclared cache-key input: accept-language (https://example.com/)
 
 Removed (1):
-  - [low] Cacheable response missing validators ()
+  - [low] Cacheable response missing validators (https://example.com/)
 
 Changed severity (0):
 ```
 
-`diff` termina con `1` cuando hay hallazgos **añadidos** o **con distinta severidad**, y con `0` cuando solo se han eliminado hallazgos (o nada ha cambiado), de modo que puede bloquear una compilación sin fallar ante mejoras.
+`diff` termina con `1` cuando un hallazgo **aparece** o **sube de severidad** hasta el nivel de `--fail-on` o por encima, y con `0` en los demás casos, de modo que puede bloquear una compilación sin fallar ante mejoras. El nivel predeterminado es `info`: cualquier hallazgo nuevo la hace fallar. Para fallar solo ante regresiones graves:
+
+```sh
+cache-detective diff --fail-on high baseline.json after.json
+```
 
 ## Integrarlo en CI
 
 Conserva el JSON de cada escaneo como artefacto de compilación y compáralo con el artefacto de la ejecución anterior; consulta el ejemplo completo en la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#detectar-desviaciones-en-la-configuración-de-caché-entre-despliegues).
 
+Para exigir cabeceras de caché concretas, sin referencia previa, usa [`assert`](/es/docs/cache-detective/reference/cli/assert/).
+
 ## Qué se considera "el mismo hallazgo"
 
-Los hallazgos de los dos escaneos se emparejan por `id` (o por `title` cuando una comprobación no lo ha definido), `url` y `parameter`. Las comprobaciones de cache-detective aún no rellenan `url`/`parameter` (de ahí el `()` vacío al final en el ejemplo anterior), así que hoy `diff` no puede distinguir dos hallazgos con el mismo título de una misma comprobación sobre el *mismo recurso*, por ejemplo, un engaño de caché que se activa con más de un sufijo de ruta probado. Un hallazgo cuya *severidad* ha cambiado entre escaneos (por ejemplo, porque una comprobación ha incorporado metadatos CVSS reales o porque la situación subyacente ha empeorado) aparece en "Changed severity" y no como un par de hallazgos, uno añadido y otro eliminado.
+Solo se comparan los hallazgos que un escaneo ha observado: se ignoran los tipos de hallazgo que ha probado sin encontrarlos. Un hallazgo sin puntuación CVSS usa la severidad que ha indicado su comprobación.
+
+Los hallazgos de los dos escaneos se emparejan por `id` (que contiene el título de un hallazgo observado, o bien `title`), `url` y `parameter`. Un hallazgo cuya *severidad* ha cambiado entre escaneos aparece en "Changed severity" y no como un par de hallazgos, uno añadido y otro eliminado.
+
+`url` es el objetivo del escaneo, no la página en la que se observó el hallazgo:
+
+- Compara escaneos del mismo objetivo. Con otra `--url`, u otra ruta del archivo de `--list`, todos los hallazgos parecen nuevos.
+- Con `--list`, `--sitemap`, `--har` o `--crawl`, el mismo hallazgo en varias páginas cuenta una sola vez: `diff` no informa de que se haya extendido a otra página. Para controlar cada página por separado, escanéalas y compáralas una a una.
+
+`diff` tampoco puede distinguir dos hallazgos con el mismo título en una misma página, por ejemplo, un engaño de caché que se activa con más de un sufijo de ruta probado.

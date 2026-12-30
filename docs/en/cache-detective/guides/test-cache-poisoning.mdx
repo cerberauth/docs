@@ -15,11 +15,11 @@ import { Aside } from '@/components/docs';
 cache-detective scan --url https://staging.example.com/ --aggressive
 ```
 
-This enables the checks for [cache poisoning](/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/unkeyed-input-cache-poisoning/) and [cache deception](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/): unkeyed input mining (headers, cookies, query parameters), cache deception, delimiter & normalization mapping, error-response caching, response splitting via cache-key manipulation, and Cache-Poisoned Denial of Service (CPDoS). Every other check (cacheability, live cache state, CDN fingerprinting, cache key & Vary, response consistency) runs regardless of `--aggressive`.
+This enables the checks for [cache poisoning](/docs/security-testing/vulnerabilities/cwe-435-improper-interaction-between-entities/unkeyed-input-cache-poisoning/) and [cache deception](/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/web-cache-deception/): unkeyed input mining (headers, cookies, query parameters) and its exploitation impact, fat GET and parameter cloaking, cache deception (path confusion, delimiters, static-directory path traversal), delimiter & normalization mapping, URL-parser discrepancy poisoning, cache-key path collision and explosion, error-response caching, response splitting via cache-key manipulation, and Cache-Poisoned Denial of Service (CPDoS). [`cache-detective catalog checks`](/docs/cache-detective/reference/cli/catalog/) marks them as `intrusive`. Every other check (cacheability, live cache state, CDN fingerprinting, cache key & Vary, response consistency) runs regardless of `--aggressive`. Without it, the intrusive checks are counted as skipped and what they test is reported as not tested.
 
 ## Cap the request volume
 
-Each aggressive check issues extra requests to the live target. `--max-aggressive-requests` (default `10`) is a hard cap per resource, applied even with `--aggressive` set:
+Each aggressive check issues extra requests to the live target. `--max-aggressive-requests` (default `10`) is a hard cap per resource, applied even with `--aggressive` set. The cache-key explosion check needs at least `21`:
 
 ```sh
 cache-detective scan --url https://staging.example.com/ --aggressive --max-aggressive-requests 4
@@ -62,7 +62,7 @@ See [`scan`'s cache-buster flags](/docs/cache-detective/reference/cli/scan/#cach
 cache-detective scan --url https://staging.example.com/poison --aggressive --show-all-findings
 ```
 
-An **Unkeyed header injection via X-Forwarded-Host** finding means: a marker value sent in that header was reflected into the response, and a completely plain follow-up request received the same poisoned response back. That's proof the header isn't part of the cache key at your CDN/reverse-proxy layer — any attacker who can reach the endpoint can plant arbitrary content for other visitors until the cache entry expires or is purged.
+An **Unkeyed header injection via X-Forwarded-Host** finding means: a marker value sent in that header was reflected into the response, and a completely plain follow-up request received the same poisoned response back. That's proof the header isn't part of the cache key at your CDN/reverse-proxy layer — any attacker who can reach the endpoint can plant arbitrary content for other visitors until the cache entry expires or is purged. The `Remediation` section of the finding tells how to fix it.
 
 ## CI integration
 

@@ -1,0 +1,61 @@
+---
+title: Détecter une dérive de la configuration du cache
+description: Utilisez la sortie JSON de scan et la commande diff pour détecter les régressions du comportement du cache entre deux déploiements.
+---
+
+Un changement de configuration d'un CDN ou d'un reverse proxy, une nouvelle règle en périphérie ou une régression des en-têtes de l'origine peuvent modifier sans bruit le comportement de cache d'un site. `cache-detective scan --output-format json` associé à `cache-detective diff` détecte cette dérive en CI.
+
+## Enregistrer une référence
+
+```sh
+cache-detective scan --url https://example.com/ --output-format json --output baseline.json --quiet
+```
+
+## Analyser à nouveau après un changement
+
+```sh
+cache-detective scan --url https://example.com/ --output-format json --output after.json --quiet
+```
+
+## Comparer
+
+```sh
+cache-detective diff baseline.json after.json
+```
+
+```text
+Target: https://example.com/ -> https://example.com/
+
+Added (1):
+  + [medium] Undeclared cache-key input: accept-language (https://example.com/)
+
+Removed (1):
+  - [low] Cacheable response missing validators (https://example.com/)
+
+Changed severity (0):
+```
+
+`diff` se termine avec le code `1` quand un résultat **apparaît**, ou voit sa sévérité **augmenter**, au niveau de `--fail-on` ou au-dessus, et `0` sinon : il peut donc bloquer un build sans échouer sur de pures améliorations. Le niveau par défaut est `info` : tout nouveau résultat le fait échouer. Pour n'échouer que sur des régressions graves :
+
+```sh
+cache-detective diff --fail-on high baseline.json after.json
+```
+
+## L'intégrer à la CI
+
+Conservez le JSON de chaque analyse comme artefact de build et comparez-le à celui de l'exécution précédente : voir l'exemple complet dans le [guide GitHub Actions](/fr/docs/cache-detective/github-actions/#détecter-une-dérive-de-la-configuration-du-cache-entre-les-déploiements).
+
+Pour exiger des en-têtes de cache précis, sans référence, utilisez [`assert`](/fr/docs/cache-detective/reference/cli/assert/).
+
+## Ce qui compte comme "le même résultat"
+
+Seuls les résultats qu'une analyse a observés sont comparés : les types de résultats qu'elle a testés sans les trouver sont ignorés. Un résultat sans score CVSS prend la sévérité indiquée par son contrôle.
+
+Les résultats des deux analyses sont appariés par `id` (qui contient le titre d'un résultat observé, ou à défaut `title`), `url` et `parameter`. Un résultat dont la *sévérité* a changé d'une analyse à l'autre apparaît sous "Changed severity", et non comme une paire ajout/suppression.
+
+`url` est la cible de l'analyse, et non la page sur laquelle le résultat a été observé :
+
+- Comparez des analyses de la même cible. Avec une autre `--url`, ou un autre chemin pour le fichier de `--list`, tous les résultats paraissent nouveaux.
+- Avec `--list`, `--sitemap`, `--har` ou `--crawl`, un même résultat présent sur plusieurs pages ne compte qu'une fois : `diff` ne signale pas qu'il s'est étendu à une autre page. Pour contrôler les pages séparément, analysez-les et comparez-les une par une.
+
+`diff` ne peut pas non plus distinguer deux résultats de même titre sur une même page, par exemple une tromperie de cache qui se déclenche pour plusieurs suffixes de chemin sondés.

@@ -28,7 +28,7 @@ Or use the Docker image to avoid needing Go:
   run: docker run --rm ghcr.io/cerberauth/cache-detective scan --url https://staging.example.com/
 ```
 
-`cache-detective scan` exits non-zero when a check fails to execute (network errors, etc). Findings themselves don't fail the build: assert on the JSON report or use `diff`, as in the [use cases](#common-use-cases) below.
+`cache-detective scan` exits non-zero when a check fails to execute (network errors, etc). Findings themselves don't fail the build: assert on the JSON report, or use `diff` or `assert`, as in the [use cases](#common-use-cases) below.
 
 ### Example: scan on pull request
 
@@ -71,14 +71,14 @@ jobs:
 
 ### Fail the build on a specific finding
 
-The JSON report lists every check result: a vulnerability found has the `active` status.
+In the JSON report, a vulnerability found has the `active` status, and `extra.finding_id` names its type, as listed by [`cache-detective catalog findings`](/docs/cache-detective/reference/cli/catalog/).
 
 ```yaml
 - name: Assert no cache deception findings
   run: |
     cache-detective scan --url ${{ vars.STAGING_URL }} --aggressive \
       --output-format json --output report.json --quiet
-    count=$(jq '[.findings[] | select(.status == "active" and .title == "Cache deception via path confusion")] | length' report.json)
+    count=$(jq '[.findings[] | select(.status == "active" and .extra.finding_id == "web-cache-deception")] | length' report.json)
     if [ "$count" -gt 0 ]; then
       echo "::error::Cache deception detected"
       exit 1
@@ -111,7 +111,18 @@ Save each scan's JSON output as a build artifact, then diff the current scan aga
     path: after.json
 ```
 
-`cache-detective diff` exits non-zero when findings were added or changed severity, so it can gate the build directly. See [`diff`](/docs/cache-detective/reference/cli/diff/) for details.
+`cache-detective diff` exits `1` when a finding appears, or rises in severity, at or above the `--fail-on` level (`info` by default, so any new finding), so it can gate the build directly. Add `--fail-on high` to fail only on high and critical findings. See [`diff`](/docs/cache-detective/reference/cli/diff/) for details.
+
+### Require caching headers
+
+`assert` checks the response headers of a few URLs against a [rules file](/docs/cache-detective/reference/cli/assert/#rules-file) kept in your repository, and exits `1` when a rule fails:
+
+```yaml
+- uses: actions/checkout@v7
+
+- name: Check caching headers
+  run: cache-detective assert --rules cache-rules.yaml --base-url ${{ vars.STAGING_URL }}
+```
 
 ### Crawl a site instead of scanning one URL
 

@@ -3,7 +3,7 @@ title: Crawl and scan a whole site
 description: Resolve a scan's resource list from a single URL, a list file, a sitemap, a .har import, or a same-origin crawl.
 ---
 
-`cache-detective scan` needs a resolved list of URLs before it can run any check — exactly one of `--url`, `--list`, `--sitemap`, `--har`, or `--crawl` supplies it. Every check then runs concurrently across that resource list (`--max-resource-concurrency` bounds it).
+`cache-detective scan` needs a resolved list of URLs before it can run any check — exactly one of `--url`, `--list`, `--sitemap`, or `--har` supplies it, and `--crawl` turns `--url` into the start page of a crawl. Every check then runs concurrently across that resource list (`--max-resource-concurrency` bounds it).
 
 ## From a sitemap
 
@@ -11,7 +11,7 @@ description: Resolve a scan's resource list from a single URL, a list file, a si
 cache-detective scan --sitemap https://example.com/sitemap.xml
 ```
 
-Only a flat `<urlset>` is read — sitemap indexes (`<sitemapindex>`) that reference other sitemaps aren't followed recursively.
+Sitemap indexes (`<sitemapindex>`) are followed, up to three levels of nesting and 50 sitemaps, and gzip-compressed sitemaps (`.xml.gz`) are decompressed. Add `--path-prefix` to keep only the URLs under a path, on the host of the sitemap.
 
 ## From a list file
 
@@ -34,7 +34,7 @@ Record a `.har` file from your browser's devtools (Network tab → "Save all as 
 cache-detective scan --har session.har
 ```
 
-Only `GET`/`HEAD` entries are imported — cache-detective has no business replaying the non-idempotent requests a HAR capture also contains.
+Only `GET`/`HEAD` entries are imported, each replayed with its recorded method — cache-detective has no business replaying the non-idempotent requests a HAR capture also contains. The recorded headers and cookies aren't sent unless you add `--har-replay-headers`, which replays them, session tokens included.
 
 ## Same-origin crawl
 
@@ -60,9 +60,9 @@ cache-detective scan --url https://example.com/ --crawl --respect-robots=false
 
 ## Rate limiting
 
-`--interval` spaces consecutive probe requests to the *same* resource (for live cache-state sampling); `--max-concurrency`/`--max-resource-concurrency` bound how many checks/resources run in parallel across the whole scan. Combine both to stay under a target's rate limits during a large crawl:
+`--interval` spaces consecutive probe requests to the *same* resource (for live cache-state sampling); `--max-concurrency`/`--max-resource-concurrency` bound how many checks/resources run in parallel across the whole scan, and `--rate-limit` caps the probe requests per second across all of them. `--crawl-delay` spaces the page fetches of the crawl itself. Combine them to stay under a target's rate limits during a large crawl:
 
 ```sh
 cache-detective scan --url https://example.com/ --crawl --max-pages 200 \
-  --max-resource-concurrency 4 --interval 1s
+  --max-resource-concurrency 4 --interval 1s --rate-limit 10
 ```
