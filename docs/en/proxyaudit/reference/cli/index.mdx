@@ -7,10 +7,12 @@ sidebar:
 
 import { LinkCard, CardGrid } from '@/components/docs';
 
-The `proxyaudit` CLI scans a reverse proxy or API gateway for security misconfigurations.
+The `proxyaudit` CLI scans a reverse proxy or API gateway for security misconfigurations, and checks its configuration file.
 
 <CardGrid>
   <LinkCard title="scan" description="Scan a reverse proxy or API gateway with every ProxyAudit check." href="/docs/proxyaudit/reference/cli/scan/" />
+  <LinkCard title="lint" description="Check a reverse proxy configuration file, without running it." href="/docs/proxyaudit/reference/cli/lint/" />
+  <LinkCard title="catalog" description="Browse the checks and findings offline." href="/docs/proxyaudit/reference/cli/catalog/" />
 </CardGrid>
 
 ## Global usage
@@ -21,7 +23,7 @@ proxyaudit --help
 proxyaudit --version
 ```
 
-All commands exit `0` on success and `1` on error. `scan` also exits `1` when findings are present, and `2` on a runtime or connection error.
+All commands exit `0` on success and `1` on error. `scan` and `lint` also exit `1` when findings are present, and `2` on a runtime error.
 
 ## Global flags
 

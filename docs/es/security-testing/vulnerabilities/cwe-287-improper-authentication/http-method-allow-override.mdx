@@ -4,11 +4,11 @@ description: "La sobrescritura del método HTTP es una funcionalidad que permite
 vulnerability:
   finding: "http-method-allow-override"
   severity: "High"
-  tools: ["vulnapi"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"},{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
   cves: [{"text":"CVE-2023-30845","href":"https://www.cve.org/CVERecord?id=CVE-2023-30845"},{"text":"CVE-2023-29003","href":"https://www.cve.org/CVERecord?id=CVE-2023-29003"},{"text":"CVE-2019-19326","href":"https://www.cve.org/CVERecord?id=CVE-2019-19326"}]
-  checks: {"vulnapi":["misconfiguration.http_method_override","misconfiguration.http_method_override_authentication_bypass"]}
+  checks: {"vulnapi":["misconfiguration.http_method_override","misconfiguration.http_method_override_authentication_bypass"],"proxyaudit":["proxy.methods.override"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["http-methods","access-control"]
 ---
@@ -36,6 +36,8 @@ Los atacantes pueden explotar esta funcionalidad para eludir controles de seguri
 
 ## ¿Cómo detectarla?
 
+### Con VulnAPI
+
 Si quieres probar solo los problemas "HTTP Method Allow Override Enabled", puedes usar el siguiente comando:
 
 <Tabs>
@@ -57,6 +59,14 @@ vulnapi scan graphql --scans misconfiguration.http_method_override [url]
 </Tabs>
 
 Por defecto, la comprobación solo envía métodos seguros (`GET`, `HEAD`, `OPTIONS`) por la red: un servidor que ignore la cabecera de sobrescritura ejecuta el método que recibe, con credenciales válidas. Pasa `--allow-unsafe-methods` para probar también `POST`, `PUT`, `PATCH` y `DELETE`, solo contra un entorno en el que estas peticiones sean inofensivas.
+
+### Con ProxyAudit
+
+Envía una petición `OPTIONS` que pide, mediante `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` o el parámetro de consulta `_method`, que se ejecute como `GET`, y lo notifica cuando recibe la respuesta del `GET`. Con `--aggressive`, envía además las sobrescrituras con `POST`, que muchos frameworks exigen. Comprobar si una sobrescritura se salta la autenticación requiere credenciales, que ninguna opción de la CLI permite aportar: solo se ejecuta cuando la comprobación está integrada en otro escáner.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
 
 ## ¿Cómo remediarla?
 

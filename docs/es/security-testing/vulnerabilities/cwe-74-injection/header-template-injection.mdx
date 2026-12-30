@@ -7,7 +7,7 @@ vulnerability:
   tools: ["proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine","href":"https://cwe.mitre.org/data/definitions/1336.html"}]
-  checks: {"proxyaudit":["proxy.templateinjection.header_ssti"]}
+  checks: {"proxyaudit":["proxy.templateinjection.header_ssti","proxy.lint.caddy"]}
   cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
   tags: ["injection"]
 ---
@@ -39,6 +39,8 @@ Inyecta una expresión aritmética benigna (`7919*8039`, cuyo producto es `63660
 ```bash
 proxyaudit scan https://proxy.example.com --aggressive
 ```
+
+`proxyaudit lint` también notifica la directiva `templates` de Caddy en el archivo de configuración, sin enviar ninguna solicitud: consulta [Revisar la configuración](/es/docs/proxyaudit/configuration-lint/).
 
 ## ¿Cómo remediarla?
 

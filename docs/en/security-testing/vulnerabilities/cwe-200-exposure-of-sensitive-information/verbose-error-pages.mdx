@@ -32,7 +32,7 @@ Internal details help an attacker map the infrastructure, identify software and 
 
 ## How to detect it?
 
-Triggers error responses via a nonexistent path and a request with a malformed `Range` header, and inspects the bodies for stack traces, backend file paths, or internal hostnames.
+Triggers error responses via a nonexistent path, at the host root and under the base path of the URL, and a request with a malformed `Range` header, and inspects the bodies for stack traces, framework error pages and backend file paths. The requested path repeated by an error page is ignored.
 
 ```bash
 proxyaudit scan https://proxy.example.com

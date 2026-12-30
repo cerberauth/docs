@@ -63,6 +63,8 @@ Set-Cookie: __Host-session=9f8e7d6c; Path=/; Secure; HttpOnly; SameSite=Lax; Max
 
 ## Comment le détecter ?
 
+### Avec VulnAPI
+
 <Tabs>
   <TabItem label="cURL">
 ```bash
@@ -82,6 +84,14 @@ vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans m
 </Tabs>
 
 VulnAPI prend aussi en charge le scan d'autres types de [vulnérabilités](/fr/docs/vulnapi/vulnerabilities/).
+
+### Avec ProxyAudit
+
+Le contrôle `proxy.headers.cookie_flags` inspecte chaque en-tête `Set-Cookie` de la réponse et signale chaque attribut faible de chaque cookie : un `Secure` absent, un `HttpOnly` absent, et un `SameSite` absent ou `SameSite=None`. Un cookie sans `Expires` ni `Max-Age` est signalé à titre informatif.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
 
 ## Quel est l'impact ?
 

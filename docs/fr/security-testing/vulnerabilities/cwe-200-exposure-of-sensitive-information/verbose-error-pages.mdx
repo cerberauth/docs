@@ -32,7 +32,7 @@ Des détails internes aident un attaquant à cartographier l'infrastructure, à 
 
 ## Comment le détecter ?
 
-Déclenche des réponses d'erreur via un chemin inexistant et une requête avec un en-tête `Range` mal formé, puis inspecte les corps à la recherche de traces d'appels, de chemins de fichiers du backend ou de noms d'hôtes internes.
+Déclenche des réponses d'erreur via un chemin inexistant, à la racine de l'hôte et sous le chemin de base de l'URL, et une requête avec un en-tête `Range` mal formé, puis inspecte les corps à la recherche de traces d'appels, de pages d'erreur de framework et de chemins de fichiers du backend. Le chemin demandé, répété par une page d'erreur, est ignoré.
 
 ```bash
 proxyaudit scan https://proxy.example.com

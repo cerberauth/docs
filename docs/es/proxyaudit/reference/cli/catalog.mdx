@@ -1,0 +1,76 @@
+---
+title: catalog
+description: Explora sin conexión las comprobaciones que ejecuta ProxyAudit y los hallazgos que notifican.
+sidebar:
+  order: 4
+---
+
+Explora las comprobaciones de `scan` y `lint` y los hallazgos que notifican, con su severidad, vector CVSS y clasificación CWE, CAPEC y OWASP. No necesita acceso a la red.
+
+En una terminal, `proxyaudit catalog` abre un explorador interactivo (también disponible como `proxyaudit catalog browse`): `tab` cambia de pestaña, `/` filtra, `1`-`9` siguen enlaces y `b` vuelve atrás. Fuera de una terminal, imprime las dos listas. Usa los subcomandos siguientes en scripts.
+
+## Uso
+
+```sh
+proxyaudit catalog
+proxyaudit catalog checks [flags]
+proxyaudit catalog findings [flags]
+proxyaudit catalog show <check-or-finding-id> [--json]
+```
+
+## checks
+
+Enumera las comprobaciones, con el coste en solicitudes de cada una (`light`, `medium`, `heavy`) y si es `intrusive`. Los filtros de hallazgos (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) conservan las comprobaciones que notifican un hallazgo que coincida. Se acepta `check` como alias.
+
+| Opción | Descripción |
+|---|---|
+| `--all` | Incluye las comprobaciones internas |
+| `--cwe` | Conserva los hallazgos con este CWE (por ejemplo, `CWE-345` o `345`) |
+| `--json` | Imprime JSON |
+| `--min-cvss` | Conserva los hallazgos con al menos esta puntuación CVSS |
+| `--owasp` | Conserva los hallazgos de esta categoría OWASP (por ejemplo, `API2:2023`) |
+| `-s, --search` | Conserva las entradas cuyo ID, nombre, descripción, etiquetas o clasificación contienen este texto |
+| `--severity` | Conserva los hallazgos con esta severidad (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserva las entradas con esta etiqueta |
+
+```sh
+proxyaudit catalog checks --min-cvss 7 --json
+```
+
+## findings
+
+Enumera los hallazgos. Se acepta `finding` como alias. La lista incluye todo el catálogo de [Cache Detective](/es/docs/cache-detective/), en el que se basan las comprobaciones de caché: ninguna comprobación de ProxyAudit notifica algunos de sus hallazgos.
+
+| Opción | Descripción |
+|---|---|
+| `--cwe` | Conserva los hallazgos con este CWE (por ejemplo, `CWE-345` o `345`) |
+| `--json` | Imprime JSON |
+| `--min-cvss` | Conserva los hallazgos con al menos esta puntuación CVSS |
+| `--owasp` | Conserva los hallazgos de esta categoría OWASP (por ejemplo, `API2:2023`) |
+| `-s, --search` | Conserva las entradas cuyo ID, nombre, descripción, etiquetas o clasificación contienen este texto |
+| `--severity` | Conserva los hallazgos con esta severidad (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Conserva las entradas con esta etiqueta |
+
+```sh
+proxyaudit catalog findings --tag tls
+```
+
+## show
+
+Describe una comprobación o un hallazgo por su ID. El prefijo `proxy.` del ID de una comprobación es opcional.
+
+| Opción | Descripción |
+|---|---|
+| `--json` | Imprime JSON |
+
+```sh
+proxyaudit catalog show missing-hsts
+proxyaudit catalog show headers.csp
+```
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | Éxito |
+| `1` | ID de comprobación o de hallazgo desconocido, u opción no válida |

@@ -11,15 +11,16 @@ Welcome to ProxyAudit Documentation!
 
 ## What is ProxyAudit?
 
-ProxyAudit is an Open Source DAST that tests whether a reverse proxy or an API gateway is securely configured. It reports every misconfiguration found with its risk level, CVSS 4.0 score, CWE and OWASP category.
+ProxyAudit is an Open Source DAST that tests whether a reverse proxy or an API gateway is securely configured. It reports every misconfiguration found with its risk level, CVSS 4.0 score, CWE and OWASP category. It can also [read the configuration file](/docs/proxyaudit/configuration-lint/) of an nginx, Traefik, Envoy, Caddy or HAProxy proxy, without running it.
 
 ProxyAudit covers what a proxy in front of your services is responsible for:
 * **TLS and transport**: protocol version, cipher strength and forward secrecy, certificate chain, expiry and hostname, OCSP stapling, HTTPS redirect and HSTS.
-* **HTTP security headers**: CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, banner disclosure, cookie flags and CORS.
+* **HTTP security headers**: missing and weak CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and Permissions-Policy, banner disclosure, cookie attributes and CORS (wildcard, reflected, `null` or weakly matched origins).
 * **Header trust boundaries**: X-Forwarded-For, X-Real-IP, True-Client-IP, X-Forwarded-Host and `Forwarded` handling, Host header injection and IP-based access control bypass.
-* **Exposure and bypass**: verbose error pages, exposed admin and status interfaces, directory listing, config file exposure, path normalization bypass, request smuggling, SSRF, missing rate limits, caching behavior and WAF filtering.
+* **HTTP methods**: `TRACE` and `TRACK`, and method override headers or parameters.
+* **Exposure and bypass**: verbose error pages, exposed admin, status and Spring Boot actuator endpoints, directory listing, config and backup file exposure, path normalization bypass, request smuggling, SSRF, missing rate limits, caching behavior and WAF filtering.
 
-Checks are read-only by default. The cache poisoning and cache deception checks plant content in a shared cache, so they only run with `--aggressive`.
+A default scan plants nothing in a cache, but it is not limited to `GET` requests: the WAF checks send attack payloads, some of them in `POST` requests, and when `/admin`, `/internal` or `/private` denies `GET`, ProxyAudit retries it with other methods, `PUT`, `PATCH` and `DELETE` included. Scan a test environment when that matters. The checks that can disturb the target (cache poisoning and deception, SSRF and open proxy, request smuggling, rate limits, HTTP/2 `:authority` and header template injection) only run with [`--aggressive`](/docs/proxyaudit/reference/cli/scan/#aggressive-checks).
 
 ## Installation
 
@@ -53,30 +54,48 @@ proxyaudit scan [URL] --engine traefik
 proxyaudit scan [URL] --aggressive
 ```
 
+### Linting a configuration file
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+See [Configuration Lint](/docs/proxyaudit/configuration-lint/).
+
+### Browsing the checks and findings
+
+```bash
+proxyaudit catalog
+```
+
+See the [`catalog` reference](/docs/proxyaudit/reference/cli/catalog/).
+
 ## Output
 
-`proxyaudit scan` prints a report of every misconfiguration detected. Below is a condensed example:
+`proxyaudit scan` prints a report of every misconfiguration detected. Below is a condensed example, without its three informational entries:
 
 ```
 Reverse Proxy Security Scan
 ────────────────────────────────────────────────────────────
 
-  Target:     https://proxy.example.com/
-  Tool:       proxyaudit 0.4.0
+  Target:     https://proxy.example.com
+  Tool:       proxyaudit 0.5.0
 
 SUMMARY
 ──────────────────────────────
   CRITICAL     0
   HIGH         0
-  MEDIUM       0
-  LOW          1
-  INFO         0
+  MEDIUM       1
+  LOW          0
+  INFO         3
+──────────────────────────────
+  Total        4
 
-LOW FINDINGS (1)
+MEDIUM FINDINGS (1)
 ────────────────────────────────────────────────────────────
   ■  Server header discloses software name and version
     CWE:        CWE-200 – Exposure of Sensitive Information
-    CVSS 4.0:   3.1  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N
+    CVSS 4.0:   6.9  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N
     OWASP:      API7:2023
 ```
 

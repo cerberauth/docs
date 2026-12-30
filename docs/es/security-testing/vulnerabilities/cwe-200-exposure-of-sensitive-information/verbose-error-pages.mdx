@@ -32,7 +32,7 @@ Los detalles internos ayudan a un atacante a mapear la infraestructura, identifi
 
 ## ¿Cómo detectarla?
 
-Provoca respuestas de error mediante una ruta inexistente y una petición con una cabecera `Range` mal formada, e inspecciona los cuerpos en busca de trazas de pila, rutas de archivos del backend o nombres de host internos.
+Provoca respuestas de error mediante una ruta inexistente, en la raíz del host y bajo la ruta base de la URL, y una petición con una cabecera `Range` mal formada, e inspecciona los cuerpos en busca de trazas de pila, páginas de error de frameworks y rutas de archivos del backend. Se ignora la ruta solicitada cuando la página de error la repite.
 
 ```bash
 proxyaudit scan https://proxy.example.com

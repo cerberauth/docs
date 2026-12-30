@@ -4,11 +4,11 @@ description: "HTTP Method Override is a feature that allows clients to override 
 vulnerability:
   finding: "http-method-allow-override"
   severity: "High"
-  tools: ["vulnapi"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"},{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
   cves: [{"text":"CVE-2023-30845","href":"https://www.cve.org/CVERecord?id=CVE-2023-30845"},{"text":"CVE-2023-29003","href":"https://www.cve.org/CVERecord?id=CVE-2023-29003"},{"text":"CVE-2019-19326","href":"https://www.cve.org/CVERecord?id=CVE-2019-19326"}]
-  checks: {"vulnapi":["misconfiguration.http_method_override","misconfiguration.http_method_override_authentication_bypass"]}
+  checks: {"vulnapi":["misconfiguration.http_method_override","misconfiguration.http_method_override_authentication_bypass"],"proxyaudit":["proxy.methods.override"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["http-methods","access-control"]
 ---
@@ -36,6 +36,8 @@ Attackers can exploit this feature to bypass security controls and perform unaut
 
 ## How to detect it?
 
+### With VulnAPI
+
 If you want to test only the "HTTP Method Allow Override Enabled" issues, you can use the following command:
 
 <Tabs>
@@ -57,6 +59,14 @@ vulnapi scan graphql --scans misconfiguration.http_method_override [url]
 </Tabs>
 
 By default, the check only sends safe methods (`GET`, `HEAD`, `OPTIONS`) on the wire: a server that ignores the override header executes the method it receives, with valid credentials. Pass `--allow-unsafe-methods` to also try `POST`, `PUT`, `PATCH` and `DELETE`, only against an environment where these requests are harmless.
+
+### With ProxyAudit
+
+Sends an `OPTIONS` request asking, through `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` or the `_method` query parameter, to be executed as `GET`, and reports when it receives the `GET` response. With `--aggressive`, it also sends the overrides on `POST`, which many frameworks require. Testing whether an override skips authentication needs credentials, which the CLI has no option to provide: it only runs when the check is embedded in another scanner.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
 
 ## How to remediate?
 

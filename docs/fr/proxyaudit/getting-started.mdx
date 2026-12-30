@@ -1,0 +1,30 @@
+---
+title: Prise en main
+description: Lancez votre première analyse de sécurité d'un reverse proxy en moins de cinq minutes.
+sidebar:
+  order: 2
+---
+
+import { CardGrid, LinkCard, Steps } from '@/components/docs'
+
+Lancez votre première analyse de sécurité d'un reverse proxy en moins de cinq minutes.
+
+<Steps>
+
+1. **[Installer ProxyAudit](/fr/docs/proxyaudit/installation/)** — Téléchargez un binaire précompilé pour Linux, macOS, Windows, ou exécutez-le via Docker.
+
+2. **[Lancer votre première analyse](/fr/docs/proxyaudit/first-scan/)** — Utilisez `proxyaudit scan` sur l'URL servie par votre reverse proxy ou votre passerelle d'API.
+
+3. **Lire le rapport** — Comprenez la sévérité, les champs CVSS / CWE / OWASP et ce que signifie chaque résultat.
+
+4. **[Automatiser dans la CI/CD](/fr/docs/proxyaudit/github-actions/)** — Exécutez ProxyAudit dans votre workflow afin que chaque PR soit analysée automatiquement.
+
+</Steps>
+
+<CardGrid>
+  <LinkCard title="Installation" href="/fr/docs/proxyaudit/installation/" description="Télécharger et installer ProxyAudit sur votre plateforme." />
+  <LinkCard title="Première analyse" href="/fr/docs/proxyaudit/first-scan/" description="Guide étape par étape pour votre première analyse." />
+  <LinkCard title="GitHub Actions" href="/fr/docs/proxyaudit/github-actions/" description="Automatiser les analyses dans votre pipeline CI/CD." />
+  <LinkCard title="Vérifier la configuration" href="/fr/docs/proxyaudit/configuration-lint/" description="Vérifier un fichier de configuration nginx, Traefik, Envoy, Caddy ou HAProxy." />
+  <LinkCard title="Référence de la CLI" href="/fr/docs/proxyaudit/reference/cli/" description="Toutes les commandes, options et leurs valeurs par défaut." />
+</CardGrid>

@@ -19,7 +19,19 @@ La forma más rápida de probar ProxyAudit es con `proxyaudit scan`. Apúntalo a
 proxyaudit scan https://proxy.example.com
 ```
 
-Eso es todo. ProxyAudit envía unas pocas solicitudes por comprobación, lee el handshake TLS y las respuestas, e imprime un informe. Todas las comprobaciones son de solo lectura: no hay fuerza bruta ni cambios de estado.
+Eso es todo. ProxyAudit envía un número limitado de solicitudes por comprobación, lee el handshake TLS y las respuestas, e imprime un informe. No coloca nada en la caché ni prueba contraseñas por fuerza bruta.
+
+<Aside type="caution">
+  Un escaneo predeterminado no se limita a las solicitudes `GET`: las comprobaciones del WAF envían cargas de ataque, algunas en solicitudes `POST`, y cuando `/admin`, `/internal` o `/private` rechazan `GET`, ProxyAudit vuelve a intentarlo con otros métodos, incluidos `PUT`, `PATCH` y `DELETE`. Escanea un entorno de pruebas cuando esto importe.
+</Aside>
+
+## Escanear una ruta
+
+Los archivos expuestos, las interfaces de administración, las páginas de error y los listados de directorios también se buscan bajo la ruta de la URL que indiques, así que incluye la ruta base de una API o aplicación montada por debajo de la raíz:
+
+```bash
+proxyaudit scan https://proxy.example.com/api/v1
+```
 
 ## Indicar el motor del proxy
 
@@ -31,51 +43,65 @@ proxyaudit scan https://proxy.example.com --engine nginx
 
 ## Ejecutar las comprobaciones agresivas
 
-Las comprobaciones de envenenamiento de caché y de engaño de caché confirman un hallazgo colocando contenido en la caché compartida, por lo que solo se ejecutan con `--aggressive`:
+Las comprobaciones que pueden perturbar el objetivo solo se ejecutan con `--aggressive`: envenenamiento y engaño de caché, SSRF y proxy abierto, request smuggling, limitación de tasa, `:authority` de HTTP/2 e inyección de plantillas en cabeceras. Consulta la [lista de comprobaciones agresivas](/es/docs/proxyaudit/reference/cli/scan/#comprobaciones-agresivas).
 
 ```bash
 proxyaudit scan https://staging.example.com --aggressive
 ```
 
+## Revisar la configuración
+
+`scan` prueba lo que hace el proxy. Cuando además tienes su archivo de configuración, `lint` lo lee sin ejecutar ni contactar el proxy:
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+Consulta [Revisar la configuración](/es/docs/proxyaudit/configuration-lint/).
+
 ## Leer el informe
 
-Cuando termina el escaneo, ProxyAudit imprime un informe como este:
+Cuando termina el escaneo, ProxyAudit imprime un informe como este, mostrado sin sus entradas informativas:
 
 ```
 Reverse Proxy Security Scan
 ────────────────────────────────────────────────────────────
 
-  Target:     https://proxy.example.com/
-  Tool:       proxyaudit 0.4.0
-  Scan date:  2026-12-15T07:59:03Z
+  Target:     https://proxy.example.com
+  Tool:       proxyaudit 0.5.0
+  Scan date:  2026-12-29T17:47:34Z
 
 SUMMARY
 ──────────────────────────────
   CRITICAL     0
   HIGH         0
-  MEDIUM       0
-  LOW          1
-  INFO         0
+  MEDIUM       1
+  LOW          0
+  INFO         3
 ──────────────────────────────
-  Total        1
+  Total        4
 
 ERRORS / COVERAGE
 ──────────────────────────────
-  Coverage:  31 run, 14 skipped, 0 errored
+  Coverage:  36 run, 12 skipped, 0 errored
 
-LOW FINDINGS (1)
+MEDIUM FINDINGS (1)
 ────────────────────────────────────────────────────────────
   ■  Server header discloses software name and version
+    URL:        https://proxy.example.com
     CWE:        CWE-200 – Exposure of Sensitive Information
-    CVSS 4.0:   3.1  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N
+    CVSS 4.0:   6.9  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N
     OWASP:      API7:2023
     Status:     active
-    Tags:       headers, disclosure
+    Tags:       security-headers, information-disclosure
     Evidence:   evidence=Server: nginx/1.25.3
 
     Description
       The Server response header identifies the fronting software and its
       version, helping an attacker target known vulnerabilities.
+
+    References
+      https://www.cerberauth.com/docs/security-testing/vulnerabilities/cwe-200-exposure-of-sensitive-information/server-banner-disclosure/
 ```
 
 | Campo | Qué significa |
@@ -86,6 +112,9 @@ LOW FINDINGS (1)
 | **OWASP** | La categoría del OWASP API Security Top 10 |
 | **Evidence** | Lo que ProxyAudit observó en la respuesta |
 | **Description** | Una breve descripción del hallazgo |
+| **References** | La página que explica el hallazgo y cómo remediarlo |
+
+Las entradas de **Info** son observaciones, como la falta de `Referrer-Policy` en una respuesta que no es HTML: se notifican, pero no hacen fallar el escaneo.
 
 <Aside type="tip">
 El resumen de la parte superior cuenta los hallazgos por nivel de riesgo. Empieza por ahí para saber rápidamente si el proxy tiene problemas críticos.
@@ -93,15 +122,16 @@ El resumen de la parte superior cuenta los hallazgos por nivel de riesgo. Empiez
 
 ## ¿Sin hallazgos?
 
-Un escaneo sin hallazgos significa que ProxyAudit no ha encontrado ninguna de las configuraciones incorrectas que prueba. Es una buena señal, pero no una garantía: ProxyAudit prueba un conjunto concreto de [vulnerabilidades conocidas](/es/docs/proxyaudit/vulnerabilities/), y la línea de cobertura muestra cuántas comprobaciones se omitieron; algunas solo se aplican a objetivos HTTPS, a un motor determinado o con `--aggressive`.
+Un escaneo sin hallazgos significa que ProxyAudit no ha encontrado ninguna de las configuraciones incorrectas que prueba. Es una buena señal, pero no una garantía: ProxyAudit prueba un conjunto concreto de [vulnerabilidades conocidas](/es/docs/proxyaudit/vulnerabilities/), y la línea de cobertura muestra cuántas comprobaciones se omitieron; algunas solo se aplican a objetivos HTTPS, a un motor determinado o con `--aggressive`, y `--budget` deja comprobaciones fuera.
 
-`proxyaudit scan` termina con `0` si no hay hallazgos, con `1` si los hay y con `2` si se produce un error de ejecución. Consulta la [referencia de la CLI](/es/docs/proxyaudit/reference/cli/scan/#códigos-de-salida).
+`proxyaudit scan` termina con `0` si no hay hallazgos, con `1` si los hay y con `2` si se produce un error de ejecución. Los hallazgos con una puntuación CVSS de 0.0, como la falta de la cabecera `Strict-Transport-Security`, se cuentan en `Total` pero no se enumeran en el informe de la terminal, y también terminan con `1`: escribe el informe con `--output` para verlos. Consulta la [referencia de la CLI](/es/docs/proxyaudit/reference/cli/scan/#códigos-de-salida).
 
 ## Siguientes pasos
 
 <CardGrid>
   <LinkCard title="GitHub Actions" href="/es/docs/proxyaudit/github-actions/" description="Automatiza los escaneos en cada pull request." />
+  <LinkCard title="Revisar la configuración" href="/es/docs/proxyaudit/configuration-lint/" description="Revisa el archivo de configuración del proxy." />
   <LinkCard title="Formatos de salida" href="/es/docs/proxyaudit/reference/output-formats/" description="Exporta los resultados como JSON, SARIF y más." />
-  <LinkCard title="Referencia de la CLI" href="/es/docs/proxyaudit/reference/cli/" description="Todas las opciones de escaneo y sus valores predeterminados." />
+  <LinkCard title="Referencia de la CLI" href="/es/docs/proxyaudit/reference/cli/" description="Todos los comandos, las opciones y sus valores predeterminados." />
   <LinkCard title="Vulnerabilidades" href="/es/docs/proxyaudit/vulnerabilities/" description="Todas las vulnerabilidades que comprueba ProxyAudit." />
 </CardGrid>

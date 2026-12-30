@@ -4,11 +4,11 @@ description: "La substitution de méthode HTTP est une fonctionnalité permettan
 vulnerability:
   finding: "http-method-allow-override"
   severity: "High"
-  tools: ["vulnapi"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-287: Improper Authentication","href":"https://cwe.mitre.org/data/definitions/287.html"},{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
   cves: [{"text":"CVE-2023-30845","href":"https://www.cve.org/CVERecord?id=CVE-2023-30845"},{"text":"CVE-2023-29003","href":"https://www.cve.org/CVERecord?id=CVE-2023-29003"},{"text":"CVE-2019-19326","href":"https://www.cve.org/CVERecord?id=CVE-2019-19326"}]
-  checks: {"vulnapi":["misconfiguration.http_method_override","misconfiguration.http_method_override_authentication_bypass"]}
+  checks: {"vulnapi":["misconfiguration.http_method_override","misconfiguration.http_method_override_authentication_bypass"],"proxyaudit":["proxy.methods.override"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["http-methods","access-control"]
 ---
@@ -36,6 +36,8 @@ Les attaquants peuvent exploiter cette fonctionnalité pour contourner les contr
 
 ## Comment le détecter ?
 
+### Avec VulnAPI
+
 Si vous voulez tester uniquement les problèmes de « Substitution de méthode HTTP activée », vous pouvez utiliser la commande suivante :
 
 <Tabs>
@@ -57,6 +59,14 @@ vulnapi scan graphql --scans misconfiguration.http_method_override [url]
 </Tabs>
 
 Par défaut, le contrôle n'envoie que des méthodes sûres (`GET`, `HEAD`, `OPTIONS`) : un serveur qui ignore l'en-tête de substitution exécute la méthode reçue, avec des identifiants valides. Utilisez `--allow-unsafe-methods` pour essayer aussi `POST`, `PUT`, `PATCH` et `DELETE`, uniquement sur un environnement où ces requêtes sont sans conséquence.
+
+### Avec ProxyAudit
+
+Envoie une requête `OPTIONS` demandant, via `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` ou le paramètre de requête `_method`, à être exécutée comme un `GET`, et le signale lorsqu'elle reçoit la réponse du `GET`. Avec `--aggressive`, il envoie aussi les substitutions en `POST`, que de nombreux frameworks exigent. Vérifier qu'une substitution contourne l'authentification nécessite des identifiants, qu'aucune option de la CLI ne permet de fournir : ce test ne s'exécute que lorsque le contrôle est intégré à un autre scanner.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
 
 ## Comment corriger ?
 

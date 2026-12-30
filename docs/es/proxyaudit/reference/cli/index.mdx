@@ -7,10 +7,12 @@ sidebar:
 
 import { LinkCard, CardGrid } from '@/components/docs';
 
-La CLI `proxyaudit` escanea un proxy inverso o un gateway de API en busca de configuraciones de seguridad incorrectas.
+La CLI `proxyaudit` escanea un proxy inverso o un gateway de API en busca de configuraciones de seguridad incorrectas, y revisa su archivo de configuración.
 
 <CardGrid>
   <LinkCard title="scan" description="Escanea un proxy inverso o un gateway de API con todas las comprobaciones de ProxyAudit." href="/es/docs/proxyaudit/reference/cli/scan/" />
+  <LinkCard title="lint" description="Revisa el archivo de configuración de un proxy inverso, sin ejecutarlo." href="/es/docs/proxyaudit/reference/cli/lint/" />
+  <LinkCard title="catalog" description="Explora las comprobaciones y los hallazgos sin conexión." href="/es/docs/proxyaudit/reference/cli/catalog/" />
 </CardGrid>
 
 ## Uso global
@@ -21,7 +23,7 @@ proxyaudit --help
 proxyaudit --version
 ```
 
-Todos los comandos terminan con `0` si tienen éxito y con `1` si hay un error. `scan` también termina con `1` cuando hay hallazgos y con `2` si se produce un error de ejecución o de conexión.
+Todos los comandos terminan con `0` si tienen éxito y con `1` si hay un error. `scan` y `lint` también terminan con `1` cuando hay hallazgos y con `2` si se produce un error de ejecución.
 
 ## Opciones globales
 

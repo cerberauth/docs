@@ -31,7 +31,7 @@ URLs that contain identifiers, tokens or search terms can leak to third parties.
 
 ### With ProxyAudit
 
-Tests for the presence of a `Referrer-Policy` header.
+Reports a missing `Referrer-Policy` header, and a policy that sends the full URL to other origins (`unsafe-url` or `no-referrer-when-downgrade`). Both are informational when the response is not HTML.
 
 ```bash
 proxyaudit scan https://proxy.example.com

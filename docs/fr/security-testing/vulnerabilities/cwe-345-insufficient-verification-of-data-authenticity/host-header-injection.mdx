@@ -7,7 +7,7 @@ vulnerability:
   tools: ["proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
-  checks: {"proxyaudit":["proxy.headertrust.host_header_injection"]}
+  checks: {"proxyaudit":["proxy.headertrust.host_header_injection","proxy.lint.caddy","proxy.lint.gixy","proxy.lint.nginx"]}
   cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["header-trust","injection"]
 ---
@@ -35,6 +35,8 @@ Envoie un en-tête `Host` usurpé — la ligne de requête elle-même, et non `X
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` signale aussi, à partir du fichier de configuration, nginx qui envoie `$http_host` ou `$http_x_forwarded_host` au backend, et un `header_up Host` de Caddy copié depuis un en-tête de la requête. Voir [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/).
 
 ## Comment corriger ?
 

@@ -1,0 +1,121 @@
+---
+title: scan
+description: Analyse un reverse proxy ou une passerelle d'API à la recherche d'erreurs de configuration de sécurité.
+sidebar:
+  order: 2
+---
+
+import { Aside } from '@/components/docs';
+
+Exécute les contrôles contre l'URL cible : TLS et transport, en-têtes de sécurité HTTP, frontières de confiance de l'IP client et des en-têtes, méthodes HTTP, divulgation d'informations par des fichiers et des interfaces d'administration exposés, contournement du contrôle d'accès et des chemins, comportement du cache et filtrage du WAF. Avec `--aggressive`, aussi le request smuggling, le SSRF, la limitation de débit, HTTP/2 et l'injection de templates dans les en-têtes.
+
+<Aside type="caution">
+  À n'utiliser que contre des systèmes qui vous appartiennent ou pour lesquels vous disposez d'une autorisation écrite explicite.
+</Aside>
+
+## Utilisation
+
+```sh
+proxyaudit scan <url> [flags]
+```
+
+## Options
+
+| Option | Par défaut | Description |
+|---|---|---|
+| `--aggressive` | `false` | Exécute aussi les contrôles qui peuvent perturber la cible. Voir les [contrôles agressifs](#contrôles-agressifs) |
+| `--budget <requests>` | `0` | Limite le nombre de requêtes que l'analyse peut envoyer, en commençant par les contrôles les moins coûteux et les plus utiles. `0` signifie sans limite. Voir [limiter les requêtes](#limiter-les-requêtes) |
+| `--short-circuit <mode>` | `off` | Ignore les contrôles dont les résultats sont déjà trouvés : `off`, `shadow` ou `on`. Voir [limiter les requêtes](#limiter-les-requêtes) |
+| `--engine <engine>` | | Indique le moteur du proxy frontal : `nginx`, `traefik`, `envoy`, `caddy` ou `haproxy`. Prioritaire sur la détection automatique |
+| `--format <format>` | `terminal` | Format du rapport sur stdout |
+| `--no-color` | `false` | Désactive les couleurs ANSI dans la sortie du terminal |
+| `--quiet` | `false` | N'affiche pas le rapport dans le terminal |
+| `--output <path>` | | Chemin d'un fichier dans lequel écrire aussi le rapport |
+| `--output-format <format>` | `json` | Format pour `--output` |
+| `--show-all-findings` | `false` | Affiche tous les résultats sur stdout, pas seulement les vulnérables. Les autres sorties (`--output`, `--report-url`) incluent toujours tous les résultats |
+| `--report-url <url>` | | Point de terminaison HTTP auquel envoyer le rapport en POST |
+| `--report-header <key=value>` | | En-têtes HTTP supplémentaires pour l'envoi du rapport (répétable) |
+| `--report-format <format>` | `json` | Format pour `--report-url` |
+
+Formats pris en charge : `terminal`, `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `junit`, `gitlab`. Voir les [formats de sortie](/fr/docs/proxyaudit/reference/output-formats/).
+
+Accepte aussi les [options globales](/fr/docs/proxyaudit/reference/cli/#options-globales).
+
+## Contrôles agressifs
+
+Sans `--aggressive`, ces contrôles sont ignorés :
+
+| Contrôles | Ce qu'ils font à la cible |
+|---|---|
+| `proxy.caching.cache_poisoning`, `proxy.caching.cache_deception` | Peuvent déposer du contenu dans un cache partagé |
+| `proxy.ssrf.open_forward_proxy`, `proxy.ssrf.internal_target_access` | Demandent au proxy d'atteindre un hôte externe, puis des adresses de bouclage, de métadonnées cloud et de réseaux privés |
+| `proxy.smuggling.ambiguous_framing` | Envoie des requêtes aux longueurs de message ambiguës |
+| `proxy.ratelimit.missing_throttling`, `proxy.ratelimit.spoofed_ip_bypass` | Envoient des rafales de requêtes |
+| `proxy.ratelimit.oversized_header` | Envoie un en-tête de 128 Kio |
+| `proxy.protocol.h2_authority_trust` | Envoie un `:authority` HTTP/2 falsifié |
+| `proxy.templateinjection.header_ssti` | Envoie des expressions de template dans des en-têtes de requête |
+
+`--aggressive` fait aussi envoyer à `proxy.methods.override` ses substitutions de méthode en `POST`, en plus d'`OPTIONS`.
+
+Une analyse par défaut ne se limite pas aux requêtes `GET` : les contrôles WAF envoient des charges d'attaque, certaines dans des requêtes `POST`, et `proxy.accesscontrol.method_bypass` réessaie `/admin`, `/internal` et `/private`, quand ils refusent `GET`, avec `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` et `OPTIONS`.
+
+## Limiter les requêtes
+
+`--budget` plafonne les requêtes d'une analyse. Les contrôles sont conservés dans l'ordre des résultats qu'ils peuvent encore rapporter par requête, et les autres sont ignorés. Le plafond n'est pas strict : les requêtes dont d'autres contrôles dépendent sont toujours envoyées. Exécutez [`proxyaudit catalog checks`](/fr/docs/proxyaudit/reference/cli/catalog/#checks) pour voir le coût de chaque contrôle.
+
+```sh
+proxyaudit scan https://proxy.example.com --budget 100
+```
+
+Une analyse dont des contrôles ont été ignorés faute de budget se termine avec le code `0` quand rien n'a été trouvé : lisez donc la ligne de couverture du rapport avant de vous fier à un résultat vierge.
+
+`--short-circuit on` ignore un contrôle quand chaque résultat qu'il peut rapporter a déjà été trouvé, ou se déduit d'un résultat trouvé. `shadow` exécute tous les contrôles et n'enregistre ce qui aurait été ignoré que dans les traces de télémétrie : le rapport ne le montre pas.
+
+## Sondes CORS
+
+Le contrôle CORS envoie au plus cinq requêtes à chaque URL : depuis une origine arbitraire, depuis `null`, depuis `evil-<host>` et `<host>.evil.example`, et une requête preflight. Une URL cible sans chemin est sondée sur `/`, `/api`, `/api/account`, `/api/user` et `/me`, toute autre URL uniquement sur elle-même.
+
+## Exemples
+
+**Analyser un proxy**
+```sh
+proxyaudit scan https://proxy.example.com
+```
+
+**Analyser une API montée sous un chemin de base**
+```sh
+proxyaudit scan https://proxy.example.com/api/v1
+```
+
+**Indiquer le moteur et écrire un rapport JSON**
+```sh
+proxyaudit scan https://proxy.example.com --engine traefik --output report.json
+```
+
+**Afficher uniquement le JSON**
+```sh
+proxyaudit scan https://proxy.example.com --format json
+```
+
+**Exécuter les contrôles agressifs**
+```sh
+proxyaudit scan https://staging.example.com --aggressive
+```
+
+## Codes de sortie
+
+| Code | Signification |
+|---|---|
+| `0` | Aucun résultat. Des entrées informatives peuvent être présentes |
+| `1` | Des résultats sont présents, ou une option a une valeur non valide |
+| `2` | Erreur d'exécution ou de connexion (cible injoignable, échec de la négociation TLS, erreur de génération du rapport) |
+
+`proxyaudit scan` peut donc servir directement de barrière en CI : un code différent de zéro fait échouer l'étape.
+
+Certaines entrées sont informatives et ne changent pas le code de sortie, par exemple :
+
+- l'absence de Content-Security-Policy, `X-Frame-Options`, `Referrer-Policy` ou `Permissions-Policy` sur une réponse qui n'est pas du HTML,
+- une Content-Security-Policy sans `frame-ancestors`, ou un cookie sans expiration,
+- une API qui ne renvoie aucun en-tête CORS, ou un certificat sans OCSP stapling.
+
+Les résultats avec un score CVSS de 0.0, comme un en-tête `Strict-Transport-Security` absent, sont comptés dans le `Total` du rapport du terminal mais n'y sont pas listés, et donnent le code `1`. Écrivez le rapport avec `--output` pour les voir.

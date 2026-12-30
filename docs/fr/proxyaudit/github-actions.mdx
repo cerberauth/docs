@@ -1,0 +1,115 @@
+---
+title: GitHub Actions
+description: Exécutez ProxyAudit dans GitHub Actions pour détecter les erreurs de configuration des reverse proxies et des passerelles d'API avant la mise en production.
+sidebar:
+  order: 10
+---
+
+import { Aside } from '@/components/docs';
+
+Exécutez `proxyaudit` dans vos workflows GitHub Actions pour détecter les erreurs de configuration des reverse proxies et des passerelles d'API avant qu'elles n'atteignent la production.
+
+Il n'existe pas encore d'action `cerberauth/proxyaudit-action` : installez la CLI dans une étape du workflow, avec `go install` ou l'image Docker.
+
+## Utiliser la CLI directement
+
+```yaml
+- name: Install proxyaudit
+  run: go install github.com/cerberauth/proxyaudit@latest
+
+- name: Scan proxy configuration
+  run: proxyaudit scan https://staging.example.com
+```
+
+Ou utilisez l'image Docker pour ne pas avoir besoin de Go :
+
+```yaml
+- name: Scan proxy configuration
+  run: docker run --rm ghcr.io/cerberauth/proxyaudit scan https://staging.example.com
+```
+
+`proxyaudit scan` se termine avec le code `1` quand il y a des résultats et `2` en cas d'erreur d'exécution ou de connexion : un code différent de zéro fait donc échouer l'étape sans script supplémentaire. Des entrées informatives seules ne la font pas échouer.
+
+### Exemple : analyse sur pull request
+
+```yaml
+name: Proxy security scan
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proxyaudit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan for proxy misconfigurations
+        run: docker run --rm ghcr.io/cerberauth/proxyaudit scan ${{ vars.STAGING_URL }}
+```
+
+### Exemple : envoyer le SARIF vers le code scanning
+
+```yaml
+- name: Install proxyaudit
+  run: go install github.com/cerberauth/proxyaudit@latest
+
+- name: Scan proxy configuration
+  continue-on-error: true
+  run: proxyaudit scan ${{ vars.STAGING_URL }} --format sarif > proxyaudit.sarif
+
+- uses: github/codeql-action/upload-sarif@v4
+  with:
+    sarif_file: proxyaudit.sarif
+```
+
+<Aside type="caution">
+  Écrivez le SARIF depuis stdout, avec `--format sarif`, et non avec `--output`. Les fichiers écrits par `--output` listent aussi ce qui a été testé sans être trouvé, et SARIF ne distingue pas ces entrées : le code scanning lèverait une alerte pour chaque contrôle réussi.
+</Aside>
+
+### Exemple : vérifier la configuration du proxy
+
+Quand la configuration du proxy se trouve dans le dépôt, [`proxyaudit lint`](/fr/docs/proxyaudit/configuration-lint/) la vérifie dans la pull request, avant tout déploiement :
+
+```yaml
+steps:
+  - uses: actions/checkout@v4
+
+  - name: Lint the proxy configuration
+    run: docker run --rm -v "$PWD":/data ghcr.io/cerberauth/proxyaudit lint /data/nginx.conf
+```
+
+<Aside type="caution">
+  N'exécutez `proxyaudit scan` que contre des systèmes qui vous appartiennent ou pour lesquels vous disposez d'une autorisation écrite explicite. Stockez les URL cibles dans des [secrets chiffrés](https://docs.github.com/fr/actions/security-guides/encrypted-secrets) ou des [variables](https://docs.github.com/fr/actions/learn-github-actions/variables) plutôt que dans des fichiers de workflow en clair quand elles ne doivent pas être publiques.
+</Aside>
+
+## Cas d'usage courants
+
+### Envoyer le rapport comme artefact de build
+
+Utilisez `--output`/`--output-format` pour écrire aussi un rapport lisible par une machine (JSON par défaut) en plus de la sortie du terminal, puis envoyez-le comme artefact de build :
+
+```yaml
+- name: Scan proxy configuration
+  run: proxyaudit scan ${{ vars.STAGING_URL }} --output report.json
+
+- name: Upload report
+  if: always()
+  uses: actions/upload-artifact@v4
+  with:
+    name: proxyaudit-report
+    path: report.json
+```
+
+### Envoyer le rapport à un point de terminaison
+
+`--report-url` envoie le rapport en POST directement à un point de terminaison HTTP (par exemple un tableau de bord ou un webhook de ticketing), à la place ou en plus d'un fichier :
+
+```yaml
+- name: Scan and report
+  run: |
+    proxyaudit scan ${{ vars.STAGING_URL }} \
+      --report-url ${{ secrets.REPORT_ENDPOINT }} \
+      --report-header "Authorization=Bearer ${{ secrets.REPORT_TOKEN }}"
+```

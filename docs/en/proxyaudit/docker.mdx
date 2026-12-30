@@ -28,6 +28,17 @@ docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/proxyaudit \
   scan https://proxy.example.com --output /data/report.json
 ```
 
+## Linting a mounted configuration
+
+`lint` reads a configuration file, so mount the directory that holds it. Mount the whole directory when the file includes others:
+
+```sh
+docker run --rm -v "$(pwd)":/data ghcr.io/cerberauth/proxyaudit \
+  lint /data/nginx.conf
+```
+
+The image does not include Gixy, so only the built-in nginx rules run. See [Configuration Lint](/docs/proxyaudit/configuration-lint/).
+
 ## Scanning a proxy running in another container
 
 <Aside type="caution">

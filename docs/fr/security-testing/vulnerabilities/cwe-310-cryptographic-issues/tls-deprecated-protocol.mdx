@@ -7,7 +7,7 @@ vulnerability:
   tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-326: Inadequate Encryption Strength","href":"https://cwe.mitre.org/data/definitions/326.html"}]
-  checks: {"vulnapi":["tls.protocol_deprecated"],"proxyaudit":["proxy.tls.protocol_version"]}
+  checks: {"vulnapi":["tls.protocol_deprecated"],"proxyaudit":["proxy.tls.protocol_version","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.haproxy","proxy.lint.traefik"]}
   cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["tls"]
 ---
@@ -40,6 +40,8 @@ Analysez le reverse proxy ou la passerelle d'API :
 ```bash
 proxyaudit scan [url]
 ```
+
+`proxyaudit lint` signale aussi TLS 1.0 et 1.1 autorisés par un fichier de configuration Traefik, Envoy, Caddy ou HAProxy : voir [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/).
 
 ## Quel est l'impact ?
 

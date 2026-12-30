@@ -1,0 +1,66 @@
+---
+title: lint
+description: Recherche les erreurs du fichier de configuration d'un reverse proxy.
+sidebar:
+  order: 3
+---
+
+Lit un fichier de configuration nginx, Traefik, Envoy, Caddy ou HAProxy et rapporte ses erreurs de configuration, sans exécuter ni contacter le proxy. Consultez [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/) pour savoir ce qui est vérifié.
+
+## Utilisation
+
+```sh
+proxyaudit lint <config> [flags]
+```
+
+## Options
+
+| Option | Par défaut | Description |
+|---|---|---|
+| `--type <type>` | | Type de configuration : `nginx`, `traefik`, `envoy`, `caddy` ou `haproxy`. Détecté à partir du fichier par défaut |
+| `--gixy <path>` | `auto` | Exécutable Gixy lancé sur les configurations nginx, `auto` pour l'utiliser quand il est installé ou `off` |
+| `--format <format>` | `terminal` | Format du rapport sur stdout |
+| `--no-color` | `false` | Désactive les couleurs ANSI dans la sortie du terminal |
+| `--quiet` | `false` | N'affiche pas le rapport dans le terminal |
+| `--output <path>` | | Chemin d'un fichier dans lequel écrire aussi le rapport |
+| `--output-format <format>` | `json` | Format pour `--output` |
+| `--show-all-findings` | `false` | Affiche tous les résultats sur stdout, pas seulement les vulnérables. Les autres sorties (`--output`, `--report-url`) incluent toujours tous les résultats |
+| `--report-url <url>` | | Point de terminaison HTTP auquel envoyer le rapport en POST |
+| `--report-header <key=value>` | | En-têtes HTTP supplémentaires pour l'envoi du rapport (répétable) |
+| `--report-format <format>` | `json` | Format pour `--report-url` |
+
+Formats pris en charge : `terminal`, `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `junit`, `gitlab`. Voir les [formats de sortie](/fr/docs/proxyaudit/reference/output-formats/).
+
+Accepte aussi les [options globales](/fr/docs/proxyaudit/reference/cli/#options-globales).
+
+## Exemples
+
+**Vérifier une configuration nginx**
+```sh
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+**Indiquer le type quand il n'est pas détecté**
+```sh
+proxyaudit lint site.conf --type nginx
+```
+
+**Afficher le JSON**
+```sh
+proxyaudit lint traefik.yml --format json
+```
+
+**Écrire du SARIF pour le code scanning**
+```sh
+proxyaudit lint nginx.conf --format sarif > lint.sarif
+```
+
+Écrivez les rapports SARIF et GitLab depuis stdout, comme ci-dessus : avec `--output`, ils listent aussi ce qui a été testé sans être trouvé, sans le distinguer des résultats.
+
+## Codes de sortie
+
+| Code | Signification |
+|---|---|
+| `0` | Aucun résultat. Des entrées informatives peuvent être présentes |
+| `1` | Des résultats sont présents, ou `--type` est inconnu |
+| `2` | La configuration ne peut pas être lue, reconnue ou analysée, ou Gixy ou le rapport a échoué |

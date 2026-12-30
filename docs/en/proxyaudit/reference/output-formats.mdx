@@ -1,21 +1,23 @@
 ---
 title: Output Formats
-description: Reference for ProxyAudit's terminal, JSON, YAML, JSONL, SARIF, Markdown and HTML report formats and CI/CD integration.
+description: Reference for ProxyAudit's terminal, JSON, YAML, JSONL, SARIF, Markdown, HTML, JUnit and GitLab report formats and CI/CD integration.
 sidebar:
   order: 2
 ---
 
-ProxyAudit supports seven report formats: `terminal` (default), `json`, `yaml`, `jsonl`, `sarif`, `markdown` and `html`. Use `--format` to select the format printed on stdout, `--output` and `--output-format` to also write the report to a file, and `--report-url` to send it to an HTTP endpoint.
+`proxyaudit scan` and `proxyaudit lint` support nine report formats: `terminal` (default), `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `junit` and `gitlab`. Use `--format` to select the format printed on stdout, `--output` and `--output-format` to also write the report to a file, and `--report-url` to send it to an HTTP endpoint.
 
 | Format | Use it for |
 |--------|------------|
 | `terminal` | Human-readable report, the default on stdout |
 | `json` | Automated processing, dashboards and CI/CD artifacts. The default of `--output` and `--report-url` |
 | `yaml` | The same data as JSON, in YAML syntax |
-| `jsonl` | One finding per line, for log pipelines |
+| `jsonl` | One finding per line, followed by a coverage summary line, for log pipelines |
 | `sarif` | GitHub code scanning and other SARIF viewers |
 | `markdown` | Pull request comments, job summaries and wikis |
 | `html` | A standalone report to share |
+| `junit` | Test reports in CI systems |
+| `gitlab` | GitLab security reports |
 
 ## Terminal (Default)
 
@@ -25,6 +27,8 @@ The terminal format prints a human-readable report, in four parts:
 - **Summary**: the number of findings by risk level, Critical / High / Medium / Low / Info.
 - **Errors / Coverage**: how many checks ran, were skipped or failed.
 - **Findings**: grouped by risk level, each with its CWE, CVSS 4.0 score and vector, OWASP category, status, tags, evidence, description and references.
+
+Informational entries are listed under Info and do not change the [exit code](/docs/proxyaudit/reference/cli/scan/#exit-codes). Findings with a CVSS score of 0.0 are counted in the total but not listed.
 
 Only vulnerable findings are shown: add `--show-all-findings` to show every check result. `--no-color` disables the colors and `--quiet` hides the report, for example when only a file is needed.
 
@@ -37,28 +41,32 @@ proxyaudit scan https://proxy.example.com \
   --output report.json
 ```
 
-The report has a `metadata` object (title, tool, version, scan date, target and number of findings by severity), a `coverage` object (`run`, `skipped`, `errored`) and a `findings` array. Each finding has an `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` and `tags`. The `$schema` key points to the JSON Schema of the report.
+The report has a `metadata` object (title, tool, version, scan date, target and number of findings by severity), a `coverage` object (`run`, `skipped`, `errored`) and a `findings` array. Each finding has an `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status`, `tags` and `extra`. The `$schema` key points to the JSON Schema of the report.
 
-Files and `--report-url` always receive every check result, whatever `--show-all-findings`.
+On what was observed, `extra.code` is a stable code, such as `cookie.not_secure` or `cors.reflection`: match on it in scripts, since titles may change. A finding also has `extra.finding_id`, its ID in the [catalog](/docs/proxyaudit/reference/cli/catalog/). Informational entries have no CVSS or CWE fields, and findings with a CVSS score of 0.0 have an empty `severity`.
+
+Files and `--report-url` always receive every result, whatever `--show-all-findings`: next to the findings, with `status` set to `active`, they list the finding types that were tested and not observed, with `status` set to `mitigated`. Filter on `status` before counting. The report on stdout leaves them out unless you pass `--show-all-findings`.
 
 ## SARIF
 
 ```bash
-proxyaudit scan https://proxy.example.com \
-  --output report.sarif --output-format sarif
+proxyaudit scan https://proxy.example.com --format sarif > report.sarif
 ```
+
+Write SARIF and `gitlab` reports from stdout with `--format`, not with `--output`: neither format tells a `mitigated` entry apart from a finding, so a file written with `--output` reports every passed check as a vulnerability.
 
 Upload the file to GitHub code scanning to see the findings in the Security tab: see [GitHub Actions](/docs/proxyaudit/github-actions/).
 
 ## Other formats
 
-`yaml`, `jsonl`, `markdown` and `html` work the same way, with `--output-format` for a file or `--format` for stdout:
+`yaml`, `jsonl`, `markdown`, `html`, `junit` and `gitlab` work the same way, with `--output-format` for a file or `--format` for stdout:
 
 ```bash
-# Markdown on stdout, HTML in a file
-proxyaudit scan https://proxy.example.com \
-  --format markdown --output report.html --output-format html > report.md
+# An HTML report to share
+proxyaudit scan https://proxy.example.com --format html > report.html
 ```
+
+The severity counts of a `markdown` or `html` file written with `--output` include the `mitigated` entries: redirect `--format` to a file when you share the report.
 
 ## Sending the report to an endpoint
 
@@ -72,10 +80,10 @@ proxyaudit scan https://proxy.example.com \
 
 ## Exit Codes and CI/CD Integration
 
-`proxyaudit scan` exits `0` when there is no finding, `1` when findings are present and `2` on a runtime or connection error (target unreachable, TLS handshake failure, reporting error). A non-zero exit fails a CI/CD step without a wrapper script:
+`proxyaudit scan` exits `0` when there is no finding (informational entries aside), `1` when findings are present and `2` on a runtime or connection error (target unreachable, TLS handshake failure, reporting error). A non-zero exit fails a CI/CD step without a wrapper script:
 
 ```bash
-proxyaudit scan https://staging.example.com --output report.sarif --output-format sarif
+proxyaudit scan https://staging.example.com --format sarif > report.sarif
 ```
 
 See [exit codes](/docs/proxyaudit/reference/cli/scan/#exit-codes).

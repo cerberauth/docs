@@ -4,4 +4,24 @@ repo: cerberauth/proxyaudit
 docs:
   - proxyaudit
 since: 2026-12-16
-releases: {}
+releases:
+  v0.5.0:
+    published: 2026-12-28T22:00:11Z
+    status: documented
+    docs:
+      - proxyaudit/configuration-lint.mdx
+      - proxyaudit/docker.mdx
+      - proxyaudit/first-scan.mdx
+      - proxyaudit/getting-started.mdx
+      - proxyaudit/github-actions.mdx
+      - proxyaudit/index.mdx
+      - proxyaudit/installation.mdx
+      - proxyaudit/reference/_meta.yml
+      - proxyaudit/reference/cli/_meta.yml
+      - proxyaudit/reference/cli/catalog.mdx
+      - proxyaudit/reference/cli/index.mdx
+      - proxyaudit/reference/cli/lint.mdx
+      - proxyaudit/reference/cli/scan.mdx
+      - proxyaudit/reference/output-formats.mdx
+      - proxyaudit/vulnerabilities.mdx
+    pr: 20

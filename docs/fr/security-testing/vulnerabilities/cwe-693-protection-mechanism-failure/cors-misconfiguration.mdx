@@ -7,7 +7,7 @@ vulnerability:
   tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"},{"text":"CWE-346: Origin Validation Error","href":"https://cwe.mitre.org/data/definitions/346.html"}]
-  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_wildcard"],"proxyaudit":["proxy.headers.cors"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_wildcard"],"proxyaudit":["proxy.headers.cors","proxy.lint.traefik"]}
   cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["cors"]
 ---
@@ -29,7 +29,7 @@ Access-Control-Allow-Credentials: true
 
 ## Quel est l'impact ?
 
-Le cas le plus grave est une `Origin` arbitraire reflétée dans `Access-Control-Allow-Origin` avec `Access-Control-Allow-Credentials: true`. N'importe quel site web peut alors envoyer des requêtes avec identifiants et lire les réponses. Des en-têtes CORS absents ou génériques (joker) sont informatifs.
+Le cas le plus grave est une `Origin` arbitraire reflétée dans `Access-Control-Allow-Origin` avec `Access-Control-Allow-Credentials: true`. N'importe quel site web peut alors envoyer des requêtes avec identifiants et lire les réponses. Sans identifiants, un site ne lit que ce que renvoie une requête anonyme, et l'absence d'en-têtes CORS est informative.
 
 ## Comment le détecter ?
 
@@ -43,17 +43,21 @@ vulnapi scan curl [url] --scans misconfiguration.http_headers
 
 ### Avec ProxyAudit
 
-Envoie des requêtes inter-origines vers une liste fixe de chemins courants d'API et de compte avec une `Origin` usurpée (une origine marqueur contrôlée par l'attaquant, et l'origine littérale `null`) ainsi qu'une requête preflight `OPTIONS`, et inspecte directement les en-têtes de réponse `Access-Control-*`. Il signale :
+Envoie des requêtes inter-origines depuis une origine arbitraire, l'origine littérale `null` et deux origines construites autour de l'hôte cible (`evil-<host>` et `<host>.evil.example`), ainsi qu'une requête preflight `OPTIONS`, et inspecte les en-têtes de réponse `Access-Control-*`. Une URL sans chemin est sondée sur `/`, `/api`, `/api/account`, `/api/user` et `/me`, toute autre URL uniquement sur elle-même. Il signale :
 
-- une `Origin` arbitraire reflétée dans `Access-Control-Allow-Origin` combinée à `Access-Control-Allow-Credentials: true`,
-- un joker `Access-Control-Allow-Origin: *` combiné à `Access-Control-Allow-Credentials: true`,
+- une `Origin` arbitraire reflétée dans `Access-Control-Allow-Origin`, ou un joker `*` : High avec `Access-Control-Allow-Credentials: true` ; sans lui, Medium pour une réflexion et Low pour un joker,
+- une liste d'autorisation qui accepte une origine finissant ou commençant simplement par l'hôte cible,
 - l'origine littérale `null` acceptée,
 - une requête preflight qui accorde un accès avec identifiants à une origine arbitraire,
 - un `Access-Control-Max-Age` supérieur à la durée pendant laquelle un navigateur majeur met en cache une requête preflight (2 heures).
 
+Une cible qui ne renvoie aucun en-tête CORS est signalée à titre informatif.
+
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` signale aussi, à partir du fichier de configuration, un middleware d'en-têtes Traefik qui autorise les requêtes avec identifiants depuis n'importe quelle origine : voir [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/).
 
 ## Comment corriger ?
 

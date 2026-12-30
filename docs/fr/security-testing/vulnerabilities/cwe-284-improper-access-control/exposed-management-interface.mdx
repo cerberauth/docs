@@ -7,7 +7,7 @@ vulnerability:
   tools: ["proxyaudit"]
   owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
   cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
-  checks: {"proxyaudit":["proxy.disclosure.exposed_management"]}
+  checks: {"proxyaudit":["proxy.disclosure.exposed_management","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.gixy","proxy.lint.haproxy","proxy.lint.nginx","proxy.lint.traefik"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---
@@ -30,11 +30,13 @@ Les points de terminaison de gestion révèlent la configuration de routage, les
 
 ## Comment le détecter ?
 
-Sonde une liste fixe de chemins de gestion connus de reverse proxies et de passerelles — `/api/rawdata` et `/dashboard/` de Traefik, `/haproxy?stats` de HAProxy, `/clusters`, `/config_dump` et `/server_info` d'Envoy, `/nginx_status` de nginx, `/server-status` d'Apache — et vérifie si chacun répond avec succès sans authentification.
+Sonde une liste fixe de chemins de gestion connus de reverse proxies et de passerelles — `/api/rawdata` et `/dashboard/` de Traefik, `/haproxy?stats` de HAProxy, `/clusters`, `/config_dump` et `/server_info` d'Envoy, `/nginx_status` de nginx, `/server-status` d'Apache — ainsi que les points de terminaison Spring Boot Actuator (`/actuator`, `/actuator/env`, `/actuator/configprops`, `/actuator/heapdump`, `/actuator/mappings`), à la racine de l'hôte et sous le chemin de base de l'URL, et vérifie si chacun répond avec succès sans authentification. L'index et les mappings d'Actuator, qui ne font que lister ce que l'application expose, sont signalés comme Medium, les autres comme High.
 
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` trouve aussi les interfaces exposées dans le fichier de configuration : un `stub_status` nginx sans restriction d'accès, l'API Traefik avec `api.insecure`, une interface d'administration Envoy ou Caddy hors de l'interface de bouclage, et une page de statistiques ou une API runtime HAProxy sans protection. Voir [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/).
 
 ## Comment corriger ?
 

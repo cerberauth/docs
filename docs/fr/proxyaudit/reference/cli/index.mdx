@@ -1,0 +1,34 @@
+---
+title: Référence CLI
+description: Vue d'ensemble de toutes les commandes de la CLI ProxyAudit.
+sidebar:
+  order: 1
+---
+
+import { LinkCard, CardGrid } from '@/components/docs';
+
+La CLI `proxyaudit` analyse un reverse proxy ou une passerelle d'API à la recherche d'erreurs de configuration de sécurité, et vérifie son fichier de configuration.
+
+<CardGrid>
+  <LinkCard title="scan" description="Analyse un reverse proxy ou une passerelle d'API avec tous les contrôles de ProxyAudit." href="/fr/docs/proxyaudit/reference/cli/scan/" />
+  <LinkCard title="lint" description="Vérifie le fichier de configuration d'un reverse proxy, sans l'exécuter." href="/fr/docs/proxyaudit/reference/cli/lint/" />
+  <LinkCard title="catalog" description="Parcourt les contrôles et les résultats hors ligne." href="/fr/docs/proxyaudit/reference/cli/catalog/" />
+</CardGrid>
+
+## Utilisation globale
+
+```sh
+proxyaudit <command> [flags]
+proxyaudit --help
+proxyaudit --version
+```
+
+Toutes les commandes retournent `0` en cas de succès et `1` en cas d'erreur. `scan` et `lint` retournent aussi `1` quand il y a des résultats, et `2` en cas d'erreur d'exécution.
+
+## Options globales
+
+| Option | Description |
+|---|---|
+| `--sqa-opt-out` | Désactive les statistiques d'usage anonymes et les rapports de plantage |
+| `-h, --help` | Affiche l'aide de n'importe quelle commande |
+| `-v, --version` | Affiche la version et quitte |

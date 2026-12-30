@@ -8,7 +8,7 @@ vulnerability:
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-22: Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')","href":"https://cwe.mitre.org/data/definitions/22.html"}]
   capec: [{"text":"CAPEC-126: Path Traversal","href":"https://capec.mitre.org/data/definitions/126.html"}]
-  checks: {"proxyaudit":["proxy.accesscontrol.nginx_alias_traversal"]}
+  checks: {"proxyaudit":["proxy.accesscontrol.nginx_alias_traversal","proxy.lint.gixy","proxy.lint.nginx"]}
   cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["path-traversal"]
 ---
@@ -38,6 +38,8 @@ Ignoré pour les cibles qui ne s'identifient pas comme nginx via l'en-tête `Ser
 ```bash
 proxyaudit scan https://proxy.example.com
 ```
+
+`proxyaudit lint` le trouve aussi dans le fichier de configuration, sur n'importe quel `location` de préfixe et pas seulement une liste fixe : voir [Vérifier la configuration](/fr/docs/proxyaudit/configuration-lint/).
 
 ## Comment corriger ?
 

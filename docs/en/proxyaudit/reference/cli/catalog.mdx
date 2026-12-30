@@ -1,0 +1,76 @@
+---
+title: catalog
+description: Browse the checks ProxyAudit runs and the findings they report, offline.
+sidebar:
+  order: 4
+---
+
+Browse the checks of `scan` and `lint` and the findings they report, with their severity, CVSS vector, CWE, CAPEC and OWASP classification. It needs no network access.
+
+On a terminal, `proxyaudit catalog` opens an interactive browser (also available as `proxyaudit catalog browse`): `tab` switches tabs, `/` filters, `1`-`9` follow links and `b` goes back. Outside a terminal, it prints both lists. Use the subcommands below in scripts.
+
+## Usage
+
+```sh
+proxyaudit catalog
+proxyaudit catalog checks [flags]
+proxyaudit catalog findings [flags]
+proxyaudit catalog show <check-or-finding-id> [--json]
+```
+
+## checks
+
+List the checks, with the cost of each one in requests (`light`, `medium`, `heavy`) and whether it is `intrusive`. The finding filters (`--cwe`, `--owasp`, `--severity`, `--min-cvss`) keep the checks that report a matching finding. `check` is accepted as an alias.
+
+| Flag | Description |
+|---|---|
+| `--all` | Include internal checks |
+| `--cwe` | Keep findings with this CWE (e.g. `CWE-345` or `345`) |
+| `--json` | Print JSON |
+| `--min-cvss` | Keep findings with at least this CVSS score |
+| `--owasp` | Keep findings with this OWASP category (e.g. `API2:2023`) |
+| `-s, --search` | Keep entries whose ID, name, description, tags or classification contain this text |
+| `--severity` | Keep findings with this severity (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Keep entries with this tag |
+
+```sh
+proxyaudit catalog checks --min-cvss 7 --json
+```
+
+## findings
+
+List the findings. `finding` is accepted as an alias. The list includes the whole [Cache Detective](/docs/cache-detective/) catalog, on which the caching checks build: some of its findings are reported by no ProxyAudit check.
+
+| Flag | Description |
+|---|---|
+| `--cwe` | Keep findings with this CWE (e.g. `CWE-345` or `345`) |
+| `--json` | Print JSON |
+| `--min-cvss` | Keep findings with at least this CVSS score |
+| `--owasp` | Keep findings with this OWASP category (e.g. `API2:2023`) |
+| `-s, --search` | Keep entries whose ID, name, description, tags or classification contain this text |
+| `--severity` | Keep findings with this severity (`critical`, `high`, `medium`, `low`, `info`) |
+| `--tag` | Keep entries with this tag |
+
+```sh
+proxyaudit catalog findings --tag tls
+```
+
+## show
+
+Describe a check or a finding by its ID. The `proxy.` prefix of a check ID is optional.
+
+| Flag | Description |
+|---|---|
+| `--json` | Print JSON |
+
+```sh
+proxyaudit catalog show missing-hsts
+proxyaudit catalog show headers.csp
+```
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Unknown check or finding ID, or invalid flag |

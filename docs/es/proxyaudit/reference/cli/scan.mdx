@@ -1,11 +1,13 @@
 ---
 title: scan
 description: Escanea un proxy inverso o un gateway de API en busca de configuraciones de seguridad incorrectas.
+sidebar:
+  order: 2
 ---
 
 import { Aside } from '@/components/docs';
 
-Ejecuta todas las comprobaciones contra la URL objetivo: TLS y transporte, cabeceras HTTP de seguridad, límites de confianza de la IP del cliente y de las cabeceras, divulgación de información a través de interfaces de administración expuestas, omisión del control de acceso y de rutas, request smuggling, SSRF, limitación de tasa, comportamiento de la caché y filtrado del WAF.
+Ejecuta las comprobaciones contra la URL objetivo: TLS y transporte, cabeceras HTTP de seguridad, límites de confianza de la IP del cliente y de las cabeceras, métodos HTTP, divulgación de información a través de archivos e interfaces de administración expuestos, omisión del control de acceso y de rutas, comportamiento de la caché y filtrado del WAF. Con `--aggressive`, también request smuggling, SSRF, limitación de tasa, HTTP/2 e inyección de plantillas en cabeceras.
 
 <Aside type="caution">
   Úsalo únicamente contra sistemas que sean tuyos o que tengas permiso explícito por escrito para probar.
@@ -21,9 +23,11 @@ proxyaudit scan <url> [flags]
 
 | Opción | Predeterminado | Descripción |
 |---|---|---|
-| `--aggressive` | `false` | Activa las comprobaciones que colocan contenido en una caché compartida para confirmar el envenenamiento y el engaño de caché (`caching.cache_poisoning`, `caching.cache_deception`) |
+| `--aggressive` | `false` | Ejecuta además las comprobaciones que pueden perturbar el objetivo. Consulta las [comprobaciones agresivas](#comprobaciones-agresivas) |
+| `--budget <requests>` | `0` | Limita el número de solicitudes que puede enviar el escaneo, empezando por las comprobaciones más baratas y útiles. `0` significa sin límite. Consulta [limitar las solicitudes](#limitar-las-solicitudes) |
+| `--short-circuit <mode>` | `off` | Omite las comprobaciones cuyos hallazgos ya se han encontrado: `off`, `shadow` u `on`. Consulta [limitar las solicitudes](#limitar-las-solicitudes) |
 | `--engine <engine>` | | Indica el motor del proxy frontal: `nginx`, `traefik`, `envoy`, `caddy` o `haproxy`. Tiene prioridad sobre la detección automática |
-| `--format <format>` | `terminal` | Formato de visualización en la terminal |
+| `--format <format>` | `terminal` | Formato del informe en stdout |
 | `--no-color` | `false` | Desactiva los colores ANSI en la salida de la terminal |
 | `--quiet` | `false` | No muestra el informe en la terminal |
 | `--output <path>` | | Ruta de un archivo en el que escribir además el informe |
@@ -33,15 +37,54 @@ proxyaudit scan <url> [flags]
 | `--report-header <key=value>` | | Cabeceras HTTP adicionales para el envío del informe (repetible) |
 | `--report-format <format>` | `json` | Formato para `--report-url` |
 
-Formatos admitidos: `terminal`, `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`. Consulta los [formatos de salida](/es/docs/proxyaudit/reference/output-formats/).
+Formatos admitidos: `terminal`, `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `junit`, `gitlab`. Consulta los [formatos de salida](/es/docs/proxyaudit/reference/output-formats/).
 
 También acepta las [opciones globales](/es/docs/proxyaudit/reference/cli/#opciones-globales).
+
+## Comprobaciones agresivas
+
+Sin `--aggressive` se omiten estas comprobaciones:
+
+| Comprobaciones | Qué hacen en el objetivo |
+|---|---|
+| `proxy.caching.cache_poisoning`, `proxy.caching.cache_deception` | Pueden colocar contenido en una caché compartida |
+| `proxy.ssrf.open_forward_proxy`, `proxy.ssrf.internal_target_access` | Piden al proxy que alcance un host externo y después direcciones de loopback, de metadatos cloud y de redes privadas |
+| `proxy.smuggling.ambiguous_framing` | Envía solicitudes con longitudes de mensaje ambiguas |
+| `proxy.ratelimit.missing_throttling`, `proxy.ratelimit.spoofed_ip_bypass` | Envían ráfagas de solicitudes |
+| `proxy.ratelimit.oversized_header` | Envía una cabecera de 128 KiB |
+| `proxy.protocol.h2_authority_trust` | Envía un `:authority` de HTTP/2 falsificado |
+| `proxy.templateinjection.header_ssti` | Envía expresiones de plantilla en cabeceras de la solicitud |
+
+`--aggressive` hace además que `proxy.methods.override` envíe sus sustituciones de método con `POST`, además de con `OPTIONS`.
+
+Un escaneo predeterminado no se limita a las solicitudes `GET`: las comprobaciones del WAF envían cargas de ataque, algunas en solicitudes `POST`, y `proxy.accesscontrol.method_bypass` vuelve a intentar `/admin`, `/internal` y `/private`, cuando rechazan `GET`, con `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` y `OPTIONS`.
+
+## Limitar las solicitudes
+
+`--budget` limita las solicitudes de un escaneo. Las comprobaciones se conservan en orden de los hallazgos que aún pueden notificar por solicitud, y las demás se omiten. El límite no es estricto: las solicitudes de las que dependen otras comprobaciones se envían siempre. Ejecuta [`proxyaudit catalog checks`](/es/docs/proxyaudit/reference/cli/catalog/#checks) para ver el coste de cada comprobación.
+
+```sh
+proxyaudit scan https://proxy.example.com --budget 100
+```
+
+Un escaneo cuyas comprobaciones se omitieron por falta de presupuesto termina con `0` cuando no se encontró nada, así que lee la línea de cobertura del informe antes de fiarte de un resultado limpio.
+
+`--short-circuit on` omite una comprobación cuando todos los hallazgos que puede notificar ya se han encontrado, o se deducen de uno encontrado. `shadow` ejecuta todas las comprobaciones y registra lo que se habría omitido solo en las trazas de telemetría: el informe no lo muestra.
+
+## Sondas CORS
+
+La comprobación CORS envía como máximo cinco solicitudes a cada URL: desde un origen arbitrario, desde `null`, desde `evil-<host>` y `<host>.evil.example`, y una preflight. Una URL objetivo sin ruta se sondea en `/`, `/api`, `/api/account`, `/api/user` y `/me`; cualquier otra URL, solo en sí misma.
 
 ## Ejemplos
 
 **Escanear un proxy**
 ```sh
 proxyaudit scan https://proxy.example.com
+```
+
+**Escanear una API montada bajo una ruta base**
+```sh
+proxyaudit scan https://proxy.example.com/api/v1
 ```
 
 **Indicar el motor y escribir un informe JSON**
@@ -54,7 +97,7 @@ proxyaudit scan https://proxy.example.com --engine traefik --output report.json
 proxyaudit scan https://proxy.example.com --format json
 ```
 
-**Ejecutar las comprobaciones de envenenamiento y engaño de caché**
+**Ejecutar las comprobaciones agresivas**
 ```sh
 proxyaudit scan https://staging.example.com --aggressive
 ```
@@ -63,8 +106,16 @@ proxyaudit scan https://staging.example.com --aggressive
 
 | Código | Significado |
 |---|---|
-| `0` | Sin hallazgos |
-| `1` | Hay hallazgos |
+| `0` | Sin hallazgos. Puede haber entradas informativas |
+| `1` | Hay hallazgos, o una opción tiene un valor no válido |
 | `2` | Error de ejecución o de conexión (objetivo inaccesible, fallo del handshake TLS, error al generar el informe) |
 
 Esto permite usar `proxyaudit scan` directamente como barrera en CI: un código distinto de cero hace fallar el paso.
+
+Algunas entradas son informativas y no cambian el código de salida, por ejemplo:
+
+- la falta de Content-Security-Policy, `X-Frame-Options`, `Referrer-Policy` o `Permissions-Policy` en una respuesta que no es HTML,
+- una Content-Security-Policy sin `frame-ancestors`, o una cookie sin caducidad,
+- una API que no devuelve ninguna cabecera CORS, o un certificado sin OCSP stapling.
+
+Los hallazgos con una puntuación CVSS de 0.0, como la falta de la cabecera `Strict-Transport-Security`, se cuentan en el `Total` del informe de la terminal pero no se enumeran en él, y terminan con `1`. Escribe el informe con `--output` para verlos.
