@@ -29,7 +29,7 @@ echo <token> | jwtop crack --url <url>
 | Option | Description |
 |---|---|
 | `--url` | URL cible à sonder (omettre pour une analyse hors ligne) |
-| `--expected-status` | Code de statut HTTP indiquant un exploit réussi (par défaut `200`) |
+| `--expected-status` | Code de statut HTTP que le serveur renvoie pour un JWT invalide (par défaut : détecté en en envoyant un) |
 | `--key` | Chemin ou URL vers un fichier de clé publique PEM pour la sonde `hmacconfusion` |
 | `--wordlist` | Chemin vers un fichier de secrets candidats, un par ligne |
 | `--secret` | Secret candidat explicite pour la force brute (répétable) |
@@ -50,7 +50,7 @@ echo <token> | jwtop crack --url <url>
 | `--other-issuer-token` | Token validement signé émis par un autre émetteur du même fournisseur d'identité, envoyé par `jwt.issuer_not_validated` |
 | `--signing-key` | Chemin ou URL de la clé privée PEM du token, utilisée pour re-signer les tokens aux claims modifiés (les tokens HMAC utilisent le secret cassé) |
 | `--max-token-lifetime` | Durée de vie au-delà de laquelle `jwt.long_lifetime` signale le token (par défaut `24h`) |
-| `--budget` | Nombre maximal de requêtes que le scan peut envoyer, les vérifications les moins coûteuses et les plus utiles d'abord (par défaut `0`, sans limite) |
+| `--budget` | Nombre de requêtes à ne pas dépasser, les vérifications les moins coûteuses et les plus utiles d'abord. Il [peut être dépassé](#court-circuit-et-budget-de-requêtes) (par défaut `0`, sans limite) |
 | `--delay` | Délai entre les requêtes de sondage vers l'URL cible, ex. `200ms` (par défaut : aucun délai) |
 | `--format` | Format d'affichage dans le terminal : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` (par défaut `terminal`) |
 | `--jku-server-addr` | Adresse d'écoute d'un serveur JWKS local utilisé par le contrôle jkuinjection, ex. `0.0.0.0:8089` (doit être joignable par la cible ; le contrôle est ignoré si absente) |
@@ -61,7 +61,7 @@ echo <token> | jwtop crack --url <url>
 | `--report-format` | Format pour `--report-url` : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` (par défaut `json`) |
 | `--report-header` | En-têtes HTTP supplémentaires pour l'envoi du rapport (`clé=valeur`) |
 | `--report-url` | Point de terminaison HTTP vers lequel envoyer le rapport (`POST`) |
-| `--short-circuit` | Ignore les vérifications dont les résultats sont déjà trouvés : `off`, `shadow` (exécute tout et enregistre ce qui serait ignoré) ou `on` (par défaut `off`) |
+| `--short-circuit` | Ignore les vérifications dont les résultats sont déjà trouvés : `off`, `shadow` (exécute tout et enregistre ce qui serait ignoré) ou `on`, voir [Court-circuit et budget de requêtes](#court-circuit-et-budget-de-requêtes) (par défaut `off`) |
 | `--show-all-findings` | Afficher tous les résultats sur la sortie standard, pas seulement les vulnérables. `--output` et `--report-url` incluent toujours tous les résultats |
 | `--x5u-server-addr` | Adresse d'écoute d'un serveur de certificats local utilisé par le contrôle x5uinjection, ex. `0.0.0.0:8090` (doit être joignable par la cible ; le contrôle est ignoré si absente) |
 
@@ -71,8 +71,8 @@ echo <token> | jwtop crack --url <url>
 
 - **Auto-détection** : à chaque invocation, jwtop vérifie si `john`/`hashcat` sont présents dans le `PATH`. Si un outil est trouvé mais non activé (ni son flag booléen ni son flag `-path` n'a été passé), un avertissement d'une ligne est affiché sur stderr, ex. `[i] hashcat detected on PATH — pass --hashcat (or --hashcat-path) to use it as a fallback for faster HMAC secret cracking`.
 - **Timeouts** : si un outil ne termine pas dans le délai `--crack-timeout` (par défaut `5m`), il est arrêté et jwtop affiche un avertissement explicite — `[!] john timed out after 5m0s without finding the secret — try a larger --crack-timeout or a smaller wordlist` — plutôt que de rapporter silencieusement « not found ».
-- **Télémétrie** : la présence de `john` et `hashcat` dans le `PATH`, le résultat et la durée de chaque exécution d'un outil externe (succès, non trouvé, erreur ou délai dépassé), ainsi que le résultat et la durée de chaque vérification (réussie, vulnérable, ignorée ou en erreur, avec le nom et la sévérité de la vérification) et le nombre de vulnérabilités trouvées par analyse, par sévérité, sont rapportés sous forme de compteurs d'usage anonymes comme le reste de la télémétrie de jwtop (voir `--sqa-opt-out`). Une trace par invocation d'un outil externe (code de sortie, version de l'outil, format/mode, nombre de candidats et, pour hashcat, un résumé du backend de calcul) ainsi que les traces de l'analyse et de chaque vérification sont envoyées pour l'observabilité. Ni les unes ni les autres ne contiennent jamais le token, l'URL cible, la liste de mots ni le secret trouvé.
-- **Docker** : l'image publiée par défaut est `distroless` (pas de shell, pas de gestionnaire de paquets) — `--john`/`--hashcat` ne peuvent pas fonctionner dedans. Utilisez plutôt les tags d'image `:hashcat` ou `:john` (voir le [guide Docker](/fr/docs/jwtop/docker/#tags-dimage---john----hashcat)), ou exécutez jwtop sur l'hôte.
+- **Télémétrie** : la présence de `john` et `hashcat` dans le `PATH`, le résultat et la durée de chaque exécution d'un outil externe (succès, non trouvé, erreur ou délai dépassé), ainsi que le résultat et la durée de chaque vérification (réussie, vulnérable, ignorée ou en erreur, avec le nom et la sévérité de la vérification), le nombre de vulnérabilités trouvées par analyse, par sévérité, les vulnérabilités testées et trouvées, le nombre de requêtes de chaque vérification et ce que `--short-circuit` et `--budget` ont ignoré sont rapportés sous forme de compteurs d'usage anonymes comme le reste de la télémétrie de jwtop (voir `--sqa-opt-out`). Une trace par invocation d'un outil externe (code de sortie, version de l'outil, format/mode, nombre de candidats et, pour hashcat, un résumé du backend de calcul) ainsi que les traces de l'analyse et de chaque vérification sont envoyées pour l'observabilité. Ni les unes ni les autres ne contiennent jamais le token, l'URL cible, la liste de mots ni le secret trouvé.
+- **Docker** : l'image publiée par défaut est `distroless` (pas de shell, pas de gestionnaire de paquets) — `--john`/`--hashcat` ne peuvent pas fonctionner dedans. Utilisez plutôt les tags d'image `:hashcat` ou `:john` (voir le [guide Docker](/fr/docs/jwtop/docker/#tags-dimage---john----hashcat)), ou exécutez jwtop sur l'hôte. Dans la v0.11.0, les deux images ont des [problèmes connus](/fr/docs/jwtop/docker/#tags-dimage---john----hashcat).
 - **Installer les outils** (Debian/Ubuntu) :
 
   ```sh
@@ -111,6 +111,8 @@ Lorsque `--url` est fourni, un token modifié est envoyé en `Authorization: Bea
 
 `--expected-status` définit la référence manuellement. Si omis, une première requête avec un token invalide la détecte automatiquement.
 
+Avec `--expected-status`, `jwtop` n'envoie pas ce token invalide : `jwt-not-verified` est alors déduit de la valeur fournie (signalé quand elle est inférieure à `300`). N'utilisez pas cette option pour tester si les signatures sont vérifiées.
+
 ### Placer le JWT ailleurs
 
 Authorization: Bearer n'est que la valeur par défaut. Si la cible lit le JWT depuis un cookie, un paramètre de requête, ou un corps encodé en formulaire, utilisez `--token-in`, `--token-name`, et `--token-prefix` pour vous adapter — chaque requête de sonde (y compris la détection automatique de la référence) suit le même placement.
@@ -130,6 +132,8 @@ jwtop crack $TOKEN --url https://api.example.com/protected --token-in header --t
 ```
 
 `--token-in body` envoie la sonde en requête POST ; tout autre emplacement conserve le GET par défaut.
+
+Le tableau présente les principales techniques ; [`jwtop catalog checks`](/fr/docs/jwtop/reference/cli/catalog/) liste toutes les vérifications.
 
 | Technique | Description |
 |---|---|
@@ -159,6 +163,18 @@ jwtop crack $TOKEN --url https://api.example.com/protected --fuzz --fuzz-max-str
 ```
 
 Voir [Fuzzing des claims JWT](/fr/docs/security-testing/vulnerabilities/cwe-20-improper-input-validation/jwt-claim-fuzzing/) pour plus de détails.
+
+## Court-circuit et budget de requêtes
+
+Deux options, désactivées par défaut, réduisent ce qu'une analyse envoie à la cible.
+
+Avec `--short-circuit on`, `jwtop` ignore une vérification quand chaque vulnérabilité qu'elle teste est déjà trouvée, ou impliquée par une vulnérabilité trouvée : `jwt-not-verified` implique `jwt-alg-none`, `jwt-null-signature` et `jwt-psychic-signature`. Une vérification dont d'autres dépendent n'est jamais ignorée. Les vérifications ignorées sont comptées dans la couverture du rapport. Une vulnérabilité qu'aucune des vérifications exécutées n'a testée est absente du rapport, ni `active` ni `mitigated` : une vulnérabilité impliquée peut manquer alors que le serveur y est exposé. `--short-circuit shadow` n'ignore rien : le rapport est le même qu'avec `off`, et ce que `on` aurait ignoré est seulement enregistré dans les statistiques d'usage anonymes.
+
+`--budget` limite le nombre de requêtes. Les vérifications dont d'autres dépendent sont toujours exécutées, un petit budget peut donc être dépassé. Parmi les autres, celles qui recherchent le plus de vulnérabilités pas encore trouvées pour le moins de requêtes sont retenues en premier. Celles qui ne tiennent plus dans le budget sont ignorées et comptées dans la couverture. [`jwtop catalog checks`](/fr/docs/jwtop/reference/cli/catalog/) affiche le coût de chaque vérification.
+
+```sh
+jwtop crack $TOKEN --url https://api.example.com/protected --short-circuit on --budget 20
+```
 
 ## Format de sortie
 

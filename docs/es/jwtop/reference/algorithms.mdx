@@ -40,7 +40,7 @@ El comando integrado [`genkey`](/es/docs/jwtop/reference/cli/genkey/) genera mat
 imponiendo parámetros de robustez mínima:
 
 ```sh
-jwtop genkey --alg HS256                        # HMAC secret (base64url)
+jwtop genkey --alg HS256                        # secreto HMAC (base64url)
 jwtop genkey --alg RS256 --rsa-bits 3072 --out private.pem
 jwtop genkey --alg ES256 --out es256
 jwtop genkey --alg EdDSA --out ed25519
@@ -49,19 +49,19 @@ jwtop genkey --alg EdDSA --out ed25519
 O usa herramientas estándar para generar pares de claves PEM:
 
 ```sh
-# RSA 2048-bit
+# RSA de 2048 bits
 openssl genrsa -out private.pem 2048
 openssl rsa -in private.pem -pubout -out public.pem
 
-# EC P-256 (for ES256)
+# EC P-256 (para ES256)
 openssl ecparam -name prime256v1 -genkey -noout -out private.pem
 openssl ec -in private.pem -pubout -out public.pem
 
-# EC P-384 (for ES384)
+# EC P-384 (para ES384)
 openssl ecparam -name secp384r1 -genkey -noout -out private.pem
 openssl ec -in private.pem -pubout -out public.pem
 
-# Ed25519 (for EdDSA)
+# Ed25519 (para EdDSA)
 openssl genpkey -algorithm ed25519 -out private.pem
 openssl pkey -in private.pem -pubout -out public.pem
 ```

@@ -26,7 +26,7 @@ Le format terminal affiche un rapport lisible, en quatre parties :
 - **Erreurs / Couverture** : combien de contrôles ont été exécutés, ignorés ou en erreur.
 - **Résultats** : regroupés par niveau de risque, chacun avec sa CWE, son score et son vecteur CVSS 4.0, sa catégorie OWASP, son statut, ses tags, sa preuve, sa description et ses références.
 
-Seuls les résultats vulnérables sont affichés : ajoutez `--show-all-findings` pour afficher le résultat de chaque contrôle. `--no-color` désactive les couleurs et `--quiet` masque le rapport, par exemple quand seul un fichier est utile.
+Seuls les résultats vulnérables sont affichés : ajoutez `--show-all-findings` pour afficher aussi les vulnérabilités testées et non trouvées. `--no-color` désactive les couleurs et `--quiet` masque le rapport, par exemple quand seul un fichier est utile.
 
 ## JSON
 
@@ -37,9 +37,13 @@ jwtop crack "$TOKEN" --url https://api.example.com/protected \
   --output report.json
 ```
 
-Le rapport contient un objet `metadata` (titre, outil, version, date de l'analyse, cible et nombre de résultats par sévérité), un objet `coverage` (`run`, `skipped`, `errored`) et un tableau `findings`. Chaque résultat a un `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` et des `tags`. La clé `$schema` pointe vers le JSON Schema du rapport.
+Le rapport contient un objet `metadata` (titre, outil, version, date de l'analyse, cible et nombre de résultats par sévérité), un objet `coverage` (`run`, `skipped`, `errored`) et un tableau `findings`. Chaque résultat a un `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `references`, `status`, des `tags` et un objet `extra`. La clé `$schema` pointe vers le JSON Schema du rapport.
 
-Les fichiers et `--report-url` reçoivent toujours le résultat de chaque contrôle, quel que soit `--show-all-findings`. Une vulnérabilité trouvée a le statut `active`, et une vulnérabilité testée mais non trouvée a le statut `mitigated`.
+`extra.finding_id` identifie la vulnérabilité, avec le même ID que [`jwtop catalog findings`](/fr/docs/jwtop/reference/cli/catalog/). Filtrez sur ce champ plutôt que sur `title` : une entrée vulnérable porte le nom du contrôle qui l'a trouvée (`Weak Secret`), tandis qu'une entrée `mitigated` porte le nom de la vulnérabilité (`JWT Token Lifetime`) et liste les contrôles qui l'ont testée dans `extra.checks` ; une entrée peut donc couvrir plusieurs contrôles.
+
+Les fichiers et `--report-url` reçoivent toujours le rapport complet, quel que soit `--show-all-findings`. Une vulnérabilité trouvée a le statut `active`, et une vulnérabilité testée mais non trouvée a le statut `mitigated`.
+
+Quand le serveur ne vérifie pas du tout les signatures (`jwt-not-verified`), les jetons forgés reçoivent la même réponse que le jeton invalide auquel `jwtop` les compare : des attaques comme `jwt-alg-none` sont alors marquées `mitigated`. Ne les considérez pas comme corrigées tant que les signatures ne sont pas vérifiées.
 
 ## SARIF
 

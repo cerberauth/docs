@@ -30,13 +30,13 @@ Fuentes de entrada, por orden de prioridad:
 ## Ejemplos
 
 ```sh
-# Extract every JWT from a captured HTTP response
+# Extrae todos los JWT de una respuesta HTTP capturada
 curl -s https://api.example.com/profile | jwtop find
 
-# Extract the JWT from a URL
+# Extrae el JWT de una URL
 jwtop find "https://example.com/callback?token=eyJhbGciOiJIUzI1NiJ9...&state=xyz"
 
-# Scan a saved page or log file
+# Analiza una página o un archivo de registro guardado
 jwtop find --file response.html
 ```
 
@@ -45,18 +45,18 @@ jwtop find --file response.html
 Como todos los comandos que aceptan un token también lo leen de stdin, `find` se combina directamente en una tubería:
 
 ```sh
-# Decode the first JWT found in a file
+# Decodifica el primer JWT encontrado en un archivo
 jwtop find --file response.html | head -1 | jwtop decode
 
-# Decode a JWT found in a URL
+# Decodifica un JWT encontrado en una URL
 echo "https://example.com/?token=eyJ..." | jwtop find | jwtop decode
 
-# Verify every JWT in a log file
+# Verifica todos los JWT de un archivo de registro
 jwtop find --file app.log | while read tok; do
   jwtop verify "$tok" --secret mysecret && echo "OK: $tok"
 done
 
-# Crack all tokens found in a captured HTTP response
+# Ataca todos los tokens encontrados en una respuesta HTTP capturada
 curl -s https://api.example.com/profile | jwtop find | while read tok; do
   jwtop crack "$tok"
 done

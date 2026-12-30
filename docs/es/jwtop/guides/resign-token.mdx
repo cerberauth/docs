@@ -28,10 +28,10 @@ jwtop sign $TOKEN --alg HS256 --secret mysecret
 ## Pasar a un algoritmo más robusto
 
 ```sh
-# From RS256 to RS512
+# De RS256 a RS512
 jwtop sign $TOKEN --alg RS512 --key /path/to/private.pem
 
-# From HS256 to ES256
+# De HS256 a ES256
 openssl ecparam -name prime256v1 -genkey -noout -out ec-private.pem
 jwtop sign $TOKEN --alg ES256 --key ec-private.pem
 ```

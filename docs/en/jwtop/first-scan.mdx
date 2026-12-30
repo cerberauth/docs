@@ -51,8 +51,8 @@ JWT Security Scan
 ────────────────────────────────────────────────────────────
 
   Target:     (offline)
-  Tool:       jwtop 0.10.1
-  Scan date:  2026-12-15T07:59:04Z
+  Tool:       jwtop 0.11.0
+  Scan date:  2026-12-29T17:42:06Z
 
 SUMMARY
 ──────────────────────────────
@@ -75,11 +75,16 @@ CRITICAL FINDINGS (1)
     CVSS 4.0:   9.3  CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
     OWASP:      API2:2023
     Status:     active
-    Tags:       hmac, brute-force
+    Tags:       jwt, authentication, information-disclosure, weak-credentials
 
     Description
-      Tests if the server accepts tokens signed with a commonly used weak
-      secret.
+      A vulnerability occurs when a JSON Web Token (JWT) is signed with a
+      common, a well-known, or a weak secret. In this scenario, the token
+      lacks proper cryptographic protection, making it susceptible to
+      manipulation.
+
+    References
+      https://www.cerberauth.com/docs/security-testing/vulnerabilities/cwe-287-improper-authentication/jwt-weak-secret/
 ```
 
 | Field | What it means |
@@ -90,6 +95,7 @@ CRITICAL FINDINGS (1)
 | **OWASP** | The OWASP API Security Top 10 category |
 | **Evidence** | What JWTop sent and what the server answered, when there is one |
 | **Description** | A short description of the finding |
+| **References** | The page of the vulnerability |
 
 <Aside type="tip">
 The summary at the top counts the findings by risk level. Start there to quickly assess whether the token or the server has critical issues.

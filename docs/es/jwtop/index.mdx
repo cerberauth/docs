@@ -74,7 +74,7 @@ JWT Security Scan
 ────────────────────────────────────────────────────────────
 
   Target:     (offline)
-  Tool:       jwtop 0.10.1
+  Tool:       jwtop 0.11.0
 
 SUMMARY
 ──────────────────────────────
@@ -106,7 +106,7 @@ Consulta la [referencia de la CLI](/es/docs/jwtop/reference/cli/) para ver la do
 
 ## Telemetría
 
-La CLI recopila datos de uso anónimos para ayudar a mejorar la herramienta: qué comando se ejecutó, los nombres (nunca los valores) de las opciones usadas, cómo terminó el comando y cuánto tardó, la versión de la CLI, el sistema operativo y la arquitectura, y el uso básico de recursos; con qué frecuencia se escribió mal un comando (nunca lo que escribiste) y si se produjo un fallo inesperado (nunca el mensaje del fallo); además de algunos recuentos que nunca contienen tus datos de entrada: los algoritmos con los que se crean los tokens y las claves (de una lista fija), qué herramienta externa de descifrado usó `crack` y su resultado, el resultado de cada comprobación (superada, vulnerable, omitida o error, con el nombre y la severidad de la comprobación) y cuántos hallazgos de cada severidad notifica cada escaneo. Las ejecuciones interactivas incluyen además un identificador aleatorio de instalación y de sesión, el shell y el emulador de terminal en los que la ejecutas (de una lista fija) y si su salida se redirige por una tubería; las ejecuciones en CI son totalmente anónimas. No se recopilan tokens, claves, secretos, objetivos ni ningún otro dato de entrada. Puedes desactivar la telemetría con la opción `--sqa-opt-out` o definiendo `DO_NOT_TRACK=1` (o `ARGVIO_DISABLED=1`).
+La CLI recopila datos de uso anónimos para ayudar a mejorar la herramienta: qué comando se ejecutó, los nombres (nunca los valores) de las opciones usadas, cómo terminó el comando y cuánto tardó, la versión de la CLI, el sistema operativo y la arquitectura, y el uso básico de recursos; con qué frecuencia se escribió mal un comando (nunca lo que escribiste) y si se produjo un fallo inesperado (nunca el mensaje del fallo); además de algunos recuentos que nunca contienen tus datos de entrada: los algoritmos con los que se crean los tokens y las claves (de una lista fija), qué herramienta externa de descifrado usó `crack` y su resultado, el resultado de cada comprobación (superada, vulnerable, omitida o error, con el nombre y la severidad de la comprobación), cuántos hallazgos de cada severidad notifica cada escaneo, qué vulnerabilidades ha probado y encontrado, cuántas solicitudes ha enviado cada comprobación y qué han omitido `--short-circuit` y `--budget`. Las ejecuciones interactivas incluyen además un identificador aleatorio de instalación y de sesión, el shell y el emulador de terminal en los que la ejecutas (de una lista fija) y si su salida se redirige por una tubería; las ejecuciones en CI son totalmente anónimas. No se recopilan tokens, claves, secretos, objetivos ni ningún otro dato de entrada. Puedes desactivar la telemetría con la opción `--sqa-opt-out` o definiendo `DO_NOT_TRACK=1` (o `ARGVIO_DISABLED=1`).
 
 ## Aviso legal
 

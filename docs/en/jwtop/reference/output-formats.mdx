@@ -26,7 +26,7 @@ The terminal format prints a human-readable report, in four parts:
 - **Errors / Coverage**: how many checks ran, were skipped or failed.
 - **Findings**: grouped by risk level, each with its CWE, CVSS 4.0 score and vector, OWASP category, status, tags, evidence, description and references.
 
-Only vulnerable findings are shown: add `--show-all-findings` to show every check result. `--no-color` disables the colors and `--quiet` hides the report, for example when only a file is needed.
+Only vulnerable findings are shown: add `--show-all-findings` to also show the vulnerabilities tested and not found. `--no-color` disables the colors and `--quiet` hides the report, for example when only a file is needed.
 
 ## JSON
 
@@ -37,9 +37,13 @@ jwtop crack "$TOKEN" --url https://api.example.com/protected \
   --output report.json
 ```
 
-The report has a `metadata` object (title, tool, version, scan date, target and number of findings by severity), a `coverage` object (`run`, `skipped`, `errored`) and a `findings` array. Each finding has an `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `status` and `tags`. The `$schema` key points to the JSON Schema of the report.
+The report has a `metadata` object (title, tool, version, scan date, target and number of findings by severity), a `coverage` object (`run`, `skipped`, `errored`) and a `findings` array. Each finding has an `id`, `title`, `severity`, `cvss40_score`, `cvss40_vector`, `cwe_id`, `owasp_top10`, `url`, `evidence`, `description`, `references`, `status`, `tags` and `extra`. The `$schema` key points to the JSON Schema of the report.
 
-Files and `--report-url` always receive every check result, whatever `--show-all-findings`. A vulnerability found has the `active` status, and a vulnerability the scan tested without finding it has the `mitigated` status.
+`extra.finding_id` identifies the vulnerability, with the same ID as [`jwtop catalog findings`](/docs/jwtop/reference/cli/catalog/). Filter on it rather than on `title`: a vulnerable entry is titled after the check that found it (`Weak Secret`), while a mitigated one is titled after the vulnerability (`JWT Token Lifetime`) and lists the checks that tested it in `extra.checks`, so one entry can cover several checks.
+
+Files and `--report-url` always receive the full report, whatever `--show-all-findings`. A vulnerability found has the `active` status, and a vulnerability the scan tested without finding it has the `mitigated` status.
+
+When the server does not check signatures at all (`jwt-not-verified`), forged tokens get the same answer as the invalid token `jwtop` compares them with, so attacks such as `jwt-alg-none` are listed as `mitigated`. Do not read them as fixed until signatures are verified.
 
 ## SARIF
 
