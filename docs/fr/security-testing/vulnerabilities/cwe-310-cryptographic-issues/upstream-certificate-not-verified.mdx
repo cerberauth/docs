@@ -1,0 +1,95 @@
+---
+title: "Certificat TLS des upstreams non vérifié"
+description: "Le proxy ne vérifie pas le certificat de ses upstreams TLS, et quiconque se trouve sur le chemin peut se faire passer pour un backend."
+vulnerability:
+  finding: "upstream-certificate-not-verified"
+  severity: "High"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-295: Improper Certificate Validation","href":"https://cwe.mitre.org/data/definitions/295.html"}]
+  checks: {"proxyaudit":["proxy.lint.caddy","proxy.lint.haproxy","proxy.lint.traefik"]}
+  cvss: {"score":"7.6","vector":"CVSS:4.0/AV:A/AC:H/AT:P/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["tls","configuration"]
+---
+La connexion entre un reverse proxy et ses backends peut utiliser TLS tout en acceptant n'importe quel certificat. Le trafic est alors chiffré, mais le proxy ne sait pas à qui il parle.
+
+## Exemple
+
+Chacun de ces réglages fait accepter au proxy n'importe quel certificat du backend :
+
+```yaml
+# Traefik
+serversTransport:
+  insecureSkipVerify: true
+```
+
+```caddyfile
+# Caddy
+reverse_proxy https://10.0.0.5 {
+    transport http {
+        tls_insecure_skip_verify
+    }
+}
+```
+
+```haproxy
+# HAProxy
+server app1 10.0.0.5:443 ssl verify none
+```
+
+## Comment le détecter ?
+
+### Avec ProxyAudit
+
+`proxyaudit lint` le signale dans les fichiers de configuration Traefik, Caddy et HAProxy, sans contacter le proxy : voir [Analyse de la configuration](/fr/docs/proxyaudit/configuration-lint/).
+
+```bash
+proxyaudit lint traefik.yml
+proxyaudit lint Caddyfile
+proxyaudit lint haproxy.cfg
+```
+
+Les règles nginx intégrées ne le vérifient pas, alors que nginx ne vérifie pas les certificats des upstreams si `proxy_ssl_verify` n'est pas à `on`.
+
+## Quel est l'impact ?
+
+Quiconque se trouve entre le proxy et un backend peut présenter son propre certificat, puis lire et modifier chaque requête et chaque réponse, identifiants compris.
+
+## Comment corriger ?
+
+Vérifiez le certificat et le nom de chaque upstream. Avec une autorité de certification privée, faites confiance à son certificat au lieu de désactiver la vérification :
+
+```yaml
+# Traefik
+serversTransport:
+  rootCAs:
+    - /etc/traefik/internal-ca.pem
+```
+
+```caddyfile
+# Caddy
+reverse_proxy https://10.0.0.5 {
+    transport http {
+        tls_trust_pool file /etc/caddy/internal-ca.pem
+        tls_server_name app.internal.example.com
+    }
+}
+```
+
+```haproxy
+# HAProxy
+server app1 10.0.0.5:443 ssl verify required ca-file /etc/haproxy/internal-ca.pem verifyhost app.internal.example.com
+```
+
+```nginx
+# nginx
+proxy_ssl_verify on;
+proxy_ssl_trusted_certificate /etc/nginx/internal-ca.pem;
+proxy_ssl_server_name on;
+```
+
+## Références
+
+- [Traefik: ServersTransport](https://doc.traefik.io/traefik/reference/routing-configuration/http/load-balancing/serverstransport/)
+- [Caddy: `reverse_proxy` transports](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#transports)
+- [nginx: `proxy_ssl_verify`](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ssl_verify)

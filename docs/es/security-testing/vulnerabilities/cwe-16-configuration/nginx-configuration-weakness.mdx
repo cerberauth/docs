@@ -1,0 +1,53 @@
+---
+title: "Debilidad de configuración de nginx"
+description: "Una debilidad de gravedad media o alta señalada por Gixy, el analizador de configuraciones de nginx."
+vulnerability:
+  finding: "nginx-configuration-weakness"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"proxyaudit":["proxy.lint.gixy"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["configuration"]
+---
+Algunas directivas de nginx son válidas pero inseguras. [Gixy](https://gixy.io/) las busca en una configuración, y `proxyaudit lint` señala los problemas que no tienen una página de vulnerabilidad propia.
+
+## Ejemplo
+
+`$uri` está decodificado, así que un salto de línea codificado en la ruta acaba en la cabecera `Location` (HTTP splitting):
+
+```nginx
+location /redirect {
+    return 302 https://$host$uri;
+}
+```
+
+## ¿Cómo detectarla?
+
+### Con ProxyAudit
+
+Cuando [Gixy-Next](https://github.com/MegaManSec/Gixy-Next) o Gixy están en tu `PATH`, `proxyaudit lint` ejecuta sus reglas sobre una configuración de nginx. Sus problemas de gravedad media y alta son hallazgos, y sus consejos de gravedad baja son informativos. La imagen Docker de ProxyAudit no incluye Gixy: consulta [Análisis de la configuración](/es/docs/proxyaudit/configuration-lint/).
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+## ¿Cuál es el impacto?
+
+El impacto depende de la regla: cabeceras de respuesta inyectadas, peticiones falsificadas por el servidor o un control de acceso debilitado. Cada hallazgo nombra el plugin de Gixy y enlaza a su descripción.
+
+## ¿Cómo remediarla?
+
+Sigue las indicaciones del plugin de Gixy que nombra el hallazgo. Aquí, envía `$request_uri`, que se mantiene codificado:
+
+```nginx
+location /redirect {
+    return 302 https://$host$request_uri;
+}
+```
+
+## Referencias
+
+- [Gixy-Next](https://github.com/MegaManSec/Gixy-Next)
+- [Gixy rules](https://gixy.io/)

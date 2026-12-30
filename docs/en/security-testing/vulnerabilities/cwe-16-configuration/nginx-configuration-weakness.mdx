@@ -1,0 +1,53 @@
+---
+title: "nginx Configuration Weakness"
+description: "A weakness of medium or high severity reported by the Gixy nginx configuration analyzer."
+vulnerability:
+  finding: "nginx-configuration-weakness"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"proxyaudit":["proxy.lint.gixy"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["configuration"]
+---
+Some nginx directives are valid but unsafe. [Gixy](https://gixy.io/) analyzes a configuration for them, and `proxyaudit lint` reports the issues that have no vulnerability page of their own.
+
+## Example
+
+`$uri` is decoded, so an encoded line break in the path ends up in the `Location` header (HTTP splitting):
+
+```nginx
+location /redirect {
+    return 302 https://$host$uri;
+}
+```
+
+## How to detect it?
+
+### With ProxyAudit
+
+When [Gixy-Next](https://github.com/MegaManSec/Gixy-Next) or Gixy is in your `PATH`, `proxyaudit lint` runs its rules on an nginx configuration. Its medium and high severity issues are findings, its low severity advice is informational. The ProxyAudit Docker image does not include Gixy: see [Configuration Lint](/docs/proxyaudit/configuration-lint/#gixy-rules-for-nginx).
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+## What is the impact?
+
+The impact depends on the rule: injected response headers, requests forged by the server, or weakened access control. Each finding names the Gixy plugin and links to its description.
+
+## How to remediate?
+
+Follow the advice of the Gixy plugin named by the finding. Here, send `$request_uri`, which stays encoded:
+
+```nginx
+location /redirect {
+    return 302 https://$host$request_uri;
+}
+```
+
+## References
+
+- [Gixy-Next](https://github.com/MegaManSec/Gixy-Next)
+- [Gixy rules](https://gixy.io/)

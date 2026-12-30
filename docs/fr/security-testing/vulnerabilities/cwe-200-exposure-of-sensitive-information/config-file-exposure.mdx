@@ -7,7 +7,7 @@ vulnerability:
   tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"},{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
   cwe: [{"text":"CWE-538: Insertion of Sensitive Information into Externally-Accessible File or Directory","href":"https://cwe.mitre.org/data/definitions/538.html"}]
-  checks: {"vulnapi":["discover.exposed_files"],"proxyaudit":["proxy.disclosure.config_exposure"]}
+  checks: {"vulnapi":["discover.exposed_files"],"proxyaudit":["proxy.disclosure.config_exposure","proxy.lint.gixy","proxy.lint.nginx"]}
   cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---

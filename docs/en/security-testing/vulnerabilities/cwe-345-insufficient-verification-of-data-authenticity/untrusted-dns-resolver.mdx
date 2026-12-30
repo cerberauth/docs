@@ -1,0 +1,57 @@
+---
+title: "Upstream Names Resolved by a Public DNS Server"
+description: "The proxy resolves upstream names through a public DNS server, whose spoofed or poisoned answers redirect proxied requests."
+vulnerability:
+  finding: "untrusted-dns-resolver"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
+  checks: {"proxyaudit":["proxy.lint.gixy","proxy.lint.nginx"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["configuration"]
+---
+A reverse proxy that resolves its upstreams at runtime trusts whatever the DNS server answers. With a public resolver, that answer comes from a server outside the network, over a path that is not authenticated.
+
+## Example
+
+nginx resolves the backend through a public server:
+
+```nginx
+resolver 8.8.8.8;
+
+server {
+    location / {
+        set $backend "backend.internal.example.com";
+        proxy_pass http://$backend;
+    }
+}
+```
+
+## How to detect it?
+
+### With ProxyAudit
+
+`proxyaudit lint` reads an nginx configuration and reports a `resolver` directive that points to a public IP address. It does not contact the proxy: see [Configuration Lint](/docs/proxyaudit/configuration-lint/).
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+## What is the impact?
+
+An attacker who spoofs or poisons an answer chooses where the proxy sends requests, and receives their headers, cookies and credentials. Queries for internal names also disclose them to the operator of the resolver.
+
+## How to remediate?
+
+Point `resolver` to a DNS server you control, on a private network or on loopback:
+
+```nginx
+resolver 10.0.0.2 valid=300s;
+```
+
+Verify the certificate of TLS upstreams too, so that a spoofed answer is not enough to impersonate a backend: see [Upstream TLS Certificate Not Verified](/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/upstream-certificate-not-verified/).
+
+## References
+
+- [nginx: `resolver`](https://nginx.org/en/docs/http/ngx_http_core_module.html#resolver)
