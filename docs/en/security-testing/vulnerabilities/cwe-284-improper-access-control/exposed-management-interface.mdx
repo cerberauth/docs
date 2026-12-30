@@ -4,10 +4,10 @@ description: "A reverse proxy or gateway status, metrics or administration inter
 vulnerability:
   finding: "exposed-management-interface"
   severity: "High"
-  tools: ["proxyaudit"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
   cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
-  checks: {"proxyaudit":["proxy.disclosure.exposed_management","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.gixy","proxy.lint.haproxy","proxy.lint.nginx","proxy.lint.traefik"]}
+  checks: {"vulnapi":["discover.exposed_management_endpoints"],"proxyaudit":["proxy.disclosure.exposed_management","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.gixy","proxy.lint.haproxy","proxy.lint.nginx","proxy.lint.traefik"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---
@@ -29,6 +29,16 @@ $ curl https://example.com/actuator/env
 Management endpoints reveal the routing configuration, backends and traffic of the proxy, and some of them allow changing its behavior.
 
 ## How to detect it?
+
+### With VulnAPI
+
+The discovery command probes the same management interfaces and Spring Boot actuator endpoints without credentials, under the host root and the base path of the API.
+
+```bash
+vulnapi discover api [url] --scans discover.exposed_management_endpoints
+```
+
+### With ProxyAudit
 
 Probes a fixed list of known reverse-proxy/gateway management paths — Traefik's `/api/rawdata` and `/dashboard/`, HAProxy's `/haproxy?stats`, Envoy's `/clusters`, `/config_dump`, and `/server_info`, nginx's `/nginx_status`, Apache's `/server-status` — and Spring Boot actuator endpoints (`/actuator`, `/actuator/env`, `/actuator/configprops`, `/actuator/heapdump`, `/actuator/mappings`), under the host root and the base path of the URL, and checks whether each responds successfully without authentication. The actuator index and mappings, which only list what the application exposes, are reported as Medium, the others as High.
 

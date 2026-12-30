@@ -92,6 +92,14 @@ X-Frame-Options header protects against clickjacking attacks by preventing the A
 X-Frame-Options: DENY
 ```
 
+## Referrer-Policy, Permissions-Policy and Cache-Control
+
+- `Referrer-Policy: no-referrer` keeps URLs from leaking to other sites. `unsafe-url` and `no-referrer-when-downgrade` are reported as unsafe.
+- `Permissions-Policy: geolocation=(), microphone=(), camera=()` turns off browser features the API does not need.
+- `Cache-Control: no-store` on authenticated responses keeps shared caches from serving them to someone else.
+
+VulnAPI also reports a `Content-Security-Policy` allowing `'unsafe-inline'` and an HSTS `max-age` shorter than 180 days. Headers only browsers act on are informational when the response is not HTML.
+
 ## X-Permitted-Cross-Domain-Policies (deprecated)
 
 This header specifies the policy file that governs how Flash and Adobe AIR applications can interact with the API resources across different domains. However, this header is deprecated and should not be used in modern applications.

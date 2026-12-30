@@ -1,0 +1,43 @@
+---
+title: "Command Injection"
+description: "A value of the request is run by a shell."
+vulnerability:
+  finding: "command-injection"
+  severity: "Critical"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-78: Improper Neutralization of Special Elements used in an OS Command","href":"https://cwe.mitre.org/data/definitions/78.html"}]
+  checks: {"vulnapi":["injection.command"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+Command injection happens when a value of the request is passed to a shell, which reads its metacharacters as new commands.
+
+## Example
+
+```http
+GET /ping?host=example.com;id HTTP/1.1
+```
+
+The response contains the output of `id`, such as `uid=1000(app) gid=1000(app)`.
+
+## What is the impact?
+
+An attacker runs commands with the rights of the application, which usually means taking over the server.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI appends `id` with shell separators and reports the values whose response holds its output.
+
+Injection checks send crafted values, so they are opt-in. Only run them on systems you are authorised to test. `POST`, `PUT`, `PATCH` and `DELETE` operations also need `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/ping?host=example.com" --allow-intrusive --scans injection.command
+```
+
+## How to remediate?
+
+- Do not call a shell: pass arguments to the program directly, or use a library.
+- Validate values against a strict allow-list.

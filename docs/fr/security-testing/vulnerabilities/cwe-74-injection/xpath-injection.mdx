@@ -1,0 +1,43 @@
+---
+title: "Injection XPath"
+description: "Une valeur de la requête fait partie de l'expression XPath."
+vulnerability:
+  finding: "xpath-injection"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-643: Improper Neutralization of Data within XPath Expressions","href":"https://cwe.mitre.org/data/definitions/643.html"}]
+  checks: {"vulnapi":["injection.xpath"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+Il y a injection XPath lorsqu'une valeur de la requête est concaténée dans une expression XPath.
+
+## Exemple
+
+```http
+GET /users?name=x'%20or%20'1'='1 HTTP/1.1
+```
+
+L'expression `//user[name='x' or '1'='1']` sélectionne tous les utilisateurs.
+
+## Quel est l'impact ?
+
+Un attaquant peut lire n'importe quel nœud du document XML.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI ajoute un guillemet aux valeurs et signale les erreurs XPath renvoyées.
+
+Les contrôles d'injection envoient des valeurs forgées : ils sont désactivés par défaut. Ne les lancez que sur des systèmes que vous êtes autorisé à tester. Les opérations `POST`, `PUT`, `PATCH` et `DELETE` nécessitent aussi `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/users?name=alice" --allow-intrusive --scans injection.xpath
+```
+
+## Comment corriger ?
+
+- Utilisez des variables XPath ou validez les valeurs avec une liste autorisée stricte.
+- Renvoyez des messages d'erreur génériques.

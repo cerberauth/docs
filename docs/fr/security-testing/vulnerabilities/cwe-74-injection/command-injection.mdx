@@ -1,0 +1,43 @@
+---
+title: "Injection de commande"
+description: "Une valeur de la requête est exécutée par un shell."
+vulnerability:
+  finding: "command-injection"
+  severity: "Critical"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-78: Improper Neutralization of Special Elements used in an OS Command","href":"https://cwe.mitre.org/data/definitions/78.html"}]
+  checks: {"vulnapi":["injection.command"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+Il y a injection de commande lorsqu'une valeur de la requête est passée à un shell, qui interprète ses métacaractères comme de nouvelles commandes.
+
+## Exemple
+
+```http
+GET /ping?host=example.com;id HTTP/1.1
+```
+
+La réponse contient la sortie de `id`, par exemple `uid=1000(app) gid=1000(app)`.
+
+## Quel est l'impact ?
+
+Un attaquant exécute des commandes avec les droits de l'application, ce qui revient généralement à prendre le contrôle du serveur.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI ajoute `id` avec des séparateurs de shell et signale les valeurs dont la réponse contient sa sortie.
+
+Les contrôles d'injection envoient des valeurs forgées : ils sont désactivés par défaut. Ne les lancez que sur des systèmes que vous êtes autorisé à tester. Les opérations `POST`, `PUT`, `PATCH` et `DELETE` nécessitent aussi `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/ping?host=example.com" --allow-intrusive --scans injection.command
+```
+
+## Comment corriger ?
+
+- N'appelez pas de shell : passez les arguments directement au programme ou utilisez une bibliothèque.
+- Validez les valeurs avec une liste autorisée stricte.

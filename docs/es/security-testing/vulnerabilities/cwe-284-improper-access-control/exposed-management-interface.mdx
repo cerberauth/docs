@@ -4,10 +4,10 @@ description: "Una interfaz de estado, métricas o administración de un proxy in
 vulnerability:
   finding: "exposed-management-interface"
   severity: "High"
-  tools: ["proxyaudit"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
   cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
-  checks: {"proxyaudit":["proxy.disclosure.exposed_management","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.gixy","proxy.lint.haproxy","proxy.lint.nginx","proxy.lint.traefik"]}
+  checks: {"vulnapi":["discover.exposed_management_endpoints"],"proxyaudit":["proxy.disclosure.exposed_management","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.gixy","proxy.lint.haproxy","proxy.lint.nginx","proxy.lint.traefik"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---
@@ -29,6 +29,16 @@ $ curl https://example.com/actuator/env
 Los endpoints de gestión revelan la configuración de enrutamiento, los backends y el tráfico del proxy, y algunos permiten cambiar su comportamiento.
 
 ## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+El comando de descubrimiento sondea sin credenciales las mismas interfaces de administración y endpoints actuator de Spring Boot, en la raíz y bajo la ruta base de la API.
+
+```bash
+vulnapi discover api [url] --scans discover.exposed_management_endpoints
+```
+
+### Con ProxyAudit
 
 Sondea una lista fija de rutas de gestión conocidas de proxies inversos y gateways — `/api/rawdata` y `/dashboard/` de Traefik, `/haproxy?stats` de HAProxy, `/clusters`, `/config_dump` y `/server_info` de Envoy, `/nginx_status` de nginx y `/server-status` de Apache — y los endpoints de Spring Boot Actuator (`/actuator`, `/actuator/env`, `/actuator/configprops`, `/actuator/heapdump`, `/actuator/mappings`), en la raíz del host y bajo la ruta base de la URL, y comprueba si cada una responde correctamente sin autenticación. El índice y los mappings de Actuator, que solo enumeran lo que expone la aplicación, se notifican como Media; los demás, como Alta.
 

@@ -7,7 +7,7 @@ vulnerability:
   tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
-  checks: {"vulnapi":["misconfiguration.http_headers_csp_missing"],"proxyaudit":["proxy.headers.csp"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_csp_missing","misconfiguration.http_headers_csp_unsafe_inline"],"proxyaudit":["proxy.headers.csp"]}
   cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["security-headers"]
 ---
@@ -31,10 +31,10 @@ Une politique limite les dégâts du cross-site scripting et de l'injection de c
 
 ### Avec VulnAPI
 
-Le scan `misconfiguration.http_headers` signale l'absence de l'en-tête `Content-Security-Policy`.
+Signale un en-tête `Content-Security-Policy` absent, et une politique autorisant des scripts ou styles `'unsafe-inline'` (informatif si la réponse n'est pas du HTML).
 
 ```bash
-vulnapi scan curl [url] --scans misconfiguration.http_headers
+vulnapi scan curl [url] --scans misconfiguration.http_headers_csp
 ```
 
 ### Avec ProxyAudit

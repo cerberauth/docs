@@ -2,11 +2,13 @@
 title: "Autorisation défaillante au niveau des objets (BOLA)"
 description: "Une API expose des identifiants d'objets et ne vérifie pas que l'appelant a le droit d'accéder à l'objet derrière chacun d'eux."
 vulnerability:
-  severity: "Medium"
+  finding: "broken-object-level-authorization"
+  severity: "High"
   tools: ["vulnapi"]
   owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
   cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"},{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
-  checks: {}
+  checks: {"vulnapi":["broken_authorization.object_replay"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["access-control"]
 ---
 L'autorisation défaillante au niveau des objets (Broken Object Level Authorization), aussi appelée IDOR, se produit lorsqu'un point de terminaison prend un identifiant d'objet dans la requête (segment de chemin, paramètre de requête, en-tête ou champ du corps) et renvoie ou modifie l'objet sans vérifier que l'utilisateur authentifié en est propriétaire ou est autorisé à agir dessus.
@@ -28,7 +30,11 @@ Un attaquant authentifié, ou parfois même pas, énumère ou devine des identif
 
 ### Avec VulnAPI
 
-VulnAPI liste l'autorisation défaillante au niveau des objets dans ses [vulnérabilités d'API](/fr/docs/vulnapi/vulnerabilities/) mais ne dispose pas encore de scan automatisé pour celle-ci. Testez-la manuellement.
+Rejoue avec une seconde identité (`--auth-b`, ou `identities` dans `vulnapi.yaml`) les requêtes d'une première sur un objet, et signale le même objet renvoyé. Désignez avec `--object-id` un objet appartenant à la première pour obtenir une confiance ferme.
+
+```bash
+vulnapi scan openapi ./openapi.json --security-schemes bearerAuth="$TOKEN_A" --auth-b bearerAuth="$TOKEN_B" --object-id id=42 --scans broken_authorization.object_replay
+```
 
 ### Manuellement
 

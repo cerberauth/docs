@@ -72,6 +72,12 @@ vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.x5u_injection 
 
 This check requires a live target that can reach a callback server run by the scanner, so it only runs when the token uses an asymmetric algorithm and a reachable callback address has been configured.
 
+With VulnAPI, give the scanner an address the target can reach:
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.x5u_injection --callback-listen 0.0.0.0:8089 --callback-url http://scanner.example:8089
+```
+
 VulnAPI supports scanning against various types of other [vulnerabilities](/docs/vulnapi/vulnerabilities/) as well.
 
 ### With JWTop

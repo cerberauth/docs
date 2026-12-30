@@ -1,0 +1,43 @@
+---
+title: "Inyección CRLF"
+description: "Los saltos de línea de un valor acaban en las cabeceras de la respuesta."
+vulnerability:
+  finding: "crlf-injection"
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-113: Improper Neutralization of CRLF Sequences in HTTP Headers ('HTTP Request/Response Splitting')","href":"https://cwe.mitre.org/data/definitions/113.html"}]
+  checks: {"vulnapi":["injection.crlf"]}
+  cvss: {"score":"5.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N"}
+  tags: ["injection"]
+---
+La inyección CRLF, o división de respuesta, ocurre cuando un valor se escribe en una cabecera de respuesta sin eliminar sus saltos de línea.
+
+## Ejemplo
+
+```http
+GET /locale?lang=fr%0d%0aSet-Cookie:%20session=attacker HTTP/1.1
+```
+
+La respuesta lleva ahora la cabecera `Set-Cookie` elegida por el atacante.
+
+## ¿Cuál es el impacto?
+
+Un atacante puede fijar cookies, envenenar cachés o falsificar una segunda respuesta.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI envía un salto de línea seguido de una cabecera propia en parámetros, cabeceras y cookies, e informa cuando esa cabecera vuelve en la respuesta.
+
+Las comprobaciones de inyección envían valores manipulados, por lo que están desactivadas por defecto. Ejecútalas solo en sistemas que estés autorizado a probar. Las operaciones `POST`, `PUT`, `PATCH` y `DELETE` requieren además `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/locale?lang=fr" --allow-intrusive --scans injection.crlf
+```
+
+## ¿Cómo remediarla?
+
+- Rechaza o elimina `CR` y `LF` de cualquier valor usado en una cabecera.
+- Usa la API de cabeceras de tu framework en lugar de escribir la respuesta a mano.

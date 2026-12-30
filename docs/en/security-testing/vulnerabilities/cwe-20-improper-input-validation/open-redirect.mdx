@@ -1,0 +1,44 @@
+---
+title: "Open Redirect"
+description: "The API redirects to a host chosen by the request."
+vulnerability:
+  finding: "open-redirect"
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-601: URL Redirection to Untrusted Site ('Open Redirect')","href":"https://cwe.mitre.org/data/definitions/601.html"}]
+  checks: {"vulnapi":["injection.open_redirect"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N"}
+  tags: ["injection"]
+---
+An open redirect happens when a parameter decides where the API redirects, without restricting the host.
+
+## Example
+
+```http
+GET /login?redirect_uri=https://attacker.example HTTP/1.1
+
+HTTP/1.1 302 Found
+Location: https://attacker.example
+```
+
+## What is the impact?
+
+A link to a trusted domain sends victims to a malicious site, which helps phishing and can leak OAuth codes or tokens.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI sends absolute, protocol-relative and backslash forms of a foreign host and reports the redirects that follow them.
+
+Injection checks send crafted values, so they are opt-in. Only run them on systems you are authorised to test. `POST`, `PUT`, `PATCH` and `DELETE` operations also need `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/login?redirect_uri=/" --allow-intrusive --scans injection.open_redirect
+```
+
+## How to remediate?
+
+- Only redirect to relative paths or to an allow-list of hosts.
+- Compare the parsed host, not a prefix or suffix of the URL.

@@ -4,10 +4,10 @@ description: "Una caché compartida o una CDN puede almacenar la respuesta a una
 vulnerability:
   finding: "authenticated-response-cacheable"
   severity: "High"
-  tools: ["proxyaudit","cache-detective"]
+  tools: ["vulnapi","proxyaudit","cache-detective"]
   owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
   cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
-  checks: {"proxyaudit":["proxy.caching.authenticated_caching"],"cache-detective":["cache.authenticated_cacheable"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_cache_control_authenticated"],"proxyaudit":["proxy.caching.authenticated_caching"],"cache-detective":["cache.authenticated_cacheable"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["caching"]
 ---
@@ -31,6 +31,14 @@ Cache-Control: public, max-age=300       # expected: private, no-store
 La CDN puede servir a un usuario la respuesta privada de otro. El hallazgo es de severidad Alta, y sube a Crítica cuando el cuerpo o las cabeceras contienen algo claramente sensible: una dirección de correo, un JWT, un campo `credit_card`, `api_key` o `password`, un número con forma de tarjeta de crédito, un número de la seguridad social estadounidense (SSN) o una cabecera `Set-Cookie`.
 
 ## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Informa de una respuesta correcta a una petición autenticada sin `Cache-Control`, o con un valor que permite a una caché compartida almacenarla.
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [token]" --scans misconfiguration.http_headers_cache_control_authenticated
+```
 
 ### Con Cache Detective
 

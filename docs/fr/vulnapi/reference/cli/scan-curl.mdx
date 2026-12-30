@@ -17,6 +17,17 @@ vulnapi scan curl <URL> [flags]
 |---|---|---|
 | `-X, --request <method>` | `GET` | Méthode HTTP à utiliser |
 | `-d, --data <data>` | `` | Corps de la requête HTTP |
+| `--allow-intrusive` | `` | Lance les contrôles envoyant des valeurs forgées dans les paramètres (injection). À n'utiliser que sur des systèmes que vous êtes autorisé à tester |
+| `--auth-b <value>` | `` | Identifiant d'une seconde identité rejouant les requêtes : un token, ou schéma=valeur (répétable) |
+| `--budget <n>` | `` | Nombre maximal de requêtes du scan, les contrôles les moins coûteux et les plus utiles d'abord (0 = illimité) |
+| `--callback-listen <value>` | `` | Adresse d'écoute des requêtes de la cible, par exemple 0.0.0.0:8089 (active les contrôles confirmés hors bande) |
+| `--callback-poll-url <value>` | `` | URL de votre propre collecteur, listant les requêtes reçues sur `--callback-url` |
+| `--callback-url <value>` | `` | URL de base à laquelle la cible atteint le point de rappel (par défaut l'adresse d'écoute) |
+| `--callback-wait <duration>` | `5s` | Durée d'attente de la requête de la cible vers l'URL de rappel |
+| `--intrusive-budget <n>` | `2000` | Nombre maximal de requêtes des contrôles intrusifs |
+| `--intrusive-operation-budget <n>` | `200` | Nombre maximal de requêtes des contrôles intrusifs par opération |
+| `--object-id <key=value>` | `` | Identifiant d'un objet appartenant à la première identité, sous la forme paramètre=valeur (répétable) |
+| `--short-circuit <value>` | `off` | Ignore les contrôles dont les résultats sont déjà trouvés sur l'opération : off, shadow (tout exécuter et noter ce qui serait ignoré) ou on |
 
 Accepte aussi toutes les [options communes](/fr/docs/vulnapi/reference/cli/#options-communes).
 

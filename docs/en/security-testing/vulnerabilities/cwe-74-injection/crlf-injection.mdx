@@ -1,0 +1,43 @@
+---
+title: "CRLF Injection"
+description: "Line breaks of a value end up in the response headers."
+vulnerability:
+  finding: "crlf-injection"
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-113: Improper Neutralization of CRLF Sequences in HTTP Headers ('HTTP Request/Response Splitting')","href":"https://cwe.mitre.org/data/definitions/113.html"}]
+  checks: {"vulnapi":["injection.crlf"]}
+  cvss: {"score":"5.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N"}
+  tags: ["injection"]
+---
+CRLF injection, or response splitting, happens when a value is written into a response header without removing its line breaks.
+
+## Example
+
+```http
+GET /locale?lang=fr%0d%0aSet-Cookie:%20session=attacker HTTP/1.1
+```
+
+The response now carries the `Set-Cookie` header chosen by the attacker.
+
+## What is the impact?
+
+An attacker can set cookies, poison caches or forge a second response.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI sends a line break followed by a header of its own in parameters, headers and cookies, and reports it when the header comes back in the response.
+
+Injection checks send crafted values, so they are opt-in. Only run them on systems you are authorised to test. `POST`, `PUT`, `PATCH` and `DELETE` operations also need `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/locale?lang=fr" --allow-intrusive --scans injection.crlf
+```
+
+## How to remediate?
+
+- Reject or strip `CR` and `LF` from any value used in a header.
+- Use the header API of your framework rather than writing raw responses.

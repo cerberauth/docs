@@ -92,6 +92,14 @@ L'en-tête X-Frame-Options protège contre les attaques de clickjacking en empê
 X-Frame-Options: DENY
 ```
 
+## Referrer-Policy, Permissions-Policy et Cache-Control
+
+- `Referrer-Policy: no-referrer` évite la fuite d'URL vers d'autres sites. `unsafe-url` et `no-referrer-when-downgrade` sont signalés comme dangereux.
+- `Permissions-Policy: geolocation=(), microphone=(), camera=()` désactive les fonctions du navigateur inutiles à l'API.
+- `Cache-Control: no-store` sur les réponses authentifiées empêche un cache partagé de les servir à un tiers.
+
+VulnAPI signale aussi un `Content-Security-Policy` autorisant `'unsafe-inline'` et un `max-age` HSTS inférieur à 180 jours. Les en-têtes destinés aux seuls navigateurs sont informatifs quand la réponse n'est pas du HTML.
+
 ## X-Permitted-Cross-Domain-Policies (obsolète)
 
 Cet en-tête spécifie le fichier de stratégie qui régit la manière dont les applications Flash et Adobe AIR peuvent interagir avec les ressources de l'API à travers différents domaines. Cependant, cet en-tête est obsolète et ne doit pas être utilisé dans les applications modernes.

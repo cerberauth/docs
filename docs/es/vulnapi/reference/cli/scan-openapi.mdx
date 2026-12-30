@@ -18,6 +18,17 @@ vulnapi scan openapi <PATH_OR_URL> [flags]
 | `--security-schemes <name=value>` | `` | Sustituye el valor de un esquema de seguridad con nombre: un token, una clave de API o `user:password` para HTTP Basic (repetible) |
 | `--token-stdin` | `false` | Lee el token predeterminado desde stdin |
 | `--server-url <url>` | `` | URL base de la API, que sustituye a los `servers` de la especificación |
+| `--allow-intrusive` | `` | Ejecuta las comprobaciones que envían valores manipulados en los parámetros (inyección). Úsalo solo en sistemas que estés autorizado a probar |
+| `--auth-b <value>` | `` | Credencial de una segunda identidad que repite las peticiones: un token, o esquema=valor (repetible) |
+| `--budget <n>` | `` | Número máximo de peticiones del escaneo, primero las comprobaciones más baratas y útiles (0 = sin límite) |
+| `--callback-listen <value>` | `` | Dirección en la que escuchar las peticiones del objetivo, por ejemplo 0.0.0.0:8089 (activa las comprobaciones confirmadas fuera de banda) |
+| `--callback-poll-url <value>` | `` | URL de tu propio colector, que lista las peticiones recibidas en `--callback-url` |
+| `--callback-url <value>` | `` | URL base en la que el objetivo alcanza el callback (por defecto, la dirección de escucha) |
+| `--callback-wait <duration>` | `5s` | Tiempo de espera a que el objetivo solicite la URL de callback |
+| `--intrusive-budget <n>` | `2000` | Número máximo de peticiones de las comprobaciones intrusivas |
+| `--intrusive-operation-budget <n>` | `200` | Número máximo de peticiones de las comprobaciones intrusivas por operación |
+| `--object-id <key=value>` | `` | Identificador de un objeto de la primera identidad, como parámetro=valor (repetible) |
+| `--short-circuit <value>` | `off` | Omite las comprobaciones cuyos hallazgos ya se han encontrado en la operación: off, shadow (ejecutar todo y registrar lo que se omitiría) u on |
 
 También acepta todas las [opciones comunes](/es/docs/vulnapi/reference/cli/#opciones-comunes).
 

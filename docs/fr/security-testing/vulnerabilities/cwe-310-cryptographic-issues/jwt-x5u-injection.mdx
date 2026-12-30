@@ -66,6 +66,12 @@ vulnapi scan graphql -H "Authorization: Bearer [JWT]" --scans jwt.x5u_injection 
 
 Ce contrôle nécessite une cible en ligne capable d'atteindre un serveur de rappel exécuté par le scanner ; il ne s'exécute donc que lorsque le token utilise un algorithme asymétrique et qu'une adresse de rappel joignable a été configurée.
 
+Avec VulnAPI, donnez au scanner une adresse que la cible peut joindre :
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [JWT]" --scans jwt.x5u_injection --callback-listen 0.0.0.0:8089 --callback-url http://scanner.example:8089
+```
+
 VulnAPI prend aussi en charge le scan d'autres types de [vulnérabilités](/fr/docs/vulnapi/vulnerabilities/).
 
 ### Avec JWTop

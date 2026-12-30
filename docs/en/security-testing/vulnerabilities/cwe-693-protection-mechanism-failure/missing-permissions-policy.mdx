@@ -4,10 +4,10 @@ description: "The response does not set a Permissions-Policy header restricting 
 vulnerability:
   finding: "missing-permissions-policy"
   severity: "Info"
-  tools: ["proxyaudit"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-1021: Improper Restriction of Rendered UI Layers or Frames","href":"https://cwe.mitre.org/data/definitions/1021.html"}]
-  checks: {"proxyaudit":["proxy.headers.permissions_policy"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_permissions_policy_missing"],"proxyaudit":["proxy.headers.permissions_policy"]}
   cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["security-headers"]
 ---
@@ -27,6 +27,14 @@ HTTP/2 200
 Without it, injected or embedded content can request features the application never uses. The finding is informational.
 
 ## How to detect it?
+
+### With VulnAPI
+
+Reports a missing `Permissions-Policy` header.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers_permissions_policy_missing
+```
 
 ### With ProxyAudit
 

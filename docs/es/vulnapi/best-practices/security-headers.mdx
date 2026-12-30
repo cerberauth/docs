@@ -92,6 +92,14 @@ La cabecera X-Frame-Options protege contra ataques de clickjacking al impedir qu
 X-Frame-Options: DENY
 ```
 
+## Referrer-Policy, Permissions-Policy y Cache-Control
+
+- `Referrer-Policy: no-referrer` evita que las URL se filtren a otros sitios. `unsafe-url` y `no-referrer-when-downgrade` se consideran inseguros.
+- `Permissions-Policy: geolocation=(), microphone=(), camera=()` desactiva funciones del navegador que la API no necesita.
+- `Cache-Control: no-store` en las respuestas autenticadas evita que una caché compartida las sirva a otra persona.
+
+VulnAPI informa también de un `Content-Security-Policy` que permite `'unsafe-inline'` y de un `max-age` HSTS inferior a 180 días. Las cabeceras que solo aplican los navegadores son informativas cuando la respuesta no es HTML.
+
 ## X-Permitted-Cross-Domain-Policies (obsoleta)
 
 Esta cabecera especifica el archivo de política que regula cómo las aplicaciones Flash y Adobe AIR pueden interactuar con los recursos de la API entre distintos dominios. Sin embargo, está obsoleta y no debe usarse en aplicaciones modernas.

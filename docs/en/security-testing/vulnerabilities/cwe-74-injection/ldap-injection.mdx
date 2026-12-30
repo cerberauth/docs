@@ -1,0 +1,43 @@
+---
+title: "LDAP Injection"
+description: "A value of the request is part of the LDAP filter."
+vulnerability:
+  finding: "ldap-injection"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-90: Improper Neutralization of Special Elements used in an LDAP Query","href":"https://cwe.mitre.org/data/definitions/90.html"}]
+  checks: {"vulnapi":["injection.ldap"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+LDAP injection happens when a value of the request is concatenated into an LDAP search filter.
+
+## Example
+
+```http
+GET /users?uid=*)(uid=*))(|(uid=* HTTP/1.1
+```
+
+The filter matches every entry instead of one user.
+
+## What is the impact?
+
+An attacker can read entries of the directory or bypass checks built on the search.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI breaks the filter syntax and reports the directory errors that come back.
+
+Injection checks send crafted values, so they are opt-in. Only run them on systems you are authorised to test. `POST`, `PUT`, `PATCH` and `DELETE` operations also need `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/users?uid=alice" --allow-intrusive --scans injection.ldap
+```
+
+## How to remediate?
+
+- Escape values as described in RFC 4515 before building a filter.
+- Return generic error messages.

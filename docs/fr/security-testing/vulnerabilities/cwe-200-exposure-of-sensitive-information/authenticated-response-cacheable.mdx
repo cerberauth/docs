@@ -4,10 +4,10 @@ description: "Une réponse à une requête authentifiée peut être stockée par
 vulnerability:
   finding: "authenticated-response-cacheable"
   severity: "High"
-  tools: ["proxyaudit","cache-detective"]
+  tools: ["vulnapi","proxyaudit","cache-detective"]
   owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"},{"text":"OWASP A01:2021 Broken Access Control","href":"https://owasp.org/Top10/A01_2021-Broken_Access_Control/"}]
   cwe: [{"text":"CWE-524: Use of Cache Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/524.html"}]
-  checks: {"proxyaudit":["proxy.caching.authenticated_caching"],"cache-detective":["cache.authenticated_cacheable"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_cache_control_authenticated"],"proxyaudit":["proxy.caching.authenticated_caching"],"cache-detective":["cache.authenticated_cacheable"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["caching"]
 ---
@@ -31,6 +31,14 @@ Cache-Control: public, max-age=300       # expected: private, no-store
 Le CDN peut servir la réponse privée d'un utilisateur à un autre utilisateur. Le constat est de sévérité High, et passe à Critical lorsque le corps ou les en-têtes contiennent une donnée concrètement sensible : une adresse e-mail, un JWT, un champ `credit_card`, `api_key` ou `password`, un numéro ayant la forme d'une carte bancaire, un numéro de sécurité sociale ou un en-tête `Set-Cookie`.
 
 ## Comment le détecter ?
+
+### Avec VulnAPI
+
+Signale une réponse réussie à une requête authentifiée sans `Cache-Control`, ou dont la valeur permet à un cache partagé de la stocker.
+
+```bash
+vulnapi scan curl [url] -H "Authorization: Bearer [token]" --scans misconfiguration.http_headers_cache_control_authenticated
+```
 
 ### Avec Cache Detective
 

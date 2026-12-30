@@ -7,7 +7,7 @@ vulnerability:
   tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"},{"text":"CWE-319: Cleartext Transmission of Sensitive Information","href":"https://cwe.mitre.org/data/definitions/319.html"}]
-  checks: {"vulnapi":["misconfiguration.http_headers_hsts_missing"],"proxyaudit":["proxy.tls.hsts"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_hsts_max_age_too_short","misconfiguration.http_headers_hsts_missing"],"proxyaudit":["proxy.tls.hsts"]}
   cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["security-headers","tls"]
 ---
@@ -31,10 +31,10 @@ Reduce el riesgo de ataques de degradación de protocolo y de secuestro de cooki
 
 ### Con VulnAPI
 
-El escaneo `misconfiguration.http_headers` notifica `HSTS Header Not Set`.
+Las comprobaciones `misconfiguration.http_headers` informan de una cabecera `Strict-Transport-Security` ausente o de un `max-age` inferior a 180 días.
 
 ```bash
-vulnapi scan curl [url] --scans misconfiguration.http_headers
+vulnapi scan curl [url] --scans misconfiguration.http_headers_hsts_missing --scans misconfiguration.http_headers_hsts_max_age_too_short
 ```
 
 ### Con ProxyAudit

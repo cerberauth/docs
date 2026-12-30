@@ -4,10 +4,10 @@ description: "Une interface de statut, de métriques ou d'administration d'un re
 vulnerability:
   finding: "exposed-management-interface"
   severity: "High"
-  tools: ["proxyaudit"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
   cwe: [{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
-  checks: {"proxyaudit":["proxy.disclosure.exposed_management","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.gixy","proxy.lint.haproxy","proxy.lint.nginx","proxy.lint.traefik"]}
+  checks: {"vulnapi":["discover.exposed_management_endpoints"],"proxyaudit":["proxy.disclosure.exposed_management","proxy.lint.caddy","proxy.lint.envoy","proxy.lint.gixy","proxy.lint.haproxy","proxy.lint.nginx","proxy.lint.traefik"]}
   cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---
@@ -29,6 +29,16 @@ $ curl https://example.com/actuator/env
 Les points de terminaison de gestion révèlent la configuration de routage, les backends et le trafic du proxy, et certains permettent de modifier son comportement.
 
 ## Comment le détecter ?
+
+### Avec VulnAPI
+
+La commande de découverte sonde sans identifiants les mêmes interfaces d'administration et endpoints actuator de Spring Boot, à la racine et sous le chemin de base de l'API.
+
+```bash
+vulnapi discover api [url] --scans discover.exposed_management_endpoints
+```
+
+### Avec ProxyAudit
 
 Sonde une liste fixe de chemins de gestion connus de reverse proxies et de passerelles — `/api/rawdata` et `/dashboard/` de Traefik, `/haproxy?stats` de HAProxy, `/clusters`, `/config_dump` et `/server_info` d'Envoy, `/nginx_status` de nginx, `/server-status` d'Apache — ainsi que les points de terminaison Spring Boot Actuator (`/actuator`, `/actuator/env`, `/actuator/configprops`, `/actuator/heapdump`, `/actuator/mappings`), à la racine de l'hôte et sous le chemin de base de l'URL, et vérifie si chacun répond avec succès sans authentification. L'index et les mappings d'Actuator, qui ne font que lister ce que l'application expose, sont signalés comme Medium, les autres comme High.
 

@@ -7,7 +7,7 @@ vulnerability:
   tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"},{"text":"CWE-346: Origin Validation Error","href":"https://cwe.mitre.org/data/definitions/346.html"}]
-  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_wildcard"],"proxyaudit":["proxy.headers.cors","proxy.lint.traefik"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_null_origin","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_weak_origin_matching","misconfiguration.http_headers_cors_wildcard","misconfiguration.http_headers_cors_wildcard_credentials"],"proxyaudit":["proxy.headers.cors","proxy.lint.traefik"]}
   cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["cors"]
 ---
@@ -35,10 +35,10 @@ The most serious case is an arbitrary `Origin` reflected in `Access-Control-Allo
 
 ### With VulnAPI
 
-VulnAPI reports a missing `Access-Control-Allow-Origin` header and a permissive one as Info, and an arbitrary `Origin` reflected with `Access-Control-Allow-Credentials: true` as High. They are part of the `misconfiguration.http_headers` scan; the reflection has its own ID, `misconfiguration.http_headers_cors_origin_reflection`.
+Sends cross-origin requests from an arbitrary origin, `null` and origins built around the host, plus a preflight. It reports a wildcard or missing header as Info, a reflection without credentials as Medium, and credentialed access, `null` origin or weak matching as High.
 
 ```bash
-vulnapi scan curl [url] --scans misconfiguration.http_headers
+vulnapi scan curl [url] --scans misconfiguration.http_headers_cors
 ```
 
 ### With ProxyAudit

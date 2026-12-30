@@ -7,7 +7,7 @@ vulnerability:
   tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-942: Permissive Cross-domain Policy with Untrusted Domains","href":"https://cwe.mitre.org/data/definitions/942.html"},{"text":"CWE-346: Origin Validation Error","href":"https://cwe.mitre.org/data/definitions/346.html"}]
-  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_wildcard"],"proxyaudit":["proxy.headers.cors","proxy.lint.traefik"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_cors_missing","misconfiguration.http_headers_cors_null_origin","misconfiguration.http_headers_cors_origin_reflection","misconfiguration.http_headers_cors_weak_origin_matching","misconfiguration.http_headers_cors_wildcard","misconfiguration.http_headers_cors_wildcard_credentials"],"proxyaudit":["proxy.headers.cors","proxy.lint.traefik"]}
   cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["cors"]
 ---
@@ -35,10 +35,10 @@ Le cas le plus grave est une `Origin` arbitraire reflétée dans `Access-Control
 
 ### Avec VulnAPI
 
-VulnAPI signale un en-tête `Access-Control-Allow-Origin` absent et un en-tête permissif comme Info, et une `Origin` arbitraire reflétée avec `Access-Control-Allow-Credentials: true` comme High. Ils font partie du scan `misconfiguration.http_headers` ; la réflexion a son propre ID, `misconfiguration.http_headers_cors_origin_reflection`.
+Envoie des requêtes cross-origin depuis une origine arbitraire, `null` et des origines construites autour de l'hôte, plus une requête preflight. Un joker ou un en-tête absent est signalé en Info, une réflexion sans identifiants en Moyen, et l'accès avec identifiants, l'origine `null` ou une comparaison faible en Élevé.
 
 ```bash
-vulnapi scan curl [url] --scans misconfiguration.http_headers
+vulnapi scan curl [url] --scans misconfiguration.http_headers_cors
 ```
 
 ### Avec ProxyAudit

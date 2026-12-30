@@ -1,0 +1,43 @@
+---
+title: "Inyección LDAP"
+description: "Un valor de la petición forma parte del filtro LDAP."
+vulnerability:
+  finding: "ldap-injection"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-90: Improper Neutralization of Special Elements used in an LDAP Query","href":"https://cwe.mitre.org/data/definitions/90.html"}]
+  checks: {"vulnapi":["injection.ldap"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+Hay inyección LDAP cuando un valor de la petición se concatena en un filtro de búsqueda LDAP.
+
+## Ejemplo
+
+```http
+GET /users?uid=*)(uid=*))(|(uid=* HTTP/1.1
+```
+
+El filtro coincide con todas las entradas en lugar de con un solo usuario.
+
+## ¿Cuál es el impacto?
+
+Un atacante puede leer entradas del directorio o saltarse controles basados en la búsqueda.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI rompe la sintaxis del filtro e informa de los errores del directorio que devuelve.
+
+Las comprobaciones de inyección envían valores manipulados, por lo que están desactivadas por defecto. Ejecútalas solo en sistemas que estés autorizado a probar. Las operaciones `POST`, `PUT`, `PATCH` y `DELETE` requieren además `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/users?uid=alice" --allow-intrusive --scans injection.ldap
+```
+
+## ¿Cómo remediarla?
+
+- Escapa los valores según la RFC 4515 antes de construir un filtro.
+- Devuelve errores genéricos.

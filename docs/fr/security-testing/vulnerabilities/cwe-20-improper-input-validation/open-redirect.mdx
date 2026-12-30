@@ -1,0 +1,44 @@
+---
+title: "Redirection ouverte"
+description: "L'API redirige vers un hôte choisi par la requête."
+vulnerability:
+  finding: "open-redirect"
+  severity: "Medium"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-601: URL Redirection to Untrusted Site ('Open Redirect')","href":"https://cwe.mitre.org/data/definitions/601.html"}]
+  checks: {"vulnapi":["injection.open_redirect"]}
+  cvss: {"score":"5.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:L/SI:L/SA:N"}
+  tags: ["injection"]
+---
+Il y a redirection ouverte lorsqu'un paramètre décide de la destination d'une redirection sans restriction d'hôte.
+
+## Exemple
+
+```http
+GET /login?redirect_uri=https://attacker.example HTTP/1.1
+
+HTTP/1.1 302 Found
+Location: https://attacker.example
+```
+
+## Quel est l'impact ?
+
+Un lien vers un domaine de confiance envoie les victimes vers un site malveillant, ce qui facilite l'hameçonnage et peut divulguer des codes ou tokens OAuth.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI envoie un hôte étranger sous forme absolue, relative au protocole et avec des antislashs, et signale les redirections qui le suivent.
+
+Les contrôles d'injection envoient des valeurs forgées : ils sont désactivés par défaut. Ne les lancez que sur des systèmes que vous êtes autorisé à tester. Les opérations `POST`, `PUT`, `PATCH` et `DELETE` nécessitent aussi `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/login?redirect_uri=/" --allow-intrusive --scans injection.open_redirect
+```
+
+## Comment corriger ?
+
+- Ne redirigez que vers des chemins relatifs ou une liste d'hôtes autorisés.
+- Comparez l'hôte analysé, pas un préfixe ou un suffixe de l'URL.

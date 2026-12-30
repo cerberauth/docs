@@ -13,6 +13,20 @@ vulnapi scan graphql <ENDPOINT> [flags]
 
 Acepta todas las [opciones comunes](/es/docs/vulnapi/reference/cli/#opciones-comunes).
 
+## Opciones
+
+| Opción | Por defecto | Descripción |
+|---|---|---|
+| `--allow-intrusive` | `` | Ejecuta las comprobaciones que envían valores manipulados en los parámetros (inyección). Úsalo solo en sistemas que estés autorizado a probar |
+| `--budget` | `` | Número máximo de peticiones del escaneo, primero las comprobaciones más baratas y útiles (0 = sin límite) |
+| `--callback-listen` | `` | Dirección en la que escuchar las peticiones del objetivo, por ejemplo 0.0.0.0:8089 (activa las comprobaciones confirmadas fuera de banda) |
+| `--callback-poll-url` | `` | URL de tu propio colector, que lista las peticiones recibidas en `--callback-url` |
+| `--callback-url` | `` | URL base en la que el objetivo alcanza el callback (por defecto, la dirección de escucha) |
+| `--callback-wait` | `5s` | Tiempo de espera a que el objetivo solicite la URL de callback |
+| `--intrusive-budget` | `2000` | Número máximo de peticiones de las comprobaciones intrusivas |
+| `--intrusive-operation-budget` | `200` | Número máximo de peticiones de las comprobaciones intrusivas por operación |
+| `--short-circuit` | `off` | Omite las comprobaciones cuyos hallazgos ya se han encontrado en la operación: off, shadow (ejecutar todo y registrar lo que se omitiría) u on |
+
 ## Ejemplos
 
 **Escanear un endpoint GraphQL con un bearer token**

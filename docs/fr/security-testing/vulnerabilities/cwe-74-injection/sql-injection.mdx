@@ -1,0 +1,44 @@
+---
+title: "Injection SQL"
+description: "Une valeur de la requête fait partie de l'instruction SQL."
+vulnerability:
+  finding: "sql-injection"
+  severity: "Critical"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-89: Improper Neutralization of Special Elements used in an SQL Command","href":"https://cwe.mitre.org/data/definitions/89.html"}]
+  checks: {"vulnapi":["injection.sql"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+Il y a injection SQL lorsqu'une valeur de la requête est concaténée dans une instruction SQL et peut en modifier le comportement.
+
+## Exemple
+
+```http
+GET /users?name=x'%20OR%20'1'='1 HTTP/1.1
+```
+
+L'instruction devient `SELECT * FROM users WHERE name = 'x' OR '1'='1'` et renvoie tous les utilisateurs.
+
+## Quel est l'impact ?
+
+Un attaquant peut lire, modifier ou supprimer les données de la base, et parfois atteindre le serveur.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI signale une erreur de base de données provoquée par une apostrophe, ainsi qu'une condition booléenne qui change la réponse.
+
+Les contrôles d'injection envoient des valeurs forgées : ils sont désactivés par défaut. Ne les lancez que sur des systèmes que vous êtes autorisé à tester. Les opérations `POST`, `PUT`, `PATCH` et `DELETE` nécessitent aussi `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/users?name=alice" --allow-intrusive --scans injection.sql
+```
+
+## Comment corriger ?
+
+- Utilisez des requêtes paramétrées pour chaque valeur.
+- Validez le type et le format attendus.
+- Renvoyez des messages d'erreur génériques et limitez les privilèges du compte de base de données.

@@ -1,0 +1,44 @@
+---
+title: "XML External Entity Injection"
+description: "External entities of the request are resolved."
+vulnerability:
+  finding: "xxe"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-611: Improper Restriction of XML External Entity Reference","href":"https://cwe.mitre.org/data/definitions/611.html"}]
+  checks: {"vulnapi":["injection.xxe"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+XXE happens when an XML parser resolves entities declared in the `DOCTYPE` of a request, including ones pointing at files or URLs.
+
+## Example
+
+```xml
+<!DOCTYPE contact [<!ENTITY file SYSTEM "file:///etc/passwd">]>
+<contact><name>&file;</name></contact>
+```
+
+The response reflects the content of the file.
+
+## What is the impact?
+
+An attacker can read local files, reach internal services or exhaust the resources of the parser.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI declares an external entity reading `/etc/passwd` in XML bodies and reports it when the content comes back.
+
+Injection checks send crafted values, so they are opt-in. Only run them on systems you are authorised to test. `POST`, `PUT`, `PATCH` and `DELETE` operations also need `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl https://api.example.com/contact -X POST -H "Content-Type: application/xml" -d '<contact><name>bob</name></contact>' --allow-intrusive --allow-unsafe-methods --scans injection.xxe
+```
+
+## How to remediate?
+
+- Disable `DOCTYPE` declarations and external entities in the parser.
+- Prefer a data format without entities, such as JSON.

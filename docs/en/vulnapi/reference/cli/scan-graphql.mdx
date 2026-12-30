@@ -13,6 +13,20 @@ vulnapi scan graphql <ENDPOINT> [flags]
 
 Accepts all [common flags](/docs/vulnapi/reference/cli/#common-flags).
 
+## Flags
+
+| Flag | Default | Description |
+|---|---|---|
+| `--allow-intrusive` | `` | Run the checks sending crafted input into parameters (injection). Only use on systems you are authorised to test |
+| `--budget` | `` | Maximum number of requests the scan may send, cheapest and most useful checks first (0 = unlimited) |
+| `--callback-listen` | `` | Address to listen on for requests of the target, e.g. 0.0.0.0:8089 (enables the checks confirmed out of band) |
+| `--callback-poll-url` | `` | URL of your own collector, listing the requests received at `--callback-url` |
+| `--callback-url` | `` | Base URL the target reaches the callback endpoint at (defaults to the listener address) |
+| `--callback-wait` | `5s` | How long to wait for the target to request the callback URL |
+| `--intrusive-budget` | `2000` | Maximum number of requests the intrusive checks may send |
+| `--intrusive-operation-budget` | `200` | Maximum number of requests the intrusive checks may send per operation |
+| `--short-circuit` | `off` | Skip checks whose findings are already found on the operation: off, shadow (run every check and record what would be skipped) or on |
+
 ## Examples
 
 **Scan a GraphQL endpoint with a bearer token**

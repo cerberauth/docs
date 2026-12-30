@@ -1,0 +1,41 @@
+---
+title: "Autorisation au niveau des fonctions défaillante (BFLA)"
+description: "Une identité appelle une fonction réservée à une autre identité : l'API ne vérifie pas les privilèges requis."
+vulnerability:
+  finding: "broken-function-level-authorization"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-862: Missing Authorization","href":"https://cwe.mitre.org/data/definitions/862.html"}]
+  checks: {"vulnapi":["broken_authorization.function_replay"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["authorization"]
+---
+Ce défaut survient lorsqu'un endpoint ne vérifie pas que l'appelant a le rôle exigé par la fonction.
+
+## Exemple
+
+Un utilisateur ordinaire appelle un endpoint d'administration :
+
+```bash
+curl https://api.example.com/admin/users -H "Authorization: Bearer <user-token>"   # 200
+```
+
+## Quel est l'impact ?
+
+Un attaquant utilise les fonctions d'administration : lister, désactiver ou modifier des comptes et des données.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI rejoue les requêtes d'une identité privilégiée avec une seconde (`--auth-b`, ou `identities` dans `vulnapi.yaml`) et signale les réponses identiques. La confiance est provisoire, car les deux identités peuvent être autorisées à appeler la fonction. Les requêtes d'une identité ayant un autre rôle ne sont pas rejouées avec une identité administrateur.
+
+```bash
+vulnapi scan openapi ./openapi.json --security-schemes bearerAuth="$ADMIN_TOKEN" --auth-b bearerAuth="$USER_TOKEN" --scans broken_authorization.function_replay
+```
+
+## Comment corriger ?
+
+- Refusez par défaut et vérifiez le rôle sur chaque endpoint, côté serveur.
+- Centralisez l'autorisation et testez-la avec chaque rôle.

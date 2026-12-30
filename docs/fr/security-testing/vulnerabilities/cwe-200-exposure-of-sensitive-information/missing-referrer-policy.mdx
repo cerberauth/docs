@@ -4,10 +4,10 @@ description: "La réponse ne définit pas d'en-tête Referrer-Policy : les navig
 vulnerability:
   finding: "missing-referrer-policy"
   severity: "Info"
-  tools: ["proxyaudit"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
-  checks: {"proxyaudit":["proxy.headers.referrer_policy"]}
+  checks: {"vulnapi":["misconfiguration.http_headers_referrer_policy"],"proxyaudit":["proxy.headers.referrer_policy"]}
   cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["security-headers"]
 ---
@@ -28,6 +28,14 @@ Referer: https://app.example.com/reset?token=abc123
 Les URL qui contiennent des identifiants, des jetons ou des termes de recherche peuvent fuiter vers des tiers. Le constat est informatif.
 
 ## Comment le détecter ?
+
+### Avec VulnAPI
+
+Signale un `Referrer-Policy` absent, ou les valeurs `unsafe-url` et `no-referrer-when-downgrade`.
+
+```bash
+vulnapi scan curl [url] --scans misconfiguration.http_headers_referrer_policy
+```
 
 ### Avec ProxyAudit
 

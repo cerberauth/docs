@@ -4,10 +4,10 @@ description: "Error pages from the proxy or its backends that disclose stack tra
 vulnerability:
   finding: "verbose-error-pages"
   severity: "Medium"
-  tools: ["proxyaudit"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
   cwe: [{"text":"CWE-209: Generation of Error Message Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/209.html"}]
-  checks: {"proxyaudit":["proxy.disclosure.verbose_errors"]}
+  checks: {"vulnapi":["misconfiguration.http_verbose_errors"],"proxyaudit":["proxy.disclosure.verbose_errors"]}
   cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---
@@ -31,6 +31,16 @@ upstream: http://10.0.4.17:8080
 Internal details help an attacker map the infrastructure, identify software and versions, and craft more targeted attacks.
 
 ## How to detect it?
+
+### With VulnAPI
+
+Sends at most two malformed requests per operation (invalid JSON body, wrongly typed parameter) and looks for stack traces, framework error pages and backend paths. Unsafe methods need `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "[url]/users/1" --scans misconfiguration.http_verbose_errors
+```
+
+### With ProxyAudit
 
 Triggers error responses via a nonexistent path, at the host root and under the base path of the URL, and a request with a malformed `Range` header, and inspects the bodies for stack traces, framework error pages and backend file paths. The requested path repeated by an error page is ignored.
 

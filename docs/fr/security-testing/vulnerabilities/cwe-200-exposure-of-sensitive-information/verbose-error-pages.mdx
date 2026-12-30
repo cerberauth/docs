@@ -4,10 +4,10 @@ description: "Des pages d'erreur du proxy ou de ses backends divulguent des trac
 vulnerability:
   finding: "verbose-error-pages"
   severity: "Medium"
-  tools: ["proxyaudit"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API9:2023 Improper Inventory Management","href":"https://owasp.org/API-Security/editions/2023/en/0xa9-improper-inventory-management/"}]
   cwe: [{"text":"CWE-209: Generation of Error Message Containing Sensitive Information","href":"https://cwe.mitre.org/data/definitions/209.html"}]
-  checks: {"proxyaudit":["proxy.disclosure.verbose_errors"]}
+  checks: {"vulnapi":["misconfiguration.http_verbose_errors"],"proxyaudit":["proxy.disclosure.verbose_errors"]}
   cvss: {"score":"6.9","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:L/SI:N/SA:N"}
   tags: ["information-disclosure"]
 ---
@@ -31,6 +31,16 @@ upstream: http://10.0.4.17:8080
 Des détails internes aident un attaquant à cartographier l'infrastructure, à identifier les logiciels et leurs versions, et à préparer des attaques plus ciblées.
 
 ## Comment le détecter ?
+
+### Avec VulnAPI
+
+Envoie au plus deux requêtes mal formées par opération (corps JSON invalide, paramètre mal typé) et recherche des traces de pile, des pages d'erreur de framework et des chemins internes. Les méthodes non sûres nécessitent `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "[url]/users/1" --scans misconfiguration.http_verbose_errors
+```
+
+### Avec ProxyAudit
 
 Déclenche des réponses d'erreur via un chemin inexistant, à la racine de l'hôte et sous le chemin de base de l'URL, et une requête avec un en-tête `Range` mal formé, puis inspecte les corps à la recherche de traces d'appels, de pages d'erreur de framework et de chemins de fichiers du backend. Le chemin demandé, répété par une page d'erreur, est ignoré.
 

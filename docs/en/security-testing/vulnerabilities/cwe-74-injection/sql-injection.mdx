@@ -1,0 +1,44 @@
+---
+title: "SQL Injection"
+description: "A value of the request is part of the SQL statement."
+vulnerability:
+  finding: "sql-injection"
+  severity: "Critical"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-89: Improper Neutralization of Special Elements used in an SQL Command","href":"https://cwe.mitre.org/data/definitions/89.html"}]
+  checks: {"vulnapi":["injection.sql"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+SQL injection happens when a value of the request is concatenated into a SQL statement, so it can change what the statement does.
+
+## Example
+
+```http
+GET /users?name=x'%20OR%20'1'='1 HTTP/1.1
+```
+
+The statement becomes `SELECT * FROM users WHERE name = 'x' OR '1'='1'` and returns every user.
+
+## What is the impact?
+
+An attacker can read, change or delete the data of the database, and sometimes reach the server itself.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI reports a database error triggered by a quote, and a boolean condition that changes the response.
+
+Injection checks send crafted values, so they are opt-in. Only run them on systems you are authorised to test. `POST`, `PUT`, `PATCH` and `DELETE` operations also need `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/users?name=alice" --allow-intrusive --scans injection.sql
+```
+
+## How to remediate?
+
+- Use parameterised queries or prepared statements for every value.
+- Validate values against the expected type and format.
+- Return generic error messages and give the database account the least privileges.

@@ -2,11 +2,13 @@
 title: "Autorización rota a nivel de objeto (BOLA)"
 description: "Una API expone identificadores de objetos y no comprueba que quien llama esté autorizado a acceder al objeto que hay detrás de cada uno."
 vulnerability:
-  severity: "Medium"
+  finding: "broken-object-level-authorization"
+  severity: "High"
   tools: ["vulnapi"]
   owasp: [{"text":"OWASP API1:2023 Broken Object Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/"}]
   cwe: [{"text":"CWE-639: Authorization Bypass Through User-Controlled Key","href":"https://cwe.mitre.org/data/definitions/639.html"},{"text":"CWE-284: Improper Access Control","href":"https://cwe.mitre.org/data/definitions/284.html"}]
-  checks: {}
+  checks: {"vulnapi":["broken_authorization.object_replay"]}
+  cvss: {"score":"7.1","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:L/VA:N/SC:N/SI:N/SA:N"}
   tags: ["access-control"]
 ---
 La autorización rota a nivel de objeto (Broken Object Level Authorization), también conocida como IDOR, se produce cuando un endpoint toma de la petición un identificador de objeto (un segmento de ruta, un parámetro de consulta, una cabecera o un campo del cuerpo) y devuelve o modifica el objeto sin verificar que el usuario autenticado sea su propietario o esté autorizado a actuar sobre él.
@@ -28,7 +30,11 @@ Un atacante autenticado, o a veces ni siquiera eso, enumera o adivina identifica
 
 ### Con VulnAPI
 
-VulnAPI incluye Broken Object Level Authorization en sus [vulnerabilidades de API](/es/docs/vulnapi/vulnerabilities/), pero todavía no tiene un escaneo automático para ella. Pruébala manualmente.
+Repite con una segunda identidad (`--auth-b`, o `identities` en `vulnapi.yaml`) las peticiones de la primera sobre un objeto e informa si devuelve el mismo objeto. Indica con `--object-id` un objeto de la primera para obtener confianza firme.
+
+```bash
+vulnapi scan openapi ./openapi.json --security-schemes bearerAuth="$TOKEN_A" --auth-b bearerAuth="$TOKEN_B" --object-id id=42 --scans broken_authorization.object_replay
+```
 
 ### Manualmente
 

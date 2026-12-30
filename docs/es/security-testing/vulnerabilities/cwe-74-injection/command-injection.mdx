@@ -1,0 +1,43 @@
+---
+title: "Inyección de comandos"
+description: "Un valor de la petición lo ejecuta un intérprete de comandos."
+vulnerability:
+  finding: "command-injection"
+  severity: "Critical"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-78: Improper Neutralization of Special Elements used in an OS Command","href":"https://cwe.mitre.org/data/definitions/78.html"}]
+  checks: {"vulnapi":["injection.command"]}
+  cvss: {"score":"9.3","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+Hay inyección de comandos cuando un valor de la petición se pasa a un intérprete de comandos, que interpreta sus metacaracteres como comandos nuevos.
+
+## Ejemplo
+
+```http
+GET /ping?host=example.com;id HTTP/1.1
+```
+
+La respuesta contiene la salida de `id`, por ejemplo `uid=1000(app) gid=1000(app)`.
+
+## ¿Cuál es el impacto?
+
+Un atacante ejecuta comandos con los permisos de la aplicación, lo que normalmente significa tomar el control del servidor.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI añade `id` con separadores del intérprete e informa de los valores cuya respuesta contiene su salida.
+
+Las comprobaciones de inyección envían valores manipulados, por lo que están desactivadas por defecto. Ejecútalas solo en sistemas que estés autorizado a probar. Las operaciones `POST`, `PUT`, `PATCH` y `DELETE` requieren además `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/ping?host=example.com" --allow-intrusive --scans injection.command
+```
+
+## ¿Cómo remediarla?
+
+- No invoques un intérprete: pasa los argumentos directamente al programa o usa una biblioteca.
+- Valida los valores con una lista permitida estricta.

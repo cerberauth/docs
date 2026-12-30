@@ -1,0 +1,44 @@
+---
+title: "Inyección de entidades externas XML (XXE)"
+description: "Las entidades externas de la petición se resuelven."
+vulnerability:
+  finding: "xxe"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-611: Improper Restriction of XML External Entity Reference","href":"https://cwe.mitre.org/data/definitions/611.html"}]
+  checks: {"vulnapi":["injection.xxe"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+Hay XXE cuando un analizador XML resuelve las entidades declaradas en el `DOCTYPE` de una petición, incluidas las que apuntan a ficheros o URL.
+
+## Ejemplo
+
+```xml
+<!DOCTYPE contact [<!ENTITY file SYSTEM "file:///etc/passwd">]>
+<contact><name>&file;</name></contact>
+```
+
+La respuesta refleja el contenido del fichero.
+
+## ¿Cuál es el impacto?
+
+Un atacante puede leer ficheros locales, alcanzar servicios internos o agotar los recursos del analizador.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI declara una entidad externa que lee `/etc/passwd` en los cuerpos XML e informa cuando el contenido vuelve.
+
+Las comprobaciones de inyección envían valores manipulados, por lo que están desactivadas por defecto. Ejecútalas solo en sistemas que estés autorizado a probar. Las operaciones `POST`, `PUT`, `PATCH` y `DELETE` requieren además `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl https://api.example.com/contact -X POST -H "Content-Type: application/xml" -d '<contact><name>bob</name></contact>' --allow-intrusive --allow-unsafe-methods --scans injection.xxe
+```
+
+## ¿Cómo remediarla?
+
+- Desactiva las declaraciones `DOCTYPE` y las entidades externas en el analizador.
+- Prefiere un formato sin entidades, como JSON.

@@ -1,0 +1,41 @@
+---
+title: "Broken Function Level Authorization (BFLA)"
+description: "An identity calls a function another identity is allowed to call, so the API does not check the privileges it requires."
+vulnerability:
+  finding: "broken-function-level-authorization"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-862: Missing Authorization","href":"https://cwe.mitre.org/data/definitions/862.html"}]
+  checks: {"vulnapi":["broken_authorization.function_replay"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["authorization"]
+---
+Broken function level authorization happens when an endpoint does not check that the caller has the role its function requires.
+
+## Example
+
+A regular user calls an administration endpoint:
+
+```bash
+curl https://api.example.com/admin/users -H "Authorization: Bearer <user-token>"   # 200
+```
+
+## What is the impact?
+
+An attacker uses administrative functions: listing, disabling or modifying accounts and data.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI replays the requests of a privileged identity with a second one (`--auth-b`, or `identities` in `vulnapi.yaml`) and reports the same answers. Confidence is tentative, since both identities may be allowed to call the function. The requests of an identity with another role are not replayed with an administrator identity.
+
+```bash
+vulnapi scan openapi ./openapi.json --security-schemes bearerAuth="$ADMIN_TOKEN" --auth-b bearerAuth="$USER_TOKEN" --scans broken_authorization.function_replay
+```
+
+## How to remediate?
+
+- Deny by default and check the role on every endpoint, on the server.
+- Keep authorization in one place and test it with each role.

@@ -1,0 +1,41 @@
+---
+title: "Autorización a nivel de función rota (BFLA)"
+description: "Una identidad invoca una función reservada a otra, porque la API no comprueba los privilegios que requiere."
+vulnerability:
+  finding: "broken-function-level-authorization"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API5:2023 Broken Function Level Authorization","href":"https://owasp.org/API-Security/editions/2023/en/0xa5-broken-function-level-authorization/"}]
+  cwe: [{"text":"CWE-862: Missing Authorization","href":"https://cwe.mitre.org/data/definitions/862.html"}]
+  checks: {"vulnapi":["broken_authorization.function_replay"]}
+  cvss: {"score":"8.6","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["authorization"]
+---
+Ocurre cuando un endpoint no comprueba que quien llama tenga el rol que exige la función.
+
+## Ejemplo
+
+Un usuario normal llama a un endpoint de administración:
+
+```bash
+curl https://api.example.com/admin/users -H "Authorization: Bearer <user-token>"   # 200
+```
+
+## ¿Cuál es el impacto?
+
+Un atacante usa funciones de administración: listar, desactivar o modificar cuentas y datos.
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+VulnAPI repite las peticiones de una identidad privilegiada con una segunda (`--auth-b`, o `identities` en `vulnapi.yaml`) e informa de las respuestas iguales. La confianza es provisional, ya que ambas identidades pueden estar autorizadas a llamar a la función. Las peticiones de una identidad con otro rol no se repiten con una identidad de administrador.
+
+```bash
+vulnapi scan openapi ./openapi.json --security-schemes bearerAuth="$ADMIN_TOKEN" --auth-b bearerAuth="$USER_TOKEN" --scans broken_authorization.function_replay
+```
+
+## ¿Cómo remediarla?
+
+- Deniega por defecto y comprueba el rol en cada endpoint, en el servidor.
+- Centraliza la autorización y pruébala con cada rol.

@@ -1,0 +1,44 @@
+---
+title: "Injection d'entité externe XML (XXE)"
+description: "Les entités externes de la requête sont résolues."
+vulnerability:
+  finding: "xxe"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-611: Improper Restriction of XML External Entity Reference","href":"https://cwe.mitre.org/data/definitions/611.html"}]
+  checks: {"vulnapi":["injection.xxe"]}
+  cvss: {"score":"8.8","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:L/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+Il y a XXE lorsqu'un analyseur XML résout les entités déclarées dans le `DOCTYPE` d'une requête, y compris celles pointant vers des fichiers ou des URL.
+
+## Exemple
+
+```xml
+<!DOCTYPE contact [<!ENTITY file SYSTEM "file:///etc/passwd">]>
+<contact><name>&file;</name></contact>
+```
+
+La réponse reflète le contenu du fichier.
+
+## Quel est l'impact ?
+
+Un attaquant peut lire des fichiers locaux, atteindre des services internes ou épuiser les ressources de l'analyseur.
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+VulnAPI déclare une entité externe lisant `/etc/passwd` dans les corps XML et le signale lorsque le contenu revient.
+
+Les contrôles d'injection envoient des valeurs forgées : ils sont désactivés par défaut. Ne les lancez que sur des systèmes que vous êtes autorisé à tester. Les opérations `POST`, `PUT`, `PATCH` et `DELETE` nécessitent aussi `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl https://api.example.com/contact -X POST -H "Content-Type: application/xml" -d '<contact><name>bob</name></contact>' --allow-intrusive --allow-unsafe-methods --scans injection.xxe
+```
+
+## Comment corriger ?
+
+- Désactivez les déclarations `DOCTYPE` et les entités externes dans l'analyseur.
+- Préférez un format sans entités, comme JSON.

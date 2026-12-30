@@ -1,0 +1,43 @@
+---
+title: "XPath Injection"
+description: "A value of the request is part of the XPath expression."
+vulnerability:
+  finding: "xpath-injection"
+  severity: "High"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-643: Improper Neutralization of Data within XPath Expressions","href":"https://cwe.mitre.org/data/definitions/643.html"}]
+  checks: {"vulnapi":["injection.xpath"]}
+  cvss: {"score":"8.7","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["injection"]
+---
+XPath injection happens when a value of the request is concatenated into an XPath expression.
+
+## Example
+
+```http
+GET /users?name=x'%20or%20'1'='1 HTTP/1.1
+```
+
+The expression `//user[name='x' or '1'='1']` selects every user.
+
+## What is the impact?
+
+An attacker can read any node of the XML document.
+
+## How to detect it?
+
+### With VulnAPI
+
+VulnAPI adds a quote to values and reports the XPath errors that come back.
+
+Injection checks send crafted values, so they are opt-in. Only run them on systems you are authorised to test. `POST`, `PUT`, `PATCH` and `DELETE` operations also need `--allow-unsafe-methods`.
+
+```bash
+vulnapi scan curl "https://api.example.com/users?name=alice" --allow-intrusive --scans injection.xpath
+```
+
+## How to remediate?
+
+- Use XPath variables, or validate values against a strict allow-list.
+- Return generic error messages.
