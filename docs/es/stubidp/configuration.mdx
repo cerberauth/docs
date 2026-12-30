@@ -12,7 +12,7 @@ import { Aside } from '@/components/docs'
 | Opción                                   | Obligatoria | Descripción |
 | ---------------------------------------- | ----------- | ----------- |
 | `--client-id`                            | No          | ID de cliente OAuth 2.0 que usará tu aplicación. Si se omite, se genera automáticamente (por ejemplo, `brave-falcon-3a9f12`). |
-| `--client-secret`                        | No          | Secreto de cliente OAuth 2.0 que usará tu aplicación. Si se omite, se genera automáticamente (secreto aleatorio de 43 caracteres). |
+| `--client-secret`                        | No          | Secreto de cliente OAuth 2.0 que usará tu aplicación. Si se omite, se genera automáticamente (secreto aleatorio de 43 caracteres). No se usa cuando `--client-auth-method` elige un método sin secreto. |
 | `--public-client`                        | No          | Lo configura como cliente público (sin `client_secret`, `token_endpoint_auth_method=none`). Para SPA y aplicaciones nativas. |
 | `--redirect-uri`                         | No\*        | URI de redirección registrada para tu cliente. Obligatoria salvo que esté definida `STUBIDP_REDIRECT_URI`. |
 | `--jwks-file`                            | No          | Ruta de un archivo JSON JWKS. Si se omite, se genera un par de claves automáticamente. Consulta [Claves de firma](#claves-de-firma). |
@@ -20,7 +20,7 @@ import { Aside } from '@/components/docs'
 | `--default-user`                         | No          | Objeto JSON con claims OIDC que se devuelven para todos los usuarios autenticados (por ejemplo, `'{"sub":"alice","email":"alice@example.com"}'`). |
 | `--rate-limit-window-ms`                 | No          | Ventana de tiempo de la limitación de tasa en milisegundos. Predeterminado: `900000` (15 min). |
 | `--rate-limit-max`                       | No          | Número máximo de solicitudes por IP y ventana. Predeterminado: `100`. |
-| `--rate-limit-disabled`                  | No          | Desactiva por completo la limitación de tasa. |
+| `--rate-limit-disabled`                  | No          | Desactiva por completo la limitación de tasa. El Worker de Cloudflare usa [su propio limitador](/es/docs/stubidp/deployment/cloudflare-workers/#limitación-de-tasa). |
 | `--enable-registration`                  | No          | Activa el registro dinámico de clientes (RFC 7591) y su gestión (RFC 7592) en `/reg`. |
 | `--registration-initial-access-token`    | No          | Bearer token necesario para llamar a `POST /reg`. Omítelo para un registro abierto. |
 | `--trust-proxy`                          | No          | Confía en las cabeceras del proxy inverso (`X-Forwarded-*`). Actívala al ejecutarlo detrás de un proxy inverso o balanceador de carga. |
@@ -37,6 +37,21 @@ import { Aside } from '@/components/docs'
 | `--enable-jar`                           | No          | Activa JWT-Secured Authorization Request (JAR, RFC 9101): acepta el parámetro `request` en `/auth`. |
 | `--rar-types`                            | No          | Tipos de authorization details, separados por comas, que se aceptan en Rich Authorization Requests (RFC 9396). Definirla activa RAR. |
 | `--enable-jarm`                          | No          | Activa JWT Secured Authorization Response Mode (JARM): acepta `response_mode=jwt`, `query.jwt`, `fragment.jwt` y `form_post.jwt`. |
+| `--enable-web-message`                   | No          | Activa OAuth 2.0 Web Message Response Mode: acepta `response_mode=web_message`. Consulta [Autorización](/es/docs/stubidp/reference/endpoints/#modo-de-respuesta-web-message). |
+| `--enable-rp-metadata-choices`           | No          | Activa Relying Party Metadata Choices 1.0 para los clientes que se registran. Consulta [Elección de metadatos](/es/docs/stubidp/guides/dynamic-client-registration/#elección-de-metadatos). |
+| `--enable-mtls`                          | No          | Activa la autenticación de clientes con TLS mutuo y los tokens de acceso vinculados a certificados (RFC 8705). Consulta [TLS mutuo](/es/docs/stubidp/guides/client-authentication/#tls-mutuo). |
+| `--mtls-cert-header`                     | No          | Cabecera en la que el proxy que termina TLS reenvía el certificado del cliente. Predeterminado: `x-ssl-client-cert`. Requiere `--enable-mtls`. |
+| `--mtls-bound-access-tokens`             | No          | Vincula los tokens de acceso del cliente estático a su certificado de cliente. Activa implícitamente `--enable-mtls`. |
+| `--enable-ciba`                          | No          | Activa Client Initiated Backchannel Authentication (CIBA, modo poll). Consulta [Autenticación backchannel](/es/docs/stubidp/reference/endpoints/#autenticación-backchannel-ciba). |
+| `--ciba-approval-delay`                  | No          | Segundos que espera el dispositivo de autenticación simulado antes de aprobar una solicitud CIBA. Predeterminado: `0`. |
+| `--enable-attest-client-auth`            | No          | Activa la autenticación de clientes basada en atestación y el endpoint `/challenge`. Consulta [Atestación](/es/docs/stubidp/guides/client-authentication/#autenticación-de-clientes-basada-en-atestación). |
+| `--attester-jwks`                        | No          | JWKS en JSON del atestador de confianza. Sin él ni `--attester-jwks-uri`, se acepta cualquier atestación bien formada. Activa implícitamente `--enable-attest-client-auth`. |
+| `--attester-jwks-uri`                    | No          | URI del JWKS del atestador de confianza. Activa implícitamente `--enable-attest-client-auth`. |
+| `--client-auth-method`                   | No          | Cómo se autentica el cliente estático en el endpoint de tokens. Predeterminado: `client_secret_basic`, o `none` sin secreto. Consulta [Autenticación de clientes](/es/docs/stubidp/guides/client-authentication/). |
+| `--fapi-profile`                         | No          | Aplica un perfil FAPI: `2.0` o `1.0-advanced`. Consulta [Perfiles FAPI](/es/docs/stubidp/guides/fapi/). |
+| `--dpop-nonce`                           | No          | Exige en las pruebas DPoP de los clientes el nonce que proporciona el servidor. |
+| `--enable-openid4vci`                    | No          | Activa OpenID for Verifiable Credential Issuance. Consulta [Credenciales verificables](/es/docs/stubidp/guides/verifiable-credentials/). |
+| `--credential-configurations`            | No          | Objeto JSON con las configuraciones de credenciales que se ofrecen, por ID. Definirla activa OpenID4VCI. |
 | `--enable-jwe`                           | No          | Activa el cifrado JWE (RFC 7516) en las respuestas de ID Token, UserInfo e introspección. Las opciones `--*-encrypted-response-alg` lo activan implícitamente. |
 | `--id-token-encrypted-response-alg`      | No          | Algoritmo (por ejemplo, `RSA-OAEP`, `ECDH-ES`) con el que se cifran los ID Tokens del cliente estático. Requiere `--client-jwks` o `--client-jwks-uri` con una clave de cifrado. |
 | `--userinfo-encrypted-response-alg`      | No          | Algoritmo con el que se cifran las respuestas de UserInfo del cliente estático. Requiere `--enable-jwt-userinfo`. |
@@ -80,6 +95,21 @@ Todas las opciones de la CLI se pueden definir también con una variable de ento
 | `STUBIDP_ENABLE_JAR`                           | `false`                                             | Activa JWT-Secured Authorization Request (JAR, RFC 9101) (equivale a `--enable-jar`) |
 | `STUBIDP_RAR_TYPES`                            | -                                                   | Tipos de Rich Authorization Requests (RFC 9396), separados por comas (equivale a `--rar-types`) |
 | `STUBIDP_ENABLE_JARM`                          | `false`                                             | Activa JWT Secured Authorization Response Mode (JARM) (equivale a `--enable-jarm`) |
+| `STUBIDP_ENABLE_WEB_MESSAGE`                   | `false`                                             | Activa Web Message Response Mode (equivale a `--enable-web-message`) |
+| `STUBIDP_ENABLE_RP_METADATA_CHOICES`           | `false`                                             | Activa Relying Party Metadata Choices 1.0 (equivale a `--enable-rp-metadata-choices`) |
+| `STUBIDP_ENABLE_MTLS`                          | `false`                                             | Activa TLS mutuo (RFC 8705) (equivale a `--enable-mtls`) |
+| `STUBIDP_MTLS_CERT_HEADER`                     | `x-ssl-client-cert`                                 | Cabecera que lleva el certificado del cliente (equivale a `--mtls-cert-header`) |
+| `STUBIDP_MTLS_BOUND_ACCESS_TOKENS`             | `false`                                             | Vincula los tokens de acceso del cliente estático a su certificado (equivale a `--mtls-bound-access-tokens`) |
+| `STUBIDP_ENABLE_CIBA`                          | `false`                                             | Activa CIBA en modo poll (equivale a `--enable-ciba`) |
+| `STUBIDP_CIBA_APPROVAL_DELAY`                  | `0`                                                 | Segundos antes de aprobar una solicitud CIBA (equivale a `--ciba-approval-delay`) |
+| `STUBIDP_ENABLE_ATTEST_CLIENT_AUTH`            | `false`                                             | Activa la autenticación de clientes basada en atestación (equivale a `--enable-attest-client-auth`) |
+| `STUBIDP_ATTESTER_JWKS`                        | —                                                   | JWKS en JSON del atestador de confianza (equivale a `--attester-jwks`) |
+| `STUBIDP_ATTESTER_JWKS_URI`                    | —                                                   | URI del JWKS del atestador de confianza (equivale a `--attester-jwks-uri`) |
+| `STUBIDP_CLIENT_AUTH_METHOD`                   | —                                                   | Cómo se autentica el cliente estático (equivale a `--client-auth-method`) |
+| `STUBIDP_FAPI_PROFILE`                         | —                                                   | Perfil FAPI que se aplica: `2.0` o `1.0-advanced` (equivale a `--fapi-profile`) |
+| `STUBIDP_DPOP_NONCE`                           | `false`                                             | Exige el nonce DPoP que proporciona el servidor (equivale a `--dpop-nonce`) |
+| `STUBIDP_ENABLE_OPENID4VCI`                    | `false`                                             | Activa OpenID4VCI (equivale a `--enable-openid4vci`) |
+| `STUBIDP_CREDENTIAL_CONFIGURATIONS`            | —                                                   | Objeto JSON con las configuraciones de credenciales por ID (equivale a `--credential-configurations`) |
 | `STUBIDP_ENABLE_JWE`                           | `false`                                             | Activa el cifrado JWE (RFC 7516) (equivale a `--enable-jwe`) |
 | `STUBIDP_ID_TOKEN_ENCRYPTED_RESPONSE_ALG`      | -                                                   | Algoritmo con el que se cifran los ID Tokens (equivale a `--id-token-encrypted-response-alg`) |
 | `STUBIDP_USERINFO_ENCRYPTED_RESPONSE_ALG`      | -                                                   | Algoritmo con el que se cifran las respuestas de UserInfo (equivale a `--userinfo-encrypted-response-alg`) |
@@ -97,7 +127,7 @@ Todas las opciones de la CLI se pueden definir también con una variable de ento
 | ------------------------------ | -------------- | ----------- |
 | `STUBIDP_PORT`                 | `8484`         | Puerto del servidor HTTP |
 | `STUBIDP_LOG_LEVEL`            | `info`         | Nivel de detalle de los registros (`fatal`, `error`, `warn`, `info`, `debug`, `trace`) |
-| `STUBIDP_DATABASE_DIALECT`     | —              | Backend de base de datos: `postgresql` o `sqlite` (en memoria si se omite) |
+| `STUBIDP_DATABASE_DIALECT`     | —              | Backend de base de datos: `postgres` o `sqlite` (en memoria si se omite) |
 | `STUBIDP_DATABASE_URL`         | —              | Cadena de conexión (PostgreSQL) o ruta del archivo (SQLite) |
 | `STUBIDP_SKIP_PROMPT`          | `false`        | Defínela como `true` para omitir las pantallas de inicio de sesión y consentimiento y aprobar automáticamente cada interacción (equivale a `--skip-prompt`) |
 | `STUBIDP_DEFAULT_USER`         | —              | Objeto JSON con los claims OIDC del usuario simulado (equivale a `--default-user`) |
@@ -122,9 +152,13 @@ Cuando se arranca desde la línea de comandos (`stubidp`, `npx stubidp`, la imag
 - Los nombres de las opciones de línea de comandos que has pasado (por ejemplo, `preset`, `skip-prompt`), nunca sus valores.
 - Si terminó con normalidad o por un error de argumento no válido.
 - Cuántas de las opciones anteriores has definido, solo como número (con una opción o una variable `STUBIDP_*`).
+- Los ajustes con los que funciona el servidor, como valores fijos del tipo `on`, `off` o el nombre de un backend: por ejemplo, el backend de almacenamiento, el formato del token de acceso, el registro, la autenticación de clientes basada en atestación, el perfil FAPI y el nonce DPoP.
+- Cuánto tiempo lleva en ejecución y cuánta memoria y tiempo de CPU consume.
+- Las rutas OIDC que atiende, como plantilla (por ejemplo, `/reg/{id}`), con su resultado y duración.
+- Cuántas concesiones de tokens y eventos OIDC ha procesado, por tipo y resultado.
 - Tu shell y emulador de terminal (de una lista fija, por ejemplo `zsh` o `vscode`), si la salida se redirige por una tubería y la versión de Node.js.
 
-En CI se omiten los nombres de las opciones, el número de ajustes y los datos del shell y la terminal; solo se cuenta la propia ejecución. Nunca se envían las variables de entorno, los ID de cliente, los secretos, las URI de redirección, los usuarios ni los tokens, y los endpoints OIDC no están instrumentados. `ARGVIO_DISABLED=1` desactiva solo esta parte.
+En CI se omiten los nombres de las opciones, el número de ajustes, los datos del shell y la terminal y el consumo de recursos. Los ajustes, las rutas y los recuentos se siguen enviando. Nunca se envían las URL, las rutas de archivos, los ID de cliente, los secretos, las URI de redirección, los usuarios ni los tokens. `ARGVIO_DISABLED=1` desactiva solo esta parte.
 
 ### Analítica de páginas
 
@@ -159,6 +193,16 @@ StubIdP admite dos backends de base de datos para persistir el estado de las ses
 
 Cuando no se configura ninguna base de datos, se usa un almacén en memoria. Las sesiones se pierden al reiniciar, lo que resulta adecuado para la mayoría de los flujos de desarrollo local.
 
+### Tablas de la base de datos
+
+StubIdP no crea ni actualiza sus tablas al arrancar, así que aplica antes en la base de datos las migraciones SQL del repositorio: los archivos de [`migrations/sqlite/`](https://github.com/cerberauth/stubidp/tree/main/migrations/sqlite) o [`migrations/postgresql/`](https://github.com/cerberauth/stubidp/tree/main/migrations/postgresql), en orden. Por ejemplo, desde un clon del repositorio:
+
+```bash
+for migration in migrations/sqlite/*.sql; do sqlite3 stubidp.db < "$migration"; done
+```
+
+Al actualizar una base de datos existente a la versión 0.8.0, aplica `0004_add_par_replay_pre_authorized_code.sql`. Añade las tablas de las solicitudes de autorización enviadas (PAR), la detección de repeticiones y los códigos preautorizados: sin ellas, PAR y la detección de repeticiones de DPoP o de atestaciones fallan en un StubIdP con base de datos.
+
 ### SQLite
 
 ```bash
@@ -169,7 +213,7 @@ STUBIDP_DATABASE_DIALECT=sqlite STUBIDP_DATABASE_URL=./stubidp.db stubidp \
 ### PostgreSQL
 
 ```bash
-STUBIDP_DATABASE_DIALECT=postgresql \
+STUBIDP_DATABASE_DIALECT=postgres \
 STUBIDP_DATABASE_URL=postgresql://user:pass@localhost:5432/stubidp \
 stubidp \
   --redirect-uri http://localhost:8080/callback
@@ -259,7 +303,7 @@ a partir de `login_hint`), junto con los claims estándar de OAuth (`scope`, `cl
 
 ## Claves de firma
 
-De forma predeterminada, StubIdP genera un par de claves RS256 nuevo en cada arranque, así que los ID tokens emitidos antes de un reinicio dejan de validarse (por ejemplo, `/session/end` falla con `could not validate id_token_hint`). Para mantener estable la clave, genera un documento JWKS una sola vez:
+De forma predeterminada, StubIdP genera un par de claves RS256 nuevo en cada arranque (ES256 con un [perfil FAPI](/es/docs/stubidp/guides/fapi/)), así que los ID tokens emitidos antes de un reinicio dejan de validarse (por ejemplo, `/session/end` falla con `could not validate id_token_hint`). Para mantener estable la clave, genera un documento JWKS una sola vez:
 
 ```bash
 stubidp-jwks --out jwks.json          # or: npm run jwks:generate -- --out jwks.json
@@ -276,6 +320,37 @@ STUBIDP_JWKS="$(cat jwks.json)" stubidp --redirect-uri http://localhost:3000/cal
 ```
 
 `--jwks-file` tiene prioridad sobre `STUBIDP_JWKS`. En Cloudflare Workers, guarda el JSON como el secreto `STUBIDP_JWKS`; consulta [Cloudflare Workers](/es/docs/stubidp/deployment/cloudflare-workers/#clave-de-firma-persistente).
+
+Los secretos de los challenges de atestación, los nonces DPoP y los nonces de credenciales se derivan de las claves de firma, así que las instancias que deban aceptar los valores de las demás necesitan las mismas claves.
+
+### Firma externa
+
+Cuando integras StubIdP como biblioteca, la clave privada no tiene que estar en el proceso. Pon una `ExternalSigningKey` en `jwks.keys` en lugar de una JWK privada y cada JWT que firme StubIdP pasará por tu código: un KMS, un HSM o un servicio de firma remoto. La clave pública se sigue publicando en el endpoint JWKS. La firma externa se activa cuando hay una clave de este tipo, y no existe ninguna opción de la CLI para ella.
+
+```ts
+import { createApp, ExternalSigningKey } from '@cerberauth/stubidp'
+
+class KmsKey extends ExternalSigningKey {
+  keyObject() {
+    return publicKeyObject // la clave pública, como KeyObject de node:crypto
+  }
+  async sign(data: Uint8Array) {
+    return await kms.sign(data) // firma de `data` con el algoritmo de la clave
+  }
+}
+
+const key = new KmsKey()
+key.alg = 'RS256'
+
+const app = await createApp({
+  issuer: 'http://localhost:8484',
+  clientId: 'web-app',
+  clientSecret: 'web-app-secret',
+  redirectUri: 'http://localhost:8080/callback',
+  jwks: { keys: [key] },
+})
+app.listen(8484)
+```
 
 ## Vida útil de los tokens y las sesiones
 

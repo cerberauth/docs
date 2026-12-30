@@ -1,0 +1,79 @@
+---
+title: Introduction
+description: Un serveur OpenID Connect factice pour les développeurs. Zéro configuration, OIDC instantané.
+hero:
+  tagline: N'attendez plus les fournisseurs d'identité. Commencez à développer. Serveur OIDC sans configuration pour le développement local et la CI.
+  actions:
+    - text: Commencer
+      link: ./getting-started/
+      icon: right-arrow
+      variant: primary
+    - text: Voir sur GitHub
+      link: https://github.com/cerberauth/stubidp
+      icon: github
+      variant: minimal
+sidebar:
+  order: 1
+---
+
+import { Card, CardGrid, LinkCard } from '@/components/docs'
+
+<CardGrid stagger>
+  <Card title="Zéro configuration" icon="rocket">
+    Une seule commande vous donne un serveur OIDC entièrement conforme. Aucun fichier de configuration, aucune mise en
+    place.
+  </Card>
+  <Card title="N'importe quels identifiants" icon="approve-check">
+    Accepte n'importe quelle combinaison de nom d'utilisateur et de mot de passe. Concentrez-vous sur votre application,
+    pas sur les utilisateurs de test.
+  </Card>
+  <Card title="En local ou en CI" icon="laptop">
+    Exécutez-le sur votre machine ou dans GitHub Actions. Ajoutez-le à n'importe quel pipeline.
+  </Card>
+  <Card title="Cloudflare Workers" icon="cloud">
+    Déployez-le dans le monde entier en un clic. Stockage persistant D1 inclus.
+  </Card>
+</CardGrid>
+
+## Démarrage rapide
+
+```bash
+npx @cerberauth/stubidp \
+  --client-id web-app \
+  --client-secret web-app-secret \
+  --redirect-uri http://localhost:8080/callback
+```
+
+Votre fournisseur OIDC est disponible sur `http://localhost:8484`.
+
+Découverte OIDC : `http://localhost:8484/.well-known/openid-configuration`
+
+## Parcourir la documentation
+
+<CardGrid>
+  <LinkCard
+    title="Installation"
+    description="Installez-le avec npx, en global avec npm ou comme dépendance de développement."
+    href="/fr/docs/stubidp/installation/"
+  />
+  <LinkCard
+    title="Configuration"
+    description="Variables d'environnement, options de la CLI et bases de données."
+    href="/fr/docs/stubidp/configuration/"
+  />
+  <LinkCard
+    title="Déploiement"
+    description="Déployez avec Cloudflare Workers ou Docker."
+    href="/fr/docs/stubidp/deployment/cloudflare-workers/"
+  />
+  <LinkCard
+    title="Endpoints OIDC"
+    description="Découverte, autorisation, token, JWKS et plus."
+    href="/fr/docs/stubidp/reference/endpoints/"
+  />
+  <LinkCard
+    title="Agent Skills"
+    description="Laissez les agents de code installer et piloter StubIdP pour vous."
+    href="/fr/docs/stubidp/guides/agent-skills/"
+  />
+</CardGrid>

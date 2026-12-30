@@ -36,24 +36,9 @@ After deployment, override the default client credentials in the Cloudflare dash
 | `STUBIDP_ISSUER`                   | _(Optional)_ Override the issuer URL — auto-detected from the request URL if omitted |
 
   </TabItem>
-  <TabItem label="GitHub Actions">
-
-Fork the repository and add the following secrets and variables under **Settings → Secrets and variables → Actions**:
-
-| Name                    | Type     | Description                                                       |
-| ----------------------- | -------- | ----------------------------------------------------------------- |
-| `CLOUDFLARE_API_TOKEN`  | Secret   | API token with _Workers Scripts: Edit_ and _D1: Edit_ permissions |
-| `CLOUDFLARE_ACCOUNT_ID` | Secret   | Your Cloudflare account ID                                        |
-| `STUBIDP_ISSUER`        | Variable | _(Optional)_ Issuer URL override                                  |
-
-Every push to `main` (or a manual trigger) will:
-
-1. Create the `stubidp-db` D1 database if it does not exist yet.
-2. Apply any pending migrations.
-3. Deploy the Worker.
-
-  </TabItem>
   <TabItem label="Manual CLI">
+
+The `wrangler.json` of the repository holds the settings of the instance CerberAuth runs. Before deploying your own, remove `routes`, set `workers_dev` to `true`, and remove or change `STUBIDP_ISSUER` in `vars`. It also sets `STUBIDP_ENABLE_REGISTRATION` to `true`, so anyone can register a client unless you change it.
 
 <Steps>
 
@@ -90,6 +75,28 @@ npx wrangler secret put STUBIDP_JWKS < jwks.json
 ```
 
 The file contains a private key, so do not commit it. Users need to sign in again after the key changes.
+
+With [attestation-based client authentication](/docs/stubidp/guides/client-authentication/#attestation-based-client-authentication) or [OpenID4VCI](/docs/stubidp/guides/verifiable-credentials/), set this secret too: challenges and nonces are derived from the signing keys, and isolates with different keys do not accept each other's.
+
+## Upgrading
+
+Apply the new migrations to your D1 database when you upgrade:
+
+```bash
+npm run worker:migrate:remote
+```
+
+StubIdP 0.8.0 adds tables for pushed authorization requests, replay detection and pre-authorized codes. PAR and DPoP or attestation replay detection fail without them.
+
+## Rate limiting
+
+The Worker limits each client IP with the Cloudflare rate limiting binding declared under `ratelimits` in `wrangler.json`: 100 requests per 60 seconds, counted per Cloudflare location. Requests over the limit get `429 Too Many Requests` with `Retry-After: 60`. The discovery document, the JWKS, `/healthz` and `/readyz` are not limited.
+
+Change the `limit` of the binding to fit your tests, or set `STUBIDP_RATE_LIMIT_DISABLED` to `true` in `vars` to turn the limiter off. `STUBIDP_RATE_LIMIT_MAX` and `STUBIDP_RATE_LIMIT_WINDOW_MS` only apply to the Node.js server.
+
+## Observability
+
+`wrangler.json` turns on Workers Logs for every request and traces for 10% of them, in your Cloudflare account. Change the `observability` settings to sample less or to turn them off.
 
 ## Expired records
 

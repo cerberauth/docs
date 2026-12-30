@@ -36,24 +36,9 @@ Después del despliegue, sustituye las credenciales de cliente predeterminadas e
 | `STUBIDP_ISSUER`                   | _(Opcional)_ Sustituye la URL del emisor; si se omite, se detecta automáticamente a partir de la URL de la solicitud |
 
   </TabItem>
-  <TabItem label="GitHub Actions">
-
-Haz un fork del repositorio y añade los siguientes secretos y variables en **Settings → Secrets and variables → Actions**:
-
-| Nombre                  | Tipo     | Descripción |
-| ----------------------- | -------- | ----------- |
-| `CLOUDFLARE_API_TOKEN`  | Secret   | Token de API con los permisos _Workers Scripts: Edit_ y _D1: Edit_ |
-| `CLOUDFLARE_ACCOUNT_ID` | Secret   | El ID de tu cuenta de Cloudflare |
-| `STUBIDP_ISSUER`        | Variable | _(Opcional)_ URL del emisor alternativa |
-
-Cada push a `main` (o una ejecución manual):
-
-1. Creará la base de datos D1 `stubidp-db` si aún no existe.
-2. Aplicará las migraciones pendientes.
-3. Desplegará el Worker.
-
-  </TabItem>
   <TabItem label="CLI manual">
+
+El `wrangler.json` del repositorio contiene la configuración de la instancia que gestiona CerberAuth. Antes de desplegar la tuya, elimina `routes`, pon `workers_dev` en `true` y elimina o cambia `STUBIDP_ISSUER` en `vars`. También pone `STUBIDP_ENABLE_REGISTRATION` en `true`, así que cualquiera puede registrar un cliente si no lo cambias.
 
 <Steps>
 
@@ -90,6 +75,28 @@ npx wrangler secret put STUBIDP_JWKS < jwks.json
 ```
 
 El archivo contiene una clave privada, así que no lo subas al repositorio. Los usuarios tienen que volver a iniciar sesión cuando cambia la clave.
+
+Con la [autenticación de clientes basada en atestación](/es/docs/stubidp/guides/client-authentication/#autenticación-de-clientes-basada-en-atestación) u [OpenID4VCI](/es/docs/stubidp/guides/verifiable-credentials/), define también este secreto: los challenges y los nonces se derivan de las claves de firma, y los isolates con claves distintas no aceptan los de los demás.
+
+## Actualización
+
+Cuando actualices, aplica las migraciones nuevas a tu base de datos D1:
+
+```bash
+npm run worker:migrate:remote
+```
+
+StubIdP 0.8.0 añade tablas para las solicitudes de autorización enviadas (PAR), la detección de repeticiones y los códigos preautorizados. PAR y la detección de repeticiones de DPoP o de atestaciones fallan sin ellas.
+
+## Limitación de tasa
+
+El Worker limita cada IP de cliente con el binding de limitación de tasa de Cloudflare declarado en `ratelimits` en `wrangler.json`: 100 solicitudes cada 60 segundos, contadas por ubicación de Cloudflare. Las solicitudes que superan el límite reciben `429 Too Many Requests` con `Retry-After: 60`. El documento de descubrimiento, el JWKS, `/healthz` y `/readyz` no tienen límite.
+
+Cambia el `limit` del binding para ajustarlo a tus pruebas, o define `STUBIDP_RATE_LIMIT_DISABLED` como `true` en `vars` para desactivar el limitador. `STUBIDP_RATE_LIMIT_MAX` y `STUBIDP_RATE_LIMIT_WINDOW_MS` solo se aplican al servidor Node.js.
+
+## Observabilidad
+
+`wrangler.json` activa Workers Logs para todas las solicitudes y trazas para el 10 % de ellas, en tu cuenta de Cloudflare. Cambia los ajustes de `observability` para muestrear menos o desactivarlos.
 
 ## Registros caducados
 

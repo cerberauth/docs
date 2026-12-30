@@ -1,0 +1,92 @@
+---
+title: Agent Skills
+description: Pilotez StubIdP depuis un agent de code avec des requêtes en langage naturel — mettez en place un fournisseur OIDC local et branchez-le à vos tests E2E, à la CI ou à la configuration de votre application sans taper chaque option.
+sidebar:
+  order: 3
+---
+
+import { Card, CardGrid, Aside, Tabs, TabItem } from '@/components/docs'
+
+StubIdP fournit deux Agent Skills dans [`skills/`](https://github.com/cerberauth/stubidp/tree/main/skills) — des packages `SKILL.md` portables qui apprennent à un agent de code à installer et piloter StubIdP pour des tâches OIDC/OAuth : première mise en place en local, connexion E2E sans interface, CI, Docker, enregistrement dynamique de clients et Cloudflare Workers, à partir d'une requête en langage naturel plutôt qu'une commande tapée. Le format est ouvert, non lié à un outil unique — Claude Code, Cursor, OpenCode, Codex et d'autres agents qui chargent des packages `SKILL.md` peuvent tous les utiliser.
+
+<CardGrid>
+  <Card title="local-oidc-provider" icon="rocket">
+    Première mise en place : faire tourner un fournisseur OIDC local et y brancher le client OIDC d'une application. À
+    utiliser lorsqu'il n'y a pas encore d'identifiants d'un vrai IdP, que l'IAM bloque leur création ou qu'il faut
+    développer hors ligne.
+  </Card>
+  <Card title="stubidp" icon="setting">
+    Tout ce qui suit la première mise en place : connexion sans interface ou automatisée pour les suites E2E
+    (Playwright, Cypress), GitHub Actions/CI, Docker, enregistrement dynamique de clients pour des IdP de test partagés
+    et déploiement sur Cloudflare Workers.
+  </Card>
+</CardGrid>
+
+## Installation
+
+<Tabs>
+  <TabItem label="npx skills (tout agent)">
+
+[`npx skills`](https://github.com/vercel-labs/skills) est un installateur ouvert pour les packages `SKILL.md` — il détecte l'agent que vous utilisez et dépose la skill dans le répertoire de cet agent pour vous :
+
+```sh
+npx skills add cerberauth/stubidp --skill local-oidc-provider
+npx skills add cerberauth/stubidp --skill stubidp
+```
+
+  </TabItem>
+  <TabItem label="Claude Code (manuel)">
+
+Claude Code découvre automatiquement les skills depuis `.claude/skills/` (au niveau du projet) ou `~/.claude/skills/` (personnel, pour tous les projets). Un simple répertoire `skills/` à la racine — la façon dont elles sont distribuées dans le dépôt — n'est pas détecté tout seul.
+
+Dans un checkout de `stubidp`, créez un lien symbolique vers le répertoire `skills/` du dépôt :
+
+```sh
+git clone https://github.com/cerberauth/stubidp.git
+cd stubidp
+ln -s ../skills .claude/skills
+```
+
+Dans un autre projet, copiez celles que vous voulez dans votre répertoire de skills personnel pour qu'elles soient disponibles partout :
+
+```sh
+git clone https://github.com/cerberauth/stubidp.git /tmp/stubidp
+cp -r /tmp/stubidp/skills/local-oidc-provider \
+      /tmp/stubidp/skills/stubidp \
+      ~/.claude/skills/
+```
+
+  </TabItem>
+  <TabItem label="Autres agents (manuel)">
+
+Les skills sont de simples packages `SKILL.md` sans convention propre à StubIdP — un en-tête frontmatter `name`/`description` suivi d'instructions en Markdown, avec un sous-dossier `references/` que l'agent lit à la demande. Consultez la documentation de votre agent pour savoir où il découvre les fichiers `SKILL.md` (souvent un répertoire de skills configurable ou un mécanisme de plugin/marketplace) et faites-le pointer vers les dossiers de `skills/`.
+
+  </TabItem>
+</Tabs>
+
+Dans tous les cas, chaque skill suppose que `npx @cerberauth/stubidp` peut s'exécuter (Node.js dans le `PATH`) — voir [Premiers pas](/fr/docs/stubidp/getting-started/).
+
+## Exemples de requêtes
+
+| Vous dites                                                                          | Skill déclenchée      | Ce qui se passe                                                                                                                  |
+| ----------------------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| « J'ai besoin d'un fournisseur OIDC local pour tester la connexion, sans vrai IdP » | `local-oidc-provider` | Démarre StubIdP avec une URI de redirection, renseigne le client ID et le secret, y fait pointer le client OIDC de l'application |
+| « Configure better-auth / NextAuth avec un faux IdP »                               | `local-oidc-provider` | Exécute le `--preset` correspondant et renvoie l'extrait de configuration du client                                              |
+| « Exécute StubIdP sans interface dans ma suite Playwright/Cypress »                 | `stubidp`             | Configure l'approbation automatique avec skip-prompt pour que la redirection de connexion aboutisse sans interface               |
+| « Ajoute StubIdP à mon workflow GitHub Actions »                                    | `stubidp`             | Ajoute une étape en arrière-plan qui démarre StubIdP avant le job de test et l'arrête ensuite                                    |
+| « Il me faut un IdP de test partagé où plusieurs services peuvent s'enregistrer »   | `stubidp`             | Active l'enregistrement dynamique de clients (RFC 7591/7592) pour que les services appellent `POST /reg`                         |
+
+<Aside type="tip">
+  Commencez par `local-oidc-provider` pour les questions de premier lancement et de premier branchement, puis passez à
+  `stubidp` dès qu'il s'agit d'automatisation, de CI ou d'un déploiement partagé et persistant. Les deux skills se
+  référencent mutuellement : un agent qui n'en a qu'une installée est tout de même orienté vers l'autre si nécessaire.
+</Aside>
+
+## Sous le capot
+
+`stubidp` embarque, en plus du `SKILL.md`, de la documentation de référence qu'elle lit à la demande :
+
+- `stubidp/references/cli-flags.md` : la référence complète des options de la CLI et des variables d'environnement
+- `stubidp/references/endpoints.md` : la référence complète des endpoints OIDC de découverte, d'autorisation, de token et JWKS
+
+Consultez les sources des skills sur GitHub pour la logique de déclenchement complète et les tableaux de décision que chacune suit.

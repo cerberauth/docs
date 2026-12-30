@@ -1,0 +1,381 @@
+---
+title: Configuration
+description: Configurez StubIdP avec des options de la CLI et des variables d'environnement.
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@/components/docs'
+
+## Options de la CLI
+
+| Option                                   | Obligatoire | Description                                                                                                                                                                                                         |
+| ---------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--client-id`                            | Non         | ID de client OAuth 2.0 que votre application utilisera. Généré automatiquement (par exemple `brave-falcon-3a9f12`) s'il est omis.                                                                                   |
+| `--client-secret`                        | Non         | Secret client OAuth 2.0 que votre application utilisera. Généré automatiquement (secret aléatoire de 43 caractères) s'il est omis. Inutilisé lorsque `--client-auth-method` choisit une méthode sans secret.        |
+| `--public-client`                        | Non         | Configure un client public (pas de `client_secret`, `token_endpoint_auth_method=none`). Pour les SPA et les applications natives.                                                                                   |
+| `--redirect-uri`                         | Non\*       | URI de redirection enregistrée pour votre client. Obligatoire sauf si `STUBIDP_REDIRECT_URI` est définie.                                                                                                           |
+| `--jwks-file`                            | Non         | Chemin d'un fichier JSON JWKS. Une paire de clés est générée automatiquement s'il est omis. Voir [Clés de signature](#clés-de-signature).                                                                           |
+| `--skip-prompt`                          | Non         | Ignore les écrans de connexion et de consentement et approuve automatiquement chaque interaction. Destiné aux tests E2E et à l'automatisation.                                                                      |
+| `--default-user`                         | Non         | Objet JSON de claims OIDC renvoyés pour chaque utilisateur authentifié (par exemple `'{"sub":"alice","email":"alice@example.com"}'`).                                                                               |
+| `--rate-limit-window-ms`                 | Non         | Fenêtre de limitation de débit en millisecondes. Par défaut : `900000` (15 min).                                                                                                                                    |
+| `--rate-limit-max`                       | Non         | Nombre maximal de requêtes par IP et par fenêtre. Par défaut : `100`.                                                                                                                                               |
+| `--rate-limit-disabled`                  | Non         | Désactive entièrement la limitation de débit. Le Worker Cloudflare utilise [son propre limiteur](/fr/docs/stubidp/deployment/cloudflare-workers/#limitation-de-débit).                                              |
+| `--enable-registration`                  | Non         | Active l'enregistrement dynamique de clients (RFC 7591) et leur gestion (RFC 7592) via `/reg`.                                                                                                                      |
+| `--registration-initial-access-token`    | Non         | Bearer token requis pour appeler `POST /reg`. Omettez-le pour un enregistrement ouvert.                                                                                                                             |
+| `--trust-proxy`                          | Non         | Fait confiance aux en-têtes du proxy inverse (`X-Forwarded-*`). À activer derrière un proxy inverse ou un répartiteur de charge.                                                                                    |
+| `--https-redirect`                       | Non         | Redirige les requêtes HTTP vers HTTPS et active `upgrade-insecure-requests` dans la CSP. À activer en production derrière une terminaison TLS.                                                                      |
+| `--security-headers`                     | Non         | Active les en-têtes de sécurité (CSP, HSTS, etc.) avec helmet. À activer lorsqu'il est déployé ; à omettre en développement local.                                                                                  |
+| `--scopes`                               | Non         | Liste des scopes OIDC pris en charge, séparés par des virgules. Par défaut : `openid,offline_access,email,profile,phone,address`.                                                                                   |
+| `--claims`                               | Non         | Objet JSON associant des noms de scopes à des tableaux de claims. Remplace les claims déduits automatiquement (par exemple `'{"openid":["sub"],"email":["email"]}'`).                                               |
+| `--access-token-format`                  | Non         | Format du token d'accès : `opaque` (par défaut) ou `jwt`. Les tokens d'accès JWT portent les claims d'identité (`sub`, `email`, etc.).                                                                              |
+| `--access-token-ttl`                     | Non         | Durée de vie du token d'accès en secondes (s'applique aussi aux tokens client credentials). Par défaut : `3600`.                                                                                                    |
+| `--id-token-ttl`                         | Non         | Durée de vie de l'ID token en secondes. Par défaut : `3600`.                                                                                                                                                        |
+| `--refresh-token-ttl`                    | Non         | Durée de vie du refresh token en secondes (14 jours). Par défaut : `1209600`.                                                                                                                                       |
+| `--session-ttl`                          | Non         | Durée de la session de connexion en secondes (14 jours). Par défaut : `1209600`.                                                                                                                                    |
+| `--id-token-includes-userinfo-claims`    | Non         | Inclut les claims email, profile, etc. directement dans l'ID token au lieu d'exiger un appel séparé à `/me`. Par défaut : `false` (conforme à la spécification).                                                    |
+| `--enable-jar`                           | Non         | Active JWT-Secured Authorization Request (JAR, RFC 9101) : accepte le paramètre `request` sur `/auth`.                                                                                                              |
+| `--rar-types`                            | Non         | Types d'authorization details, séparés par des virgules, acceptés pour les Rich Authorization Requests (RFC 9396). La définir active RAR.                                                                           |
+| `--enable-jarm`                          | Non         | Active JWT Secured Authorization Response Mode (JARM) : accepte `response_mode=jwt`, `query.jwt`, `fragment.jwt` et `form_post.jwt`.                                                                                |
+| `--enable-web-message`                   | Non         | Active OAuth 2.0 Web Message Response Mode : accepte `response_mode=web_message`. Voir [Autorisation](/fr/docs/stubidp/reference/endpoints/#mode-de-réponse-web-message).                                           |
+| `--enable-rp-metadata-choices`           | Non         | Active Relying Party Metadata Choices 1.0 pour les clients qui s'enregistrent. Voir [Choix des métadonnées](/fr/docs/stubidp/guides/dynamic-client-registration/#choix-des-métadonnées).                            |
+| `--enable-mtls`                          | Non         | Active l'authentification de clients par TLS mutuel et les tokens d'accès liés à un certificat (RFC 8705). Voir [TLS mutuel](/fr/docs/stubidp/guides/client-authentication/#tls-mutuel).                            |
+| `--mtls-cert-header`                     | Non         | En-tête dans lequel le proxy qui termine TLS transmet le certificat client. Par défaut : `x-ssl-client-cert`. Requiert `--enable-mtls`.                                                                             |
+| `--mtls-bound-access-tokens`             | Non         | Lie les tokens d'accès du client statique à son certificat client. Implique `--enable-mtls`.                                                                                                                        |
+| `--enable-ciba`                          | Non         | Active Client Initiated Backchannel Authentication (CIBA, mode poll). Voir [Authentification backchannel](/fr/docs/stubidp/reference/endpoints/#authentification-backchannel-ciba).                                 |
+| `--ciba-approval-delay`                  | Non         | Secondes pendant lesquelles l'appareil d'authentification simulé attend avant d'approuver une requête CIBA. Par défaut : `0`.                                                                                       |
+| `--enable-attest-client-auth`            | Non         | Active l'authentification de clients par attestation et l'endpoint `/challenge`. Voir [Attestation](/fr/docs/stubidp/guides/client-authentication/#authentification-de-clients-par-attestation).                    |
+| `--attester-jwks`                        | Non         | JWKS JSON de l'attesteur de confiance. Sans lui ni `--attester-jwks-uri`, toute attestation bien formée est acceptée. Implique `--enable-attest-client-auth`.                                                       |
+| `--attester-jwks-uri`                    | Non         | URI du JWKS de l'attesteur de confiance. Implique `--enable-attest-client-auth`.                                                                                                                                    |
+| `--client-auth-method`                   | Non         | Mode d'authentification du client statique sur l'endpoint de token. Par défaut : `client_secret_basic`, ou `none` sans secret. Voir [Authentification des clients](/fr/docs/stubidp/guides/client-authentication/). |
+| `--fapi-profile`                         | Non         | Impose un profil FAPI : `2.0` ou `1.0-advanced`. Voir [Profils FAPI](/fr/docs/stubidp/guides/fapi/).                                                                                                                |
+| `--dpop-nonce`                           | Non         | Exige, dans les preuves DPoP des clients, le nonce fourni par le serveur.                                                                                                                                           |
+| `--enable-openid4vci`                    | Non         | Active OpenID for Verifiable Credential Issuance. Voir [Credentials vérifiables](/fr/docs/stubidp/guides/verifiable-credentials/).                                                                                  |
+| `--credential-configurations`            | Non         | Objet JSON des configurations de credentials à proposer, par ID. La définir active OpenID4VCI.                                                                                                                      |
+| `--enable-jwe`                           | Non         | Active le chiffrement JWE (RFC 7516) des réponses ID Token, UserInfo et d'introspection. Impliquée par les options `--*-encrypted-response-alg`.                                                                    |
+| `--id-token-encrypted-response-alg`      | Non         | Algorithme (par exemple `RSA-OAEP`, `ECDH-ES`) utilisé pour chiffrer les ID tokens du client statique. Nécessite `--client-jwks` ou `--client-jwks-uri` avec une clé de chiffrement.                                |
+| `--userinfo-encrypted-response-alg`      | Non         | Algorithme utilisé pour chiffrer les réponses UserInfo du client statique. Requiert `--enable-jwt-userinfo`.                                                                                                        |
+| `--introspection-encrypted-response-alg` | Non         | Algorithme utilisé pour chiffrer les réponses d'introspection du client statique. Requiert `--enable-jwt-introspection`.                                                                                            |
+| `--request-object-signing-alg`           | Non         | Algorithme de signature des Request Objects du client statique (par exemple `RS256`, `HS256`). Requiert `--enable-jar`.                                                                                             |
+| `--require-signed-request-object`        | Non         | Exige que les requêtes d'autorisation utilisent des Request Objects signés (RFC 9101). Requiert `--enable-jar`.                                                                                                     |
+| `--client-jwks`                          | Non         | Document JSON JWKS en ligne avec les clés publiques du client statique (par exemple pour vérifier des request objects JAR asymétriques).                                                                            |
+| `--client-jwks-file`                     | Non         | Chemin d'un fichier JSON JWKS avec les clés publiques du client statique.                                                                                                                                           |
+| `--client-jwks-uri`                      | Non         | URL du document JWKS avec les clés publiques du client statique.                                                                                                                                                    |
+| `--backchannel-logout-uri`               | Non         | URI OIDC Back-Channel Logout du client statique. Voir [Back-channel logout](/fr/docs/stubidp/reference/endpoints/#déconnexion-back-channel).                                                                        |
+| `--interaction-path`                     | Non         | Chemin de base des écrans de connexion et de consentement. Par défaut : `/interaction`.                                                                                                                             |
+| `--disable-telemetry`                    | Non         | Désactive la télémétrie d'utilisation de la CLI et le script Plausible des pages HTML. Aussi désactivées par `DO_NOT_TRACK=1`. Voir [Télémétrie](#télémétrie).                                                      |
+
+Lorsque `--client-id` ou `--client-secret` sont omis, les valeurs générées sont affichées dans le tableau de démarrage pour que vous puissiez les copier dans la configuration de votre application.
+
+Chaque option de la CLI peut aussi être définie par une variable d'environnement (voir ci-dessous). Les variables d'environnement s'appliquent lorsque l'option n'est pas passée explicitement.
+
+## Variables d'environnement
+
+### OIDC
+
+| Variable                                       | Par défaut                                          | Description                                                                                                                                                                         |
+| ---------------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STUBIDP_CLIENT_ID`                            | généré automatiquement                              | ID de client OAuth 2.0 (équivaut à `--client-id`)                                                                                                                                   |
+| `STUBIDP_CLIENT_SECRET`                        | généré automatiquement                              | Secret client OAuth 2.0 (équivaut à `--client-secret`)                                                                                                                              |
+| `STUBIDP_PUBLIC_CLIENT`                        | `false`                                             | Configure un client public (pas de `client_secret`, `token_endpoint_auth_method=none`). Pour les SPA et les applications natives (équivaut à `--public-client`)                     |
+| `STUBIDP_REDIRECT_URI`                         | —                                                   | URI de redirection (équivaut à `--redirect-uri` ; obligatoire si l'option est omise)                                                                                                |
+| `STUBIDP_JWKS_FILE`                            | —                                                   | Chemin d'un fichier JSON JWKS (équivaut à `--jwks-file`)                                                                                                                            |
+| `STUBIDP_JWKS`                                 | —                                                   | Document JSON JWKS en ligne (clés privées), lorsqu'un fichier n'est pas pratique (conteneurs, Workers). `--jwks-file` est prioritaire. Voir [Clés de signature](#clés-de-signature) |
+| `STUBIDP_ISSUER`                               | `http://localhost:{STUBIDP_PORT}`                   | URL de l'émetteur incluse dans les tokens émis                                                                                                                                      |
+| `STUBIDP_ENABLE_REGISTRATION`                  | `false`                                             | Active l'enregistrement dynamique de clients RFC 7591/7592 (`POST /reg`, `GET/PUT/DELETE /reg/:id`)                                                                                 |
+| `STUBIDP_REGISTRATION_INITIAL_ACCESS_TOKEN`    | —                                                   | Bearer token requis pour appeler `POST /reg` (enregistrement ouvert s'il est omis)                                                                                                  |
+| `STUBIDP_SCOPES`                               | `openid,offline_access,email,profile,phone,address` | Liste des scopes OIDC pris en charge, séparés par des virgules (équivaut à `--scopes`)                                                                                              |
+| `STUBIDP_CLAIMS`                               | déduits automatiquement des scopes                  | Objet JSON associant des noms de scopes à des tableaux de claims. Remplace les claims déduits automatiquement (équivaut à `--claims`)                                               |
+| `STUBIDP_ACCESS_TOKEN_FORMAT`                  | `opaque`                                            | Format du token d'accès : `opaque` ou `jwt` (équivaut à `--access-token-format`)                                                                                                    |
+| `STUBIDP_ACCESS_TOKEN_TTL`                     | `3600`                                              | Durée de vie du token d'accès en secondes (s'applique aussi aux tokens client credentials) (équivaut à `--access-token-ttl`)                                                        |
+| `STUBIDP_ID_TOKEN_TTL`                         | `3600`                                              | Durée de vie de l'ID token en secondes (équivaut à `--id-token-ttl`)                                                                                                                |
+| `STUBIDP_REFRESH_TOKEN_TTL`                    | `1209600`                                           | Durée de vie du refresh token en secondes (14 jours) (équivaut à `--refresh-token-ttl`)                                                                                             |
+| `STUBIDP_SESSION_TTL`                          | `1209600`                                           | Durée de la session de connexion en secondes (14 jours) (équivaut à `--session-ttl`)                                                                                                |
+| `STUBIDP_ID_TOKEN_INCLUDES_USERINFO_CLAIMS`    | `false`                                             | Inclut les claims email, profile, etc. directement dans l'ID token (équivaut à `--id-token-includes-userinfo-claims`)                                                               |
+| `STUBIDP_ENABLE_JAR`                           | `false`                                             | Active JWT-Secured Authorization Request (JAR, RFC 9101) (équivaut à `--enable-jar`)                                                                                                |
+| `STUBIDP_RAR_TYPES`                            | -                                                   | Types de Rich Authorization Requests (RFC 9396), séparés par des virgules (équivaut à `--rar-types`)                                                                                |
+| `STUBIDP_ENABLE_JARM`                          | `false`                                             | Active JWT Secured Authorization Response Mode (JARM) (équivaut à `--enable-jarm`)                                                                                                  |
+| `STUBIDP_ENABLE_WEB_MESSAGE`                   | `false`                                             | Active Web Message Response Mode (équivaut à `--enable-web-message`)                                                                                                                |
+| `STUBIDP_ENABLE_RP_METADATA_CHOICES`           | `false`                                             | Active Relying Party Metadata Choices 1.0 (équivaut à `--enable-rp-metadata-choices`)                                                                                               |
+| `STUBIDP_ENABLE_MTLS`                          | `false`                                             | Active TLS mutuel (RFC 8705) (équivaut à `--enable-mtls`)                                                                                                                           |
+| `STUBIDP_MTLS_CERT_HEADER`                     | `x-ssl-client-cert`                                 | En-tête portant le certificat client (équivaut à `--mtls-cert-header`)                                                                                                              |
+| `STUBIDP_MTLS_BOUND_ACCESS_TOKENS`             | `false`                                             | Lie les tokens d'accès du client statique à son certificat (équivaut à `--mtls-bound-access-tokens`)                                                                                |
+| `STUBIDP_ENABLE_CIBA`                          | `false`                                             | Active CIBA en mode poll (équivaut à `--enable-ciba`)                                                                                                                               |
+| `STUBIDP_CIBA_APPROVAL_DELAY`                  | `0`                                                 | Secondes avant l'approbation d'une requête CIBA (équivaut à `--ciba-approval-delay`)                                                                                                |
+| `STUBIDP_ENABLE_ATTEST_CLIENT_AUTH`            | `false`                                             | Active l'authentification de clients par attestation (équivaut à `--enable-attest-client-auth`)                                                                                     |
+| `STUBIDP_ATTESTER_JWKS`                        | —                                                   | JWKS JSON de l'attesteur de confiance (équivaut à `--attester-jwks`)                                                                                                                |
+| `STUBIDP_ATTESTER_JWKS_URI`                    | —                                                   | URI du JWKS de l'attesteur de confiance (équivaut à `--attester-jwks-uri`)                                                                                                          |
+| `STUBIDP_CLIENT_AUTH_METHOD`                   | —                                                   | Mode d'authentification du client statique (équivaut à `--client-auth-method`)                                                                                                      |
+| `STUBIDP_FAPI_PROFILE`                         | —                                                   | Profil FAPI à imposer : `2.0` ou `1.0-advanced` (équivaut à `--fapi-profile`)                                                                                                       |
+| `STUBIDP_DPOP_NONCE`                           | `false`                                             | Exige le nonce DPoP fourni par le serveur (équivaut à `--dpop-nonce`)                                                                                                               |
+| `STUBIDP_ENABLE_OPENID4VCI`                    | `false`                                             | Active OpenID4VCI (équivaut à `--enable-openid4vci`)                                                                                                                                |
+| `STUBIDP_CREDENTIAL_CONFIGURATIONS`            | —                                                   | Objet JSON des configurations de credentials par ID (équivaut à `--credential-configurations`)                                                                                      |
+| `STUBIDP_ENABLE_JWE`                           | `false`                                             | Active le chiffrement JWE (RFC 7516) (équivaut à `--enable-jwe`)                                                                                                                    |
+| `STUBIDP_ID_TOKEN_ENCRYPTED_RESPONSE_ALG`      | -                                                   | Algorithme utilisé pour chiffrer les ID tokens (équivaut à `--id-token-encrypted-response-alg`)                                                                                     |
+| `STUBIDP_USERINFO_ENCRYPTED_RESPONSE_ALG`      | -                                                   | Algorithme utilisé pour chiffrer les réponses UserInfo (équivaut à `--userinfo-encrypted-response-alg`)                                                                             |
+| `STUBIDP_INTROSPECTION_ENCRYPTED_RESPONSE_ALG` | -                                                   | Algorithme utilisé pour chiffrer les réponses d'introspection (équivaut à `--introspection-encrypted-response-alg`)                                                                 |
+| `STUBIDP_REQUEST_OBJECT_SIGNING_ALG`           | —                                                   | Algorithme de signature des Request Objects du client statique (équivaut à `--request-object-signing-alg`)                                                                          |
+| `STUBIDP_REQUIRE_SIGNED_REQUEST_OBJECT`        | `false`                                             | Exige que les requêtes d'autorisation utilisent des Request Objects signés (équivaut à `--require-signed-request-object`)                                                           |
+| `STUBIDP_CLIENT_JWKS`                          | —                                                   | Document JSON JWKS en ligne avec les clés publiques du client statique (équivaut à `--client-jwks`)                                                                                 |
+| `STUBIDP_CLIENT_JWKS_FILE`                     | —                                                   | Chemin d'un fichier JSON JWKS avec les clés publiques du client statique (équivaut à `--client-jwks-file`)                                                                          |
+| `STUBIDP_CLIENT_JWKS_URI`                      | —                                                   | URL du document JWKS avec les clés publiques du client statique (équivaut à `--client-jwks-uri`)                                                                                    |
+| `STUBIDP_BACKCHANNEL_LOGOUT_URI`               | —                                                   | URI OIDC Back-Channel Logout du client statique (équivaut à `--backchannel-logout-uri`)                                                                                             |
+
+### Serveur
+
+| Variable                       | Par défaut     | Description                                                                                                                                            |
+| ------------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `STUBIDP_PORT`                 | `8484`         | Port du serveur HTTP                                                                                                                                   |
+| `STUBIDP_LOG_LEVEL`            | `info`         | Niveau de journalisation (`fatal`, `error`, `warn`, `info`, `debug`, `trace`)                                                                          |
+| `STUBIDP_DATABASE_DIALECT`     | —              | Base de données : `postgres` ou `sqlite` (en mémoire si omise)                                                                                         |
+| `STUBIDP_DATABASE_URL`         | —              | Chaîne de connexion (PostgreSQL) ou chemin du fichier (SQLite)                                                                                         |
+| `STUBIDP_SKIP_PROMPT`          | `false`        | Définissez `true` pour ignorer les écrans de connexion et de consentement et approuver automatiquement chaque interaction (équivaut à `--skip-prompt`) |
+| `STUBIDP_DEFAULT_USER`         | —              | Objet JSON de claims OIDC de l'utilisateur simulé (équivaut à `--default-user`)                                                                        |
+| `STUBIDP_RATE_LIMIT_WINDOW_MS` | `900000`       | Fenêtre de limitation de débit en millisecondes (équivaut à `--rate-limit-window-ms`)                                                                  |
+| `STUBIDP_RATE_LIMIT_MAX`       | `100`          | Nombre maximal de requêtes par IP et par fenêtre (équivaut à `--rate-limit-max`)                                                                       |
+| `STUBIDP_RATE_LIMIT_DISABLED`  | `false`        | Définissez `true` pour désactiver la limitation de débit (équivaut à `--rate-limit-disabled`)                                                          |
+| `STUBIDP_TRUST_PROXY`          | `false`        | Définissez `true` pour faire confiance aux en-têtes du proxy inverse (`X-Forwarded-*`) (équivaut à `--trust-proxy`)                                    |
+| `STUBIDP_HTTPS_REDIRECT`       | `false`        | Définissez `true` pour rediriger HTTP vers HTTPS et activer `upgrade-insecure-requests` dans la CSP (équivaut à `--https-redirect`)                    |
+| `STUBIDP_SECURITY_HEADERS`     | `false`        | Définissez `true` pour activer les en-têtes de sécurité (CSP, HSTS, etc.) avec helmet (équivaut à `--security-headers`)                                |
+| `STUBIDP_INTERACTION_PATH`     | `/interaction` | Chemin de base des écrans de connexion et de consentement (équivaut à `--interaction-path`)                                                            |
+| `STUBIDP_DISABLE_TELEMETRY`    | `false`        | Définissez `true` pour désactiver la télémétrie (équivaut à `--disable-telemetry`). `DO_NOT_TRACK=1` fonctionne aussi                                  |
+
+## Télémétrie
+
+StubIdP envoie à CerberAuth deux types de données d'utilisation anonymes, désactivées par les mêmes réglages (voir ci-dessous).
+
+### Statistiques d'utilisation de la CLI
+
+Lorsqu'il est démarré depuis la ligne de commande (`stubidp`, `npx stubidp`, l'image Docker ou un binaire autonome), StubIdP signale son exécution à `telemetry.cerberauth.com`, qui la transmet à [Argvio](https://github.com/getargvio). Ce qui est enregistré :
+
+- La version de StubIdP.
+- Les noms des options de ligne de commande que vous avez passées (par exemple `preset`, `skip-prompt`), jamais leurs valeurs.
+- S'il s'est terminé normalement ou sur une erreur d'argument non valide.
+- Le nombre d'options ci-dessus que vous avez définies, sous forme de nombre uniquement (par une option ou une variable `STUBIDP_*`).
+- Les réglages avec lesquels le serveur fonctionne, sous forme de valeurs fixes comme `on`, `off` ou le nom d'un backend : par exemple le stockage, le format du token d'accès, l'enregistrement, l'authentification de clients par attestation, le profil FAPI et le nonce DPoP.
+- Sa durée de fonctionnement et la mémoire et le temps CPU qu'il consomme.
+- Les routes OIDC qu'il sert, sous forme de modèle (par exemple `/reg/{id}`), avec leur résultat et leur durée.
+- Le nombre d'octrois de tokens et d'événements OIDC traités, par type et par résultat.
+- Votre shell et votre émulateur de terminal (dans une liste fixe, par exemple `zsh` ou `vscode`), si la sortie est redirigée vers un tube, et la version de Node.js.
+
+En CI, les noms des options, le nombre de réglages, les informations sur le shell et le terminal et la consommation de ressources sont omis. Les réglages, les routes et les compteurs sont toujours envoyés. Les URL, les chemins de fichiers, les ID de client, les secrets, les URI de redirection, les utilisateurs et les tokens ne sont jamais envoyés. `ARGVIO_DISABLED=1` désactive uniquement cette partie.
+
+### Statistiques des pages
+
+Les pages HTML servies par StubIdP (accueil, connexion, consentement, déconnexion) chargent un petit script [Plausible](https://plausible.io) qui envoie ses données à `a.cerberauth.com`, une instance Plausible gérée par CerberAuth. Il n'utilise pas de cookies et ne collecte aucune donnée personnelle. Les endpoints OIDC eux-mêmes (`/auth`, `/token`, …) ne sont jamais instrumentés.
+
+Ce qui est enregistré :
+
+- Les **pages vues** parmi celles ci-dessus. Les chaînes de requête et les fragments sont supprimés, et l'identifiant d'interaction propre à chaque flux dans `/interaction/:uid` est remplacé par `:id`.
+- Les **clics et envois de formulaires** : `Create Client`, `Discovery Click`, `Login Submit`, `Login Cancel`, `Consent Allow`, `Consent Deny`, `Logout Confirm`, `Logout Cancel`, ainsi que les clics sur les liens sortants.
+
+Les noms d'utilisateur, les ID de client, les scopes et les tokens ne sont jamais envoyés. Rien n'est envoyé lorsque la page est servie depuis `localhost`, et `--skip-prompt` ignore entièrement les pages de connexion et de consentement.
+
+Pour la désactiver, utilisez l'une de ces méthodes :
+
+```bash
+stubidp --disable-telemetry ...
+STUBIDP_DISABLE_TELEMETRY=true stubidp ...
+DO_NOT_TRACK=1 stubidp ...
+```
+
+Lorsqu'elle est désactivée, aucune donnée d'utilisation de la CLI n'est envoyée, la balise du script n'est pas générée et la `Content-Security-Policy` n'autorise plus les connexions à l'hôte de télémétrie. Sur Cloudflare Workers, définissez `STUBIDP_DISABLE_TELEMETRY` à `true` dans `vars`.
+
+Cela est distinct de l'export OpenTelemetry du serveur lui-même (configuré avec `OTEL_EXPORTER_OTLP_ENDPOINT`, les autres variables `OTEL_EXPORTER_OTLP_*`, `OTEL_SERVICE_NAME`, `OTEL_METRIC_EXPORT_INTERVAL` et `OTEL_METRIC_EXPORT_TIMEOUT`), désactivé tant que vous ne configurez pas d'endpoint, et qui envoie ses données à votre collecteur, pas à CerberAuth.
+
+Chaque visiteur peut aussi s'exclure en exécutant `localStorage.plausible_ignore = 'true'` dans la console de son navigateur.
+
+## Base de données
+
+StubIdP prend en charge deux bases de données pour conserver l'état des sessions OIDC.
+
+### En mémoire (par défaut)
+
+Lorsqu'aucune base de données n'est configurée, un stockage en mémoire est utilisé. Les sessions sont perdues au redémarrage, ce qui convient à la plupart des usages en développement local.
+
+### Tables de la base de données
+
+StubIdP ne crée ni ne met à jour ses tables au démarrage : appliquez d'abord à la base de données les migrations SQL du dépôt, c'est-à-dire les fichiers de [`migrations/sqlite/`](https://github.com/cerberauth/stubidp/tree/main/migrations/sqlite) ou de [`migrations/postgresql/`](https://github.com/cerberauth/stubidp/tree/main/migrations/postgresql), dans l'ordre. Par exemple, depuis un clone du dépôt :
+
+```bash
+for migration in migrations/sqlite/*.sql; do sqlite3 stubidp.db < "$migration"; done
+```
+
+Lorsque vous mettez à niveau une base de données existante vers la version 0.8.0, appliquez `0004_add_par_replay_pre_authorized_code.sql`. Elle ajoute les tables des requêtes d'autorisation poussées (PAR), de la détection de rejeu et des codes préautorisés : sans elles, PAR et la détection de rejeu DPoP ou d'attestation échouent avec un StubIdP utilisant une base de données.
+
+### SQLite
+
+```bash
+STUBIDP_DATABASE_DIALECT=sqlite STUBIDP_DATABASE_URL=./stubidp.db stubidp \
+  --redirect-uri http://localhost:8080/callback
+```
+
+### PostgreSQL
+
+```bash
+STUBIDP_DATABASE_DIALECT=postgres \
+STUBIDP_DATABASE_URL=postgresql://user:pass@localhost:5432/stubidp \
+stubidp \
+  --redirect-uri http://localhost:8080/callback
+```
+
+<Aside type="tip">
+  Pour les environnements de CI éphémères, le stockage en mémoire par défaut (sans base de données) est généralement le
+  bon choix.
+</Aside>
+
+## URL de l'émetteur
+
+La valeur de `STUBIDP_ISSUER` est incluse dans les tokens émis sous forme de claim `iss` et doit correspondre à celle que valide votre application.
+
+- **Développement local** : vaut par défaut `http://localhost:8484`, rien à changer.
+- **Cloudflare Workers** : déduite automatiquement de l'URL de la requête entrante, rien à définir.
+- **Domaine personnalisé** : définissez `STUBIDP_ISSUER=https://idp.example.com` pour qu'elle corresponde à votre URL déployée.
+
+## Automatisation et tests E2E
+
+StubIdP propose deux mécanismes pour exécuter des flux d'authentification sans aucune interaction humaine.
+
+### `--skip-prompt` / `STUBIDP_SKIP_PROMPT`
+
+Lorsque cette option est activée, chaque redirection vers l'écran de connexion ou de consentement est approuvée automatiquement, sans affichage. Le navigateur (ou l'outil de test) suit la chaîne de redirections OIDC habituelle et reçoit le code d'autorisation sur l'URI de redirection sans qu'aucune interface soit rendue.
+
+```bash
+STUBIDP_SKIP_PROMPT=true stubidp --redirect-uri http://localhost:3000/callback
+```
+
+### `GET /interaction/:uid/auto`
+
+Un endpoint sans interface, toujours disponible quel que soit `--skip-prompt`. Dirigez le navigateur vers cette URL au lieu de `/interaction/:uid` pour terminer l'étape d'interaction en cours par programme. Utile lorsque vous voulez l'interface par défaut mais devez la contourner dans certains tests.
+
+Si `--interaction-path` / `STUBIDP_INTERACTION_PATH` est définie, cet endpoint se déplace avec elle (par exemple `/auth/:uid/auto`).
+
+### `--default-user` / `STUBIDP_DEFAULT_USER`
+
+Fournissez un objet JSON de claims OIDC standard que StubIdP inclura dans l'ID token et la réponse UserInfo de chaque session authentifiée. Le champ `sub` contrôle l'identifiant du sujet utilisé lors de la connexion automatique avec `--skip-prompt` ; tous les autres champs sont renvoyés tels quels.
+
+```bash
+STUBIDP_DEFAULT_USER='{"sub":"alice","name":"Alice Example","email":"alice@example.com","email_verified":true}' \
+STUBIDP_SKIP_PROMPT=true \
+stubidp --redirect-uri http://localhost:3000/callback
+```
+
+Champs pris en charge : tous les [claims OIDC](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims) standard (`name`, `given_name`, `family_name`, `email`, `email_verified`, `picture`, `locale`, `phone_number`, etc.) ainsi que des claims personnalisés arbitraires.
+
+<Aside type="tip">
+  `--default-user` est aussi utile sans `--skip-prompt`. Tout utilisateur qui se connecte par l'interface recevra ces
+  claims dans ses tokens, quel que soit le nom d'utilisateur saisi.
+</Aside>
+
+### `login_hint` comme sujet
+
+Lorsque `--skip-prompt` est actif et qu'aucun `--default-user` n'est défini, StubIdP exige un paramètre `login_hint` dans la requête d'autorisation. Sa valeur doit être une adresse e-mail valide ou un numéro de téléphone E.164. Elle sert d'identifiant du sujet (`sub`) et renseigne automatiquement le claim `email` ou `phone_number` correspondant.
+
+```bash
+# Authorization request includes: login_hint=alice@example.com
+STUBIDP_SKIP_PROMPT=true stubidp --redirect-uri http://localhost:3000/callback
+# Result: sub = "alice@example.com", email = "alice@example.com"
+```
+
+<Aside type="caution">
+  Si `login_hint` est absent, StubIdP redirige vers le client avec `error=login_required`. S'il ne s'agit ni d'un e-mail
+  valide ni d'un numéro E.164, l'erreur est `invalid_request`. Définissez `--default-user` si vous avez besoin d'une
+  identité fixe sans indication à chaque requête.
+</Aside>
+
+## Format du token d'accès
+
+Par défaut, les tokens d'accès émis par StubIdP sont des chaînes opaques : les claims d'identité (`email`, `profile`, etc.) ne sont
+disponibles que via l'[endpoint UserInfo](/fr/docs/stubidp/reference/endpoints/#userinfo). Certains fournisseurs émettent plutôt des tokens d'accès sous forme
+de JWT portant directement les claims d'identité, que les serveurs de ressources peuvent valider localement sans appel supplémentaire à UserInfo.
+Définissez `--access-token-format jwt` (ou `STUBIDP_ACCESS_TOKEN_FORMAT=jwt`) pour reproduire ce comportement.
+
+```bash
+STUBIDP_ACCESS_TOKEN_FORMAT=jwt stubidp --redirect-uri http://localhost:3000/callback
+```
+
+Le token d'accès obtenu est un JWT signé contenant `sub` ainsi que les claims de `--default-user` (ou ceux renseignés automatiquement
+à partir de `login_hint`), à côté des claims OAuth standard (`scope`, `client_id`, `iss`, `aud`, `exp`, `iat`, `jti`).
+
+<Aside type="tip">
+  Les claims du token d'accès incluent toujours l'ensemble complet des claims d'identité, quel que soit le scope demandé,
+  car cela reproduit ce qu'attendrait un vrai serveur de ressources. Les claims de l'ID token sont contrôlés séparément,
+  voir ci-dessous.
+</Aside>
+
+## Clés de signature
+
+Par défaut, StubIdP génère une nouvelle paire de clés RS256 à chaque démarrage (ES256 avec un [profil FAPI](/fr/docs/stubidp/guides/fapi/)), si bien que les ID tokens émis avant un redémarrage ne sont plus valides (par exemple, `/session/end` échoue avec `could not validate id_token_hint`). Pour conserver une clé stable, générez un document JWKS une seule fois :
+
+```bash
+stubidp-jwks --out jwks.json          # or: npm run jwks:generate -- --out jwks.json
+```
+
+`stubidp-jwks` accepte `--kid <id>` pour définir l'identifiant de la clé et écrit sur la sortie standard lorsque `--out` est omis. Le fichier contient une clé privée : ne le commitez pas.
+
+Fournissez-le ensuite sous forme de fichier ou en ligne, selon ce qui convient à votre environnement :
+
+```bash
+stubidp --jwks-file jwks.json --redirect-uri http://localhost:3000/callback
+# or
+STUBIDP_JWKS="$(cat jwks.json)" stubidp --redirect-uri http://localhost:3000/callback
+```
+
+`--jwks-file` est prioritaire sur `STUBIDP_JWKS`. Sur Cloudflare Workers, stockez le JSON dans le secret `STUBIDP_JWKS` ; voir [Cloudflare Workers](/fr/docs/stubidp/deployment/cloudflare-workers/#clé-de-signature-persistante).
+
+Les secrets des challenges d'attestation, des nonces DPoP et des nonces de credentials sont dérivés des clés de signature : les instances qui doivent accepter les valeurs les unes des autres ont besoin des mêmes clés.
+
+### Signature externe
+
+Lorsque vous intégrez StubIdP comme bibliothèque, la clé privée n'a pas à se trouver dans le processus. Placez une `ExternalSigningKey` dans `jwks.keys` à la place d'une JWK privée, et chaque JWT signé par StubIdP passe par votre code : un KMS, un HSM ou un service de signature distant. La clé publique reste publiée sur l'endpoint JWKS. La signature externe s'active dès qu'une telle clé est présente, et aucune option de la CLI ne lui correspond.
+
+```ts
+import { createApp, ExternalSigningKey } from '@cerberauth/stubidp'
+
+class KmsKey extends ExternalSigningKey {
+  keyObject() {
+    return publicKeyObject // la clé publique, sous forme de KeyObject node:crypto
+  }
+  async sign(data: Uint8Array) {
+    return await kms.sign(data) // signature de `data` avec l'algorithme de la clé
+  }
+}
+
+const key = new KmsKey()
+key.alg = 'RS256'
+
+const app = await createApp({
+  issuer: 'http://localhost:8484',
+  clientId: 'web-app',
+  clientSecret: 'web-app-secret',
+  redirectUri: 'http://localhost:8080/callback',
+  jwks: { keys: [key] },
+})
+app.listen(8484)
+```
+
+## Durée de vie des tokens et des sessions
+
+StubIdP est un serveur factice pour le développement : les valeurs par défaut sont longues (1 heure pour les tokens d'accès et les ID tokens, 14 jours pour les refresh tokens et les
+sessions). Modifiez-les, en secondes, avec `--access-token-ttl`, `--id-token-ttl`, `--refresh-token-ttl` et
+`--session-ttl` (ou les variables `STUBIDP_*_TTL` correspondantes) pour tester l'expiration et le renouvellement dans votre application.
+
+```bash
+STUBIDP_ACCESS_TOKEN_TTL=30 stubidp --redirect-uri http://localhost:3000/callback
+```
+
+Les valeurs doivent être des entiers positifs, sinon StubIdP ne démarre pas.
+
+## Claims de l'ID token
+
+Par défaut (conformément à la spécification), l'ID token ne porte que `sub` : les claims demandés par des scopes autres que `openid` (`email`,
+`profile`, etc.) ne sont renvoyés que par l'[endpoint UserInfo](/fr/docs/stubidp/reference/endpoints/#userinfo). Les vrais IdP se comportent de la même
+façon : une RP utilisant `response_type=code` est censée appeler UserInfo pour obtenir les données de profil. Définissez
+`--id-token-includes-userinfo-claims` (ou `STUBIDP_ID_TOKEN_INCLUDES_USERINFO_CLAIMS=true`) si votre client lit
+les claims directement dans l'ID token et que vous ne voulez pas implémenter d'appel à UserInfo.
+
+```bash
+STUBIDP_ID_TOKEN_INCLUDES_USERINFO_CLAIMS=true \
+STUBIDP_DEFAULT_USER='{"sub":"alice","email":"alice@example.com","email_verified":true}' \
+stubidp --redirect-uri http://localhost:3000/callback
+```

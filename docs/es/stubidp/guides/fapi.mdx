@@ -1,0 +1,57 @@
+---
+title: Perfiles FAPI
+description: Aplica FAPI 2.0 o FAPI 1.0 Advanced en StubIdP para probar clientes de grado financiero sin un banco ni la suite de conformidad.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@/components/docs'
+
+StubIdP puede aplicar un perfil [Financial-grade API](https://openid.net/wg/fapi/) y rechaza las solicitudes que no lo cumplen. Pasa `--fapi-profile 2.0` para el [FAPI 2.0 Security Profile](https://openid.net/specs/fapi-security-profile-2_0-final.html), o `--fapi-profile 1.0-advanced` para [FAPI 1.0 Advanced](https://openid.net/specs/openid-financial-api-part-2-1_0-final.html). `STUBIDP_FAPI_PROFILE` hace lo mismo.
+
+```bash
+npx @cerberauth/stubidp \
+  --fapi-profile 2.0 \
+  --client-jwks-file ./client-jwks.json \
+  --redirect-uri http://localhost:3000/callback
+```
+
+## Qué exige cada perfil
+
+Las reglas se aplican a todos los clientes, ya sea el estático o los registrados mediante `--enable-registration`.
+
+|                             | `2.0`                                                                       | `1.0-advanced`                                                           |
+| --------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Solicitudes de autorización | solo enviadas (PAR)                                                         | request object firmado (JAR) obligatorio, `nonce` o `state` obligatorios |
+| Respuestas de autorización  | `code`, con `iss`                                                           | `code` con JARM (`response_mode=jwt`), o `code id_token` con `s_hash`    |
+| PKCE                        | `S256` obligatorio                                                          | `S256` obligatorio en las solicitudes enviadas                           |
+| Autenticación del cliente   | `private_key_jwt`, o TLS mutuo con `--enable-mtls`                          | `private_key_jwt` o TLS mutuo                                            |
+| Tokens de acceso            | vinculados con DPoP de forma predeterminada, o al certificado con TLS mutuo | vinculados al certificado del cliente                                    |
+| Firmas                      | PS256, ES256 o EdDSA                                                        | PS256, ES256 o EdDSA                                                     |
+
+Con `1.0-advanced` se activan JAR, JARM y [TLS mutuo](/es/docs/stubidp/guides/client-authentication/#tls-mutuo), así que un proxy tiene que reenviar el certificado del cliente.
+
+El flujo de dispositivo está desactivado. Los clientes que se registran con un secreto de cliente, sin autenticación o con otro algoritmo de firma reciben `invalid_client_metadata`. Los que no lo indican reciben `private_key_jwt` y tokens de acceso vinculados al emisor de la solicitud.
+
+## Cliente estático
+
+El cliente estático no puede usar un secreto ni `none`: se autentica con `private_key_jwt` y necesita sus claves públicas, desde `--client-jwks`, `--client-jwks-file` o `--client-jwks-uri`. StubIdP no arranca sin ellas. El secreto de cliente se ignora, aunque la tabla de arranque siga imprimiendo uno.
+
+Para autenticarlo con un certificado, define `--client-auth-method self_signed_tls_client_auth`, pon el certificado en el `x5c` de las claves y activa TLS mutuo.
+
+## Claves de firma
+
+StubIdP genera una clave ES256 cuando no le das ninguna. Las claves de `--jwks-file` o `STUBIDP_JWKS` deben usar PS256, ES256 o EdDSA; en caso contrario, StubIdP no arranca.
+
+<Aside type="caution">
+  `stubidp-jwks` genera claves RS256, que los perfiles rechazan. Para mantener estable la clave de firma con un perfil
+  FAPI, proporciona tu propia clave PS256, ES256 o EdDSA.
+</Aside>
+
+## Nonces DPoP
+
+`--dpop-nonce` (`STUBIDP_DPOP_NONCE`) hace que StubIdP exija en las pruebas DPoP un nonce proporcionado por el servidor, algo que FAPI 2.0 permite. Una solicitud sin él recibe el error `use_dpop_nonce` y el nonce en la cabecera `DPoP-Nonce`. La opción también funciona sin perfil.
+
+## Qué no cubre
+
+No está implementado FAPI 1.0 Message Signing, ni las comprobaciones de la suite de conformidad que atañen al cliente o a TLS, como los conjuntos de cifrado y las cadenas de certificados. Un perfil FAPI no se puede combinar con la autenticación de clientes basada en atestación.

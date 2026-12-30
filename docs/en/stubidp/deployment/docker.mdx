@@ -95,7 +95,7 @@ All [configuration](/docs/stubidp/configuration/) options are available as envir
 
 ## Persistent storage
 
-By default StubIdP uses an in-memory store that is wiped on restart. To persist sessions and tokens across restarts, mount a volume and use SQLite:
+By default StubIdP uses an in-memory store that is wiped on restart. To persist sessions and tokens across restarts, mount a volume and use SQLite. StubIdP does not create the tables, so [prepare the database](/docs/stubidp/configuration/#database-tables) first:
 
 ```bash
 docker run --rm \

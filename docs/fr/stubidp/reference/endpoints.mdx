@@ -1,0 +1,327 @@
+---
+title: Endpoints OIDC
+description: Référence de tous les endpoints OpenID Connect exposés par StubIdP.
+---
+
+import { Aside } from '@/components/docs'
+
+StubIdP expose un ensemble standard d'endpoints OpenID Connect. Le chemin de base dépend de l'environnement d'exécution :
+
+| Environnement      | URL de base                    |
+| ------------------ | ------------------------------ |
+| CLI Node.js        | `http://localhost:8484`        |
+| Cloudflare Workers | `https://<worker>.workers.dev` |
+
+## Découverte
+
+```
+GET {base}/.well-known/openid-configuration
+```
+
+Renvoie le document standard de métadonnées du fournisseur OIDC, avec les URL de tous les endpoints, les scopes pris en charge, les types de réponse et les algorithmes de signature.
+
+## Autorisation
+
+```
+GET {base}/auth
+```
+
+Lance le flux de code d'autorisation. Paramètres de requête OIDC standard :
+
+| Paramètre       | Obligatoire | Description                                                         |
+| --------------- | ----------- | ------------------------------------------------------------------- |
+| `client_id`     | Oui         | Doit correspondre au client ID configuré                            |
+| `redirect_uri`  | Oui         | Doit correspondre à l'URI de redirection configurée                 |
+| `response_type` | Oui         | `code`, ou `code id_token` avec FAPI 1.0 Advanced                   |
+| `scope`         | Oui         | Scopes séparés par des espaces (par exemple `openid profile email`) |
+| `state`         | Recommandé  | Valeur opaque pour la protection contre le CSRF                     |
+| `nonce`         | Recommandé  | Valeur empêchant les attaques par rejeu                             |
+| `request`       | Facultatif  | JWT-Secured Authorization Request (JAR, RFC 9101)                   |
+| `response_mode` | Facultatif  | `query`, `fragment`, `form_post` ou un mode à activer               |
+
+`--enable-jarm` ajoute les modes de réponse `jwt`, `query.jwt`, `fragment.jwt` et `form_post.jwt`, et `--enable-web-message` ajoute `web_message`. Un [profil FAPI](/fr/docs/stubidp/guides/fapi/) restreint les requêtes acceptées.
+
+### Mode de réponse Web Message
+
+Avec `--enable-web-message`, `response_mode=web_message` remet la réponse d'autorisation à la fenêtre qui a ouvert la page, ou à sa fenêtre parente, avec `postMessage` au lieu d'une redirection ([draft-sakimura-oauth-wmrm](https://datatracker.ietf.org/doc/draft-sakimura-oauth-wmrm/) 01, mode simple). Le message est `{ type: 'authorization_response', response }` et sa cible est l'origine de la `redirect_uri` de la requête. Le mode relay n'est pas pris en charge. Lorsque les en-têtes de sécurité sont activés, StubIdP retire l'en-tête `Cross-Origin-Opener-Policy` pour que la fenêtre popup conserve la référence à la fenêtre qui l'a ouverte.
+
+## Requête d'autorisation poussée (PAR)
+
+```
+POST {base}/request
+```
+
+Reçoit les paramètres d'autorisation dans une requête encodée comme un formulaire et authentifiée en tant que client ([RFC 9126](https://www.rfc-editor.org/rfc/rfc9126)), et renvoie un `request_uri` à passer à `/auth` avec `client_id`. Le profil FAPI 2.0 n'accepte que les requêtes d'autorisation poussées de cette façon.
+
+## Token
+
+```
+POST {base}/token
+```
+
+Échange un octroi contre des tokens. Prend en charge les types d'octroi `authorization_code`, `refresh_token`, `client_credentials` et `urn:ietf:params:oauth:grant-type:device_code`. `--enable-ciba` ajoute `urn:openid:params:grant-type:ciba`, et `--enable-openid4vci` ajoute `urn:ietf:params:oauth:grant-type:pre-authorized_code`. Avec un [profil FAPI](/fr/docs/stubidp/guides/fapi/), le flux device est désactivé et le client statique ne reçoit pas l'octroi `client_credentials`.
+
+Le client statique s'authentifie par défaut avec `client_secret_basic`. Voir [authentification des clients](/fr/docs/stubidp/guides/client-authentication/) pour les autres méthodes, dont TLS mutuel et l'attestation.
+
+Corps de la requête (encodé comme un formulaire), pour `authorization_code` :
+
+| Champ           | Description                                                      |
+| --------------- | ---------------------------------------------------------------- |
+| `grant_type`    | `authorization_code`                                             |
+| `code`          | Code d'autorisation reçu dans le callback                        |
+| `redirect_uri`  | Doit correspondre à celle de la requête d'autorisation d'origine |
+| `client_id`     | ID de client                                                     |
+| `client_secret` | Secret client                                                    |
+
+La réponse contient `access_token`, `id_token` et, éventuellement, `refresh_token` lorsque `offline_access` est demandé.
+`access_token` est opaque par défaut ; définissez [`--access-token-format jwt`](/fr/docs/stubidp/configuration/#format-du-token-daccès) pour l'émettre sous forme de JWT signé portant les claims d'identité.
+`id_token` ne porte que `sub` par défaut (conformément à la spécification) ; définissez [`--id-token-includes-userinfo-claims`](/fr/docs/stubidp/configuration/#claims-de-lid-token) pour y inclure directement les claims `email`, `profile`, etc.
+
+Avec `--access-token-format jwt`, `--rar-types` ou `--enable-openid4vci`, un octroi peut inclure un paramètre `resource` (une URI) pour demander une audience de token. La valeur est renvoyée dans le claim `aud` du token d'accès émis (visible avec l'[introspection de token](#introspection-de-token) ou en décodant un token d'accès JWT). Avec des tokens d'accès JWT ou RAR, l'audience par défaut est l'URL de l'émetteur.
+
+### Octroi client credentials
+
+```
+POST {base}/token
+```
+
+Émission de tokens de machine à machine, sans interaction d'un utilisateur final. Corps de la requête (encodé comme un formulaire) :
+
+| Champ           | Description                    |
+| --------------- | ------------------------------ |
+| `grant_type`    | `client_credentials`           |
+| `client_id`     | ID de client                   |
+| `client_secret` | Secret client                  |
+| `resource`      | Audience du token, facultative |
+
+Renvoie un `access_token` limité au client (sans `id_token` ni `refresh_token`).
+
+## Autorisation d'appareil
+
+```
+POST {base}/device/auth
+```
+
+Démarre l'OAuth 2.0 Device Authorization Grant ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) pour les appareils aux capacités de saisie limitées. Il est désactivé avec un [profil FAPI](/fr/docs/stubidp/guides/fapi/). Corps de la requête (encodé comme un formulaire) :
+
+| Champ       | Description                    |
+| ----------- | ------------------------------ |
+| `client_id` | ID de client                   |
+| `scope`     | Scopes séparés par des espaces |
+
+Renvoie `device_code`, `user_code`, `verification_uri`, `verification_uri_complete` et `expires_in`. L'utilisateur final visite `verification_uri` (ou `verification_uri_complete`) pour approuver la requête avec les écrans de connexion et de consentement de StubIdP, pendant que l'appareil interroge `POST {base}/token` avec `grant_type=urn:ietf:params:oauth:grant-type:device_code` et le `device_code` jusqu'à recevoir les tokens.
+
+## Authentification backchannel (CIBA)
+
+```
+POST {base}/backchannel
+```
+
+Disponible avec `--enable-ciba`. Un client demande l'authentification d'un utilisateur ([OpenID Connect CIBA](https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html), mode poll), puis interroge `/token` avec le `auth_req_id` renvoyé. Le `login_hint` ou `login_hint_token` de la requête désigne l'utilisateur. Il n'y a pas de véritable appareil d'authentification : StubIdP approuve la requête de lui-même, et l'interrogation suivante renvoie donc les tokens.
+
+```bash
+curl -u "$CLIENT_ID:$CLIENT_SECRET" http://localhost:8484/backchannel \
+  -d scope=openid -d login_hint=jane@example.com
+
+curl -u "$CLIENT_ID:$CLIENT_SECRET" http://localhost:8484/token \
+  -d grant_type=urn:openid:params:grant-type:ciba -d auth_req_id=<auth_req_id>
+```
+
+Pour tester la façon dont votre client gère `authorization_pending`, faites attendre l'appareil simulé avec `--ciba-approval-delay 10` (secondes). Ce délai repose sur un minuteur : il est donc prévu pour le serveur Node.js plutôt que pour le Worker Cloudflare.
+
+Le client statique reçoit le type d'octroi CIBA et le mode de remise `poll` lorsqu'il possède un secret client ; un client public ne peut pas utiliser CIBA. Les clients enregistrés dynamiquement demandent les deux dans leurs métadonnées. Les modes ping et push ne sont pas pris en charge.
+
+## Challenge
+
+```
+POST {base}/challenge
+```
+
+Disponible avec l'[authentification de clients par attestation](/fr/docs/stubidp/guides/client-authentication/#authentification-de-clients-par-attestation) ou [OpenID4VCI](/fr/docs/stubidp/guides/verifiable-credentials/). Renvoie le challenge que doit porter la preuve de possession d'une attestation de client, ou le `c_nonce` qu'un wallet place dans sa preuve de credential.
+
+## Credentials vérifiables
+
+Disponible avec `--enable-openid4vci`. Voir [Credentials vérifiables](/fr/docs/stubidp/guides/verifiable-credentials/).
+
+| Endpoint                                          | Description                                         |
+| ------------------------------------------------- | --------------------------------------------------- |
+| `GET {base}/.well-known/openid-credential-issuer` | Métadonnées de l'émetteur de credentials            |
+| `POST {base}/credential`                          | Émet les credentials autorisés par le token d'accès |
+| `POST {base}/credential-offer`                    | Crée une Credential Offer (code préautorisé)        |
+
+## Révocation de token
+
+```
+POST {base}/token/revocation
+```
+
+Révoque un token d'accès ou un refresh token ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)). Corps de la requête (encodé comme un formulaire) :
+
+| Champ           | Description         |
+| --------------- | ------------------- |
+| `token`         | Le token à révoquer |
+| `client_id`     | ID de client        |
+| `client_secret` | Secret client       |
+
+Renvoie toujours `200 OK`, que le token ait existé ou non.
+
+## Introspection de token
+
+```
+POST {base}/token/introspection
+```
+
+Renvoie des métadonnées sur un token ([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662)). Corps de la requête (encodé comme un formulaire) :
+
+| Champ           | Description          |
+| --------------- | -------------------- |
+| `token`         | Le token à inspecter |
+| `client_id`     | ID de client         |
+| `client_secret` | Secret client        |
+
+Lorsque le token est valide, la réponse contient `active: true` avec des claims tels que `client_id`, `exp`, `iat`, `aud` et `scope` ; sinon, `{ "active": false }`.
+
+## UserInfo
+
+```
+GET {base}/me
+```
+
+Renvoie les claims de l'utilisateur authentifié. Nécessite un token d'accès `Bearer` valide dans l'en-tête `Authorization`.
+
+## JWKS
+
+```
+GET {base}/jwks
+```
+
+Renvoie le JSON Web Key Set utilisé pour vérifier les signatures des tokens. Utilisez cet endpoint dans votre application pour la découverte automatique des clés.
+
+## Fin de session
+
+```
+GET {base}/session/end
+```
+
+Lance la déconnexion initiée par la RP ([OpenID Connect RP-Initiated Logout 1.0](https://openid.net/specs/openid-connect-rpinitiated-1_0.html)).
+
+| Paramètre                  | Description                                                                                                                                               |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id_token_hint`            | ID token émis précédemment. Sert à identifier la session à fermer.                                                                                        |
+| `post_logout_redirect_uri` | URI de redirection après la déconnexion. Doit correspondre à la valeur configurée avec `--post-logout-redirect-uri` / `STUBIDP_POST_LOGOUT_REDIRECT_URI`. |
+| `state`                    | Valeur opaque renvoyée au client dans la redirection après déconnexion.                                                                                   |
+
+Lorsque `--skip-prompt` est activé, StubIdP approuve automatiquement la déconnexion sans page de confirmation et envoie immédiatement les notifications de back-channel logout avant de détruire la session.
+
+### Déconnexion back-channel
+
+StubIdP prend en charge [OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html). Lorsqu'une session se termine, chaque client disposant d'une `backchannel_logout_uri` reçoit un `POST` avec un `logout_token` signé portant `sub`, `sid` et l'événement de back-channel logout.
+
+Définissez l'URI du client statique avec `--backchannel-logout-uri` / `STUBIDP_BACKCHANNEL_LOGOUT_URI` ; elle peut pointer vers `localhost`. Les clients enregistrés dynamiquement envoient `backchannel_logout_uri` dans leur requête d'enregistrement. Leur URI doit se résoudre en une adresse publique, car les requêtes sortantes vers localhost et les réseaux privés sont bloquées pour éviter les attaques SSRF.
+
+## Enregistrement dynamique de clients
+
+Ces endpoints ne sont disponibles que lorsque StubIdP est démarré avec `--enable-registration`.
+
+### Enregistrer un client (RFC 7591)
+
+```
+POST {base}/reg
+```
+
+Enregistre un nouveau client. Lorsque `--registration-initial-access-token` est définie, la requête doit inclure `Authorization: Bearer <token>`.
+
+Corps de la requête (JSON) :
+
+| Champ            | Obligatoire | Description                               |
+| ---------------- | ----------- | ----------------------------------------- |
+| `redirect_uris`  | Oui         | Tableau des URI de redirection autorisées |
+| `client_name`    | Non         | Nom lisible du client                     |
+| `grant_types`    | Non         | Par défaut, `["authorization_code"]`      |
+| `response_types` | Non         | Par défaut, `["code"]`                    |
+
+La réponse contient `client_id`, `client_secret`, `registration_client_uri` et `registration_access_token`.
+
+### Lire la configuration d'un client (RFC 7592)
+
+```
+GET {base}/reg/{client_id}
+```
+
+Renvoie les métadonnées d'enregistrement actuelles du client. Requiert `Authorization: Bearer <registration_access_token>`.
+
+### Mettre à jour la configuration d'un client (RFC 7592)
+
+```
+PUT {base}/reg/{client_id}
+```
+
+Remplace les métadonnées d'enregistrement du client. L'objet client complet doit être fourni (pas une modification partielle). Requiert `Authorization: Bearer <registration_access_token>`.
+
+### Supprimer un client (RFC 7592)
+
+```
+DELETE {base}/reg/{client_id}
+```
+
+Supprime l'enregistrement du client. Requiert `Authorization: Bearer <registration_access_token>`.
+
+## État du service
+
+Ces endpoints ne font pas partie de la spécification OIDC et sont servis à la racine quel que soit l'environnement d'exécution.
+
+### Liveness
+
+```
+GET /healthz
+```
+
+Renvoie toujours `200 OK` tant que le processus du serveur fonctionne. Utilisez-le pour les sondes de liveness.
+
+```json
+{ "status": "ok" }
+```
+
+### Readiness
+
+```
+GET /readyz
+```
+
+Renvoie `200 OK` lorsque StubIdP est prêt à traiter du trafic, ou `503 Service Unavailable` si une vérification échoue. Utilisez-le pour les sondes de readiness.
+
+Vérifications :
+
+| Vérification | Toujours présente        | Description                                    |
+| ------------ | ------------------------ | ---------------------------------------------- |
+| `oidc`       | Oui                      | Fournisseur OIDC initialisé et émetteur défini |
+| `db`         | Si une BD est configurée | Base de données joignable avec `SELECT 1`      |
+
+Exemple de réponse (tout va bien) :
+
+```json
+{
+  "status": "ok",
+  "checks": {
+    "oidc": { "status": "ok" },
+    "db": { "status": "ok" }
+  }
+}
+```
+
+Exemple de réponse (base de données injoignable) :
+
+```json
+{
+  "status": "error",
+  "checks": {
+    "oidc": { "status": "ok" },
+    "db": { "status": "error", "error": "Connection refused" }
+  }
+}
+```
+
+<Aside type="note">
+  StubIdP utilise des écrans d'interaction intégrés pour la connexion et le consentement. Contrairement aux fournisseurs
+  OIDC de production, il n'y a pas de service d'interaction séparé à configurer.
+</Aside>

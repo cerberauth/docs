@@ -1,0 +1,113 @@
+---
+title: Cloudflare Workers
+description: Déployez StubIdP comme serveur OIDC distribué dans le monde entier sur Cloudflare Workers avec un stockage persistant D1.
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside, Tabs, TabItem } from '@/components/docs'
+
+Déployez StubIdP comme Worker Cloudflare pour obtenir un serveur OIDC distribué dans le monde entier, sans maintenance et avec un stockage persistant D1.
+
+<Aside type="note">
+  Sur Cloudflare Workers, les endpoints OIDC sont montés à la racine (`/`).
+
+URL de découverte : `https://<worker>.workers.dev/.well-known/openid-configuration`
+
+</Aside>
+
+## Déploiement
+
+<Tabs>
+  <TabItem label="Déploiement en un clic">
+
+Cliquez sur le bouton ci-dessous. Cloudflare forkera le dépôt, créera une base de données D1 et déploiera le Worker automatiquement.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/cerberauth/stubidp)
+
+Après le déploiement, remplacez les identifiants de client par défaut dans le tableau de bord Cloudflare, sous **Workers & Pages → stubidp → Settings → Variables** :
+
+| Variable                           | Description                                                                                                |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `STUBIDP_CLIENT_ID`                | ID de client OAuth 2.0                                                                                     |
+| `STUBIDP_CLIENT_SECRET`            | Secret client OAuth 2.0                                                                                    |
+| `STUBIDP_REDIRECT_URI`             | URI de redirection autorisée                                                                               |
+| `STUBIDP_POST_LOGOUT_REDIRECT_URI` | _(Facultatif)_ URI de redirection autorisée après déconnexion                                              |
+| `STUBIDP_ISSUER`                   | _(Facultatif)_ Remplace l'URL de l'émetteur ; détectée automatiquement depuis l'URL de la requête si omise |
+
+  </TabItem>
+  <TabItem label="CLI manuelle">
+
+Le fichier `wrangler.json` du dépôt contient la configuration de l'instance exploitée par CerberAuth. Avant de déployer la vôtre, supprimez `routes`, mettez `workers_dev` à `true`, et supprimez ou modifiez `STUBIDP_ISSUER` dans `vars`. Il met aussi `STUBIDP_ENABLE_REGISTRATION` à `true` : n'importe qui peut donc enregistrer un client tant que vous ne le changez pas.
+
+<Steps>
+
+1. Créez la base de données D1 et notez le `database_id` renvoyé :
+
+   ```bash
+   npx wrangler d1 create stubidp-db
+   ```
+
+2. Mettez à jour `wrangler.json` avec le vrai `database_id`, puis appliquez les migrations :
+
+   ```bash
+   npx wrangler d1 migrations apply stubidp-db --remote
+   ```
+
+3. Déployez le Worker :
+
+   ```bash
+   npm run worker:deploy
+   ```
+
+</Steps>
+
+  </TabItem>
+</Tabs>
+
+## Clé de signature persistante
+
+Sans clé configurée, StubIdP en génère une aléatoire, et sur Workers cela se produit à chaque démarrage d'un isolate. Après un redémarrage ou un nouveau déploiement, les tokens émis auparavant ne sont plus valides et `/session/end` échoue avec `could not validate id_token_hint`. Générez une clé une seule fois et stockez-la comme secret :
+
+```bash
+npm run jwks:generate -- --out jwks.json
+npx wrangler secret put STUBIDP_JWKS < jwks.json
+```
+
+Le fichier contient une clé privée : ne le commitez pas. Les utilisateurs doivent se reconnecter après un changement de clé.
+
+Avec l'[authentification de clients par attestation](/fr/docs/stubidp/guides/client-authentication/#authentification-de-clients-par-attestation) ou [OpenID4VCI](/fr/docs/stubidp/guides/verifiable-credentials/), définissez aussi ce secret : les challenges et les nonces sont dérivés des clés de signature, et des isolates ayant des clés différentes n'acceptent pas ceux des autres.
+
+## Mise à niveau
+
+Lors d'une mise à niveau, appliquez les nouvelles migrations à votre base de données D1 :
+
+```bash
+npm run worker:migrate:remote
+```
+
+StubIdP 0.8.0 ajoute des tables pour les requêtes d'autorisation poussées (PAR), la détection de rejeu et les codes préautorisés. PAR et la détection de rejeu DPoP ou d'attestation échouent sans elles.
+
+## Limitation de débit
+
+Le Worker limite chaque IP cliente avec le binding de limitation de débit de Cloudflare déclaré sous `ratelimits` dans `wrangler.json` : 100 requêtes par 60 secondes, comptées par emplacement Cloudflare. Les requêtes au-delà de la limite reçoivent `429 Too Many Requests` avec `Retry-After: 60`. Le document de découverte, le JWKS, `/healthz` et `/readyz` ne sont pas limités.
+
+Modifiez le `limit` du binding pour l'adapter à vos tests, ou définissez `STUBIDP_RATE_LIMIT_DISABLED` à `true` dans `vars` pour désactiver le limiteur. `STUBIDP_RATE_LIMIT_MAX` et `STUBIDP_RATE_LIMIT_WINDOW_MS` ne s'appliquent qu'au serveur Node.js.
+
+## Observabilité
+
+`wrangler.json` active Workers Logs pour toutes les requêtes et les traces pour 10 % d'entre elles, dans votre compte Cloudflare. Modifiez les réglages `observability` pour échantillonner moins ou les désactiver.
+
+## Enregistrements expirés
+
+Un cron trigger de `wrangler.json` s'exécute toutes les heures et supprime de D1 les sessions, interactions, codes et tokens expirés.
+
+## Développement local
+
+```bash
+cp .dev.vars .dev.vars.local   # optional: override vars locally
+npm run worker:migrate:local
+npm run worker:dev             # runs at http://localhost:8787
+```
+
+URL de découverte en développement local : `http://localhost:8787/.well-known/openid-configuration`

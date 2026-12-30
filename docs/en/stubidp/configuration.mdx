@@ -9,46 +9,61 @@ import { Aside } from '@/components/docs'
 
 ## CLI flags
 
-| Flag                                     | Required | Description                                                                                                                                                  |
-| ---------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--client-id`                            | No       | OAuth 2.0 client ID your application will use. Auto-generated (e.g. `brave-falcon-3a9f12`) when omitted.                                                     |
-| `--client-secret`                        | No       | OAuth 2.0 client secret your application will use. Auto-generated (43-char random secret) when omitted.                                                      |
-| `--public-client`                        | No       | Configure as public client (no `client_secret`, `token_endpoint_auth_method=none`). For SPAs and native apps.                                                |
-| `--redirect-uri`                         | No\*     | Redirect URI registered for your client. Required unless `STUBIDP_REDIRECT_URI` is set.                                                                      |
-| `--jwks-file`                            | No       | Path to a JWKS JSON file. A key pair is auto-generated when omitted. See [Signing keys](#signing-keys).                                                      |
-| `--skip-prompt`                          | No       | Skip login and consent UI and auto-approve every interaction. Intended for E2E tests and automation.                                                         |
-| `--default-user`                         | No       | JSON object of OIDC claims returned for every authenticated user (e.g. `'{"sub":"alice","email":"alice@example.com"}'`).                                     |
-| `--rate-limit-window-ms`                 | No       | Rate limit time window in milliseconds. Default: `900000` (15 min).                                                                                          |
-| `--rate-limit-max`                       | No       | Max requests per IP per window. Default: `100`.                                                                                                              |
-| `--rate-limit-disabled`                  | No       | Disable rate limiting entirely.                                                                                                                              |
-| `--enable-registration`                  | No       | Enable dynamic client registration (RFC 7591) and management (RFC 7592) via `/reg`.                                                                          |
-| `--registration-initial-access-token`    | No       | Bearer token required to call `POST /reg`. Omit for open registration.                                                                                       |
-| `--trust-proxy`                          | No       | Trust reverse proxy headers (`X-Forwarded-*`). Enable when running behind a reverse proxy or load balancer.                                                  |
-| `--https-redirect`                       | No       | Redirect HTTP requests to HTTPS and enable CSP `upgrade-insecure-requests`. Enable in production behind TLS termination.                                     |
-| `--security-headers`                     | No       | Enable security headers (CSP, HSTS, etc.) via helmet. Enable when deployed; omit for local development.                                                      |
-| `--scopes`                               | No       | Comma-separated list of supported OIDC scopes. Default: `openid,offline_access,email,profile,phone,address`.                                                 |
-| `--claims`                               | No       | JSON object mapping scope names to claim arrays. Overrides auto-derived claims (e.g. `'{"openid":["sub"],"email":["email"]}'`).                              |
-| `--access-token-format`                  | No       | Access token format: `opaque` (default) or `jwt`. JWT access tokens carry identity claims (`sub`, `email`, etc.).                                            |
-| `--access-token-ttl`                     | No       | Access token lifetime in seconds (also applies to client credentials tokens). Default: `3600`.                                                               |
-| `--id-token-ttl`                         | No       | ID token lifetime in seconds. Default: `3600`.                                                                                                               |
-| `--refresh-token-ttl`                    | No       | Refresh token lifetime in seconds (14 days). Default: `1209600`.                                                                                             |
-| `--session-ttl`                          | No       | Login session lifetime in seconds (14 days). Default: `1209600`.                                                                                             |
-| `--id-token-includes-userinfo-claims`    | No       | Include email/profile/etc. claims directly in the ID token instead of requiring a separate `/me` call. Default: `false` (spec-compliant).                    |
-| `--enable-jar`                           | No       | Enable JWT-Secured Authorization Request (JAR, RFC 9101) — accepts the `request` parameter on `/auth`.                                                       |
-| `--rar-types`                            | No       | Comma-separated authorization details types accepted for Rich Authorization Requests (RFC 9396). Setting it enables RAR.                                     |
-| `--enable-jarm`                          | No       | Enable JWT Secured Authorization Response Mode (JARM) — accepts `response_mode=jwt`, `query.jwt`, `fragment.jwt` and `form_post.jwt`.                        |
-| `--enable-jwe`                           | No       | Enable JWE encryption (RFC 7516) for ID Token, UserInfo and introspection responses. Implied by the `--*-encrypted-response-alg` options.                    |
-| `--id-token-encrypted-response-alg`      | No       | Algorithm (e.g. `RSA-OAEP`, `ECDH-ES`) used to encrypt ID Tokens for the static client. Needs `--client-jwks` or `--client-jwks-uri` with an encryption key. |
-| `--userinfo-encrypted-response-alg`      | No       | Algorithm used to encrypt UserInfo responses for the static client. Requires `--enable-jwt-userinfo`.                                                        |
-| `--introspection-encrypted-response-alg` | No       | Algorithm used to encrypt introspection responses for the static client. Requires `--enable-jwt-introspection`.                                              |
-| `--request-object-signing-alg`           | No       | Signing algorithm used for Request Objects on the static client (e.g. `RS256`, `HS256`). Requires `--enable-jar`.                                            |
-| `--require-signed-request-object`        | No       | Require authorization requests to use signed Request Objects (RFC 9101). Requires `--enable-jar`.                                                            |
-| `--client-jwks`                          | No       | Inline JWKS JSON document for the static client public keys (e.g. to verify asymmetric JAR request objects).                                                 |
-| `--client-jwks-file`                     | No       | Path to a JWKS JSON file for the static client public keys.                                                                                                  |
-| `--client-jwks-uri`                      | No       | URL pointing to the JWKS document for the static client public keys.                                                                                         |
-| `--backchannel-logout-uri`               | No       | OIDC Back-Channel Logout URI of the static client. See [Back-channel logout](/docs/stubidp/reference/endpoints/#back-channel-logout).                                     |
-| `--interaction-path`                     | No       | Base path for the login/consent UI. Default: `/interaction`.                                                                                                 |
-| `--disable-telemetry`                    | No       | Disable CLI usage analytics and the Plausible script on the HTML pages. Also disabled by `DO_NOT_TRACK=1`. See [Telemetry](#telemetry).                      |
+| Flag                                     | Required | Description                                                                                                                                                                                      |
+| ---------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--client-id`                            | No       | OAuth 2.0 client ID your application will use. Auto-generated (e.g. `brave-falcon-3a9f12`) when omitted.                                                                                         |
+| `--client-secret`                        | No       | OAuth 2.0 client secret your application will use. Auto-generated (43-char random secret) when omitted. Not used when `--client-auth-method` picks a method without a secret.                    |
+| `--public-client`                        | No       | Configure as public client (no `client_secret`, `token_endpoint_auth_method=none`). For SPAs and native apps.                                                                                    |
+| `--redirect-uri`                         | No\*     | Redirect URI registered for your client. Required unless `STUBIDP_REDIRECT_URI` is set.                                                                                                          |
+| `--jwks-file`                            | No       | Path to a JWKS JSON file. A key pair is auto-generated when omitted. See [Signing keys](#signing-keys).                                                                                          |
+| `--skip-prompt`                          | No       | Skip login and consent UI and auto-approve every interaction. Intended for E2E tests and automation.                                                                                             |
+| `--default-user`                         | No       | JSON object of OIDC claims returned for every authenticated user (e.g. `'{"sub":"alice","email":"alice@example.com"}'`).                                                                         |
+| `--rate-limit-window-ms`                 | No       | Rate limit time window in milliseconds. Default: `900000` (15 min).                                                                                                                              |
+| `--rate-limit-max`                       | No       | Max requests per IP per window. Default: `100`.                                                                                                                                                  |
+| `--rate-limit-disabled`                  | No       | Disable rate limiting entirely. The Cloudflare Worker uses [its own limiter](/docs/stubidp/deployment/cloudflare-workers/#rate-limiting).                                                        |
+| `--enable-registration`                  | No       | Enable dynamic client registration (RFC 7591) and management (RFC 7592) via `/reg`.                                                                                                              |
+| `--registration-initial-access-token`    | No       | Bearer token required to call `POST /reg`. Omit for open registration.                                                                                                                           |
+| `--trust-proxy`                          | No       | Trust reverse proxy headers (`X-Forwarded-*`). Enable when running behind a reverse proxy or load balancer.                                                                                      |
+| `--https-redirect`                       | No       | Redirect HTTP requests to HTTPS and enable CSP `upgrade-insecure-requests`. Enable in production behind TLS termination.                                                                         |
+| `--security-headers`                     | No       | Enable security headers (CSP, HSTS, etc.) via helmet. Enable when deployed; omit for local development.                                                                                          |
+| `--scopes`                               | No       | Comma-separated list of supported OIDC scopes. Default: `openid,offline_access,email,profile,phone,address`.                                                                                     |
+| `--claims`                               | No       | JSON object mapping scope names to claim arrays. Overrides auto-derived claims (e.g. `'{"openid":["sub"],"email":["email"]}'`).                                                                  |
+| `--access-token-format`                  | No       | Access token format: `opaque` (default) or `jwt`. JWT access tokens carry identity claims (`sub`, `email`, etc.).                                                                                |
+| `--access-token-ttl`                     | No       | Access token lifetime in seconds (also applies to client credentials tokens). Default: `3600`.                                                                                                   |
+| `--id-token-ttl`                         | No       | ID token lifetime in seconds. Default: `3600`.                                                                                                                                                   |
+| `--refresh-token-ttl`                    | No       | Refresh token lifetime in seconds (14 days). Default: `1209600`.                                                                                                                                 |
+| `--session-ttl`                          | No       | Login session lifetime in seconds (14 days). Default: `1209600`.                                                                                                                                 |
+| `--id-token-includes-userinfo-claims`    | No       | Include email/profile/etc. claims directly in the ID token instead of requiring a separate `/me` call. Default: `false` (spec-compliant).                                                        |
+| `--enable-jar`                           | No       | Enable JWT-Secured Authorization Request (JAR, RFC 9101) — accepts the `request` parameter on `/auth`.                                                                                           |
+| `--rar-types`                            | No       | Comma-separated authorization details types accepted for Rich Authorization Requests (RFC 9396). Setting it enables RAR.                                                                         |
+| `--enable-jarm`                          | No       | Enable JWT Secured Authorization Response Mode (JARM) — accepts `response_mode=jwt`, `query.jwt`, `fragment.jwt` and `form_post.jwt`.                                                            |
+| `--enable-web-message`                   | No       | Enable the OAuth 2.0 Web Message Response Mode: accepts `response_mode=web_message`. See [Authorization](/docs/stubidp/reference/endpoints/#web-message-response-mode).                          |
+| `--enable-rp-metadata-choices`           | No       | Enable Relying Party Metadata Choices 1.0 for registering clients. See [Metadata choices](/docs/stubidp/guides/dynamic-client-registration/#metadata-choices).                                   |
+| `--enable-mtls`                          | No       | Enable Mutual TLS client authentication and certificate-bound access tokens (RFC 8705). See [Mutual TLS](/docs/stubidp/guides/client-authentication/#mutual-tls).                                |
+| `--mtls-cert-header`                     | No       | Header in which the TLS-terminating proxy forwards the client certificate. Default: `x-ssl-client-cert`. Requires `--enable-mtls`.                                                               |
+| `--mtls-bound-access-tokens`             | No       | Bind the access tokens of the static client to its client certificate. Implies `--enable-mtls`.                                                                                                  |
+| `--enable-ciba`                          | No       | Enable Client Initiated Backchannel Authentication (CIBA, poll mode). See [Backchannel authentication](/docs/stubidp/reference/endpoints/#backchannel-authentication-ciba).                      |
+| `--ciba-approval-delay`                  | No       | Seconds the stub authentication device waits before approving a CIBA request. Default: `0`.                                                                                                      |
+| `--enable-attest-client-auth`            | No       | Enable Attestation-Based Client Authentication and the `/challenge` endpoint. See [Attestation](/docs/stubidp/guides/client-authentication/#attestation-based-client-authentication).            |
+| `--attester-jwks`                        | No       | JWKS JSON of the trusted attester. Without it or `--attester-jwks-uri`, any well-formed attestation is accepted. Implies `--enable-attest-client-auth`.                                          |
+| `--attester-jwks-uri`                    | No       | JWKS URI of the trusted attester. Implies `--enable-attest-client-auth`.                                                                                                                         |
+| `--client-auth-method`                   | No       | How the static client authenticates at the token endpoint. Default: `client_secret_basic`, or `none` without a secret. See [Client authentication](/docs/stubidp/guides/client-authentication/). |
+| `--fapi-profile`                         | No       | Enforce a FAPI profile: `2.0` or `1.0-advanced`. See [FAPI profiles](/docs/stubidp/guides/fapi/).                                                                                                |
+| `--dpop-nonce`                           | No       | Require the server-provided nonce in the DPoP proofs of clients.                                                                                                                                 |
+| `--enable-openid4vci`                    | No       | Enable OpenID for Verifiable Credential Issuance. See [Verifiable Credentials](/docs/stubidp/guides/verifiable-credentials/).                                                                    |
+| `--credential-configurations`            | No       | JSON object of the credential configurations to offer, by ID. Setting it enables OpenID4VCI.                                                                                                     |
+| `--enable-jwe`                           | No       | Enable JWE encryption (RFC 7516) for ID Token, UserInfo and introspection responses. Implied by the `--*-encrypted-response-alg` options.                                                        |
+| `--id-token-encrypted-response-alg`      | No       | Algorithm (e.g. `RSA-OAEP`, `ECDH-ES`) used to encrypt ID Tokens for the static client. Needs `--client-jwks` or `--client-jwks-uri` with an encryption key.                                     |
+| `--userinfo-encrypted-response-alg`      | No       | Algorithm used to encrypt UserInfo responses for the static client. Requires `--enable-jwt-userinfo`.                                                                                            |
+| `--introspection-encrypted-response-alg` | No       | Algorithm used to encrypt introspection responses for the static client. Requires `--enable-jwt-introspection`.                                                                                  |
+| `--request-object-signing-alg`           | No       | Signing algorithm used for Request Objects on the static client (e.g. `RS256`, `HS256`). Requires `--enable-jar`.                                                                                |
+| `--require-signed-request-object`        | No       | Require authorization requests to use signed Request Objects (RFC 9101). Requires `--enable-jar`.                                                                                                |
+| `--client-jwks`                          | No       | Inline JWKS JSON document for the static client public keys (e.g. to verify asymmetric JAR request objects).                                                                                     |
+| `--client-jwks-file`                     | No       | Path to a JWKS JSON file for the static client public keys.                                                                                                                                      |
+| `--client-jwks-uri`                      | No       | URL pointing to the JWKS document for the static client public keys.                                                                                                                             |
+| `--backchannel-logout-uri`               | No       | OIDC Back-Channel Logout URI of the static client. See [Back-channel logout](/docs/stubidp/reference/endpoints/#back-channel-logout).                                                            |
+| `--interaction-path`                     | No       | Base path for the login/consent UI. Default: `/interaction`.                                                                                                                                     |
+| `--disable-telemetry`                    | No       | Disable CLI usage analytics and the Plausible script on the HTML pages. Also disabled by `DO_NOT_TRACK=1`. See [Telemetry](#telemetry).                                                          |
 
 When `--client-id` or `--client-secret` are omitted, the generated values are printed in the startup table so you can copy them into your application config.
 
@@ -80,6 +95,21 @@ Every CLI flag can also be set via an environment variable (see below). Environm
 | `STUBIDP_ENABLE_JAR`                           | `false`                                             | Enable JWT-Secured Authorization Request (JAR, RFC 9101) (equivalent to `--enable-jar`)                                                                           |
 | `STUBIDP_RAR_TYPES`                            | -                                                   | Comma-separated Rich Authorization Requests (RFC 9396) types (equivalent to `--rar-types`)                                                                        |
 | `STUBIDP_ENABLE_JARM`                          | `false`                                             | Enable JWT Secured Authorization Response Mode (JARM) (equivalent to `--enable-jarm`)                                                                             |
+| `STUBIDP_ENABLE_WEB_MESSAGE`                   | `false`                                             | Enable the Web Message Response Mode (equivalent to `--enable-web-message`)                                                                                       |
+| `STUBIDP_ENABLE_RP_METADATA_CHOICES`           | `false`                                             | Enable Relying Party Metadata Choices 1.0 (equivalent to `--enable-rp-metadata-choices`)                                                                          |
+| `STUBIDP_ENABLE_MTLS`                          | `false`                                             | Enable Mutual TLS (RFC 8705) (equivalent to `--enable-mtls`)                                                                                                      |
+| `STUBIDP_MTLS_CERT_HEADER`                     | `x-ssl-client-cert`                                 | Header carrying the client certificate (equivalent to `--mtls-cert-header`)                                                                                       |
+| `STUBIDP_MTLS_BOUND_ACCESS_TOKENS`             | `false`                                             | Bind the access tokens of the static client to its certificate (equivalent to `--mtls-bound-access-tokens`)                                                       |
+| `STUBIDP_ENABLE_CIBA`                          | `false`                                             | Enable CIBA in poll mode (equivalent to `--enable-ciba`)                                                                                                          |
+| `STUBIDP_CIBA_APPROVAL_DELAY`                  | `0`                                                 | Seconds before a CIBA request is approved (equivalent to `--ciba-approval-delay`)                                                                                 |
+| `STUBIDP_ENABLE_ATTEST_CLIENT_AUTH`            | `false`                                             | Enable Attestation-Based Client Authentication (equivalent to `--enable-attest-client-auth`)                                                                      |
+| `STUBIDP_ATTESTER_JWKS`                        | —                                                   | JWKS JSON of the trusted attester (equivalent to `--attester-jwks`)                                                                                               |
+| `STUBIDP_ATTESTER_JWKS_URI`                    | —                                                   | JWKS URI of the trusted attester (equivalent to `--attester-jwks-uri`)                                                                                            |
+| `STUBIDP_CLIENT_AUTH_METHOD`                   | —                                                   | How the static client authenticates (equivalent to `--client-auth-method`)                                                                                        |
+| `STUBIDP_FAPI_PROFILE`                         | —                                                   | FAPI profile to enforce: `2.0` or `1.0-advanced` (equivalent to `--fapi-profile`)                                                                                 |
+| `STUBIDP_DPOP_NONCE`                           | `false`                                             | Require the server-provided DPoP nonce (equivalent to `--dpop-nonce`)                                                                                             |
+| `STUBIDP_ENABLE_OPENID4VCI`                    | `false`                                             | Enable OpenID4VCI (equivalent to `--enable-openid4vci`)                                                                                                           |
+| `STUBIDP_CREDENTIAL_CONFIGURATIONS`            | —                                                   | JSON object of credential configurations by ID (equivalent to `--credential-configurations`)                                                                      |
 | `STUBIDP_ENABLE_JWE`                           | `false`                                             | Enable JWE encryption (RFC 7516) (equivalent to `--enable-jwe`)                                                                                                   |
 | `STUBIDP_ID_TOKEN_ENCRYPTED_RESPONSE_ALG`      | -                                                   | Algorithm used to encrypt ID Tokens (equivalent to `--id-token-encrypted-response-alg`)                                                                           |
 | `STUBIDP_USERINFO_ENCRYPTED_RESPONSE_ALG`      | -                                                   | Algorithm used to encrypt UserInfo responses (equivalent to `--userinfo-encrypted-response-alg`)                                                                  |
@@ -97,7 +127,7 @@ Every CLI flag can also be set via an environment variable (see below). Environm
 | ------------------------------ | -------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `STUBIDP_PORT`                 | `8484`         | HTTP server port                                                                                                      |
 | `STUBIDP_LOG_LEVEL`            | `info`         | Logging verbosity (`fatal`, `error`, `warn`, `info`, `debug`, `trace`)                                                |
-| `STUBIDP_DATABASE_DIALECT`     | —              | Database backend: `postgresql` or `sqlite` (in-memory when omitted)                                                   |
+| `STUBIDP_DATABASE_DIALECT`     | —              | Database backend: `postgres` or `sqlite` (in-memory when omitted)                                                     |
 | `STUBIDP_DATABASE_URL`         | —              | Connection string (PostgreSQL) or file path (SQLite)                                                                  |
 | `STUBIDP_SKIP_PROMPT`          | `false`        | Set to `true` to skip login/consent UI and auto-approve every interaction (equivalent to `--skip-prompt`)             |
 | `STUBIDP_DEFAULT_USER`         | —              | JSON object of OIDC claims for the stub user (equivalent to `--default-user`)                                         |
@@ -122,9 +152,13 @@ When started from the command line (`stubidp`, `npx stubidp`, the Docker image o
 - The names of the command-line flags you passed (for example `preset`, `skip-prompt`), never their values.
 - Whether it exited normally or on an invalid-argument error.
 - How many of the options above you set, as a number only (through a flag or a `STUBIDP_*` variable).
+- The settings the server runs with, as fixed values such as `on`, `off` or a backend name: for example the storage backend, the access token format, registration, attestation-based client authentication, the FAPI profile and the DPoP nonce.
+- How long it has been running and how much memory and CPU time it uses.
+- The OIDC routes it serves, by template (for example `/reg/{id}`), with their outcome and duration.
+- How many token grants and OIDC events it handled, by type and outcome.
 - Your shell and terminal emulator (from a fixed list, for example `zsh` or `vscode`), whether the output is piped, and the Node.js version.
 
-Flag names, the option count, and the shell and terminal details are left out in CI, where only the run itself is counted. Environment variables, client IDs, secrets, redirect URIs, users and tokens are never sent, and the OIDC endpoints are not instrumented. `ARGVIO_DISABLED=1` turns off this part alone.
+In CI, the flag names, the option count, the shell and terminal details and the resource usage are left out. The settings, routes and counts are still sent. URLs, paths, client IDs, secrets, redirect URIs, users and tokens are never sent. `ARGVIO_DISABLED=1` turns off this part alone.
 
 ### Page analytics
 
@@ -159,6 +193,16 @@ StubIdP supports two database backends for persisting OIDC session state.
 
 When no database is configured, an in-memory store is used. Sessions are lost on restart — suitable for most local development workflows.
 
+### Database tables
+
+StubIdP does not create or update its tables when it starts, so apply the SQL migrations of the repository to the database first: the files of [`migrations/sqlite/`](https://github.com/cerberauth/stubidp/tree/main/migrations/sqlite) or [`migrations/postgresql/`](https://github.com/cerberauth/stubidp/tree/main/migrations/postgresql), in order. For example, from a clone of the repository:
+
+```bash
+for migration in migrations/sqlite/*.sql; do sqlite3 stubidp.db < "$migration"; done
+```
+
+When you upgrade an existing database to 0.8.0, apply `0004_add_par_replay_pre_authorized_code.sql`. It adds the tables for pushed authorization requests, replay detection and pre-authorized codes: without them, PAR and DPoP or attestation replay detection fail with a database-backed StubIdP.
+
 ### SQLite
 
 ```bash
@@ -169,7 +213,7 @@ STUBIDP_DATABASE_DIALECT=sqlite STUBIDP_DATABASE_URL=./stubidp.db stubidp \
 ### PostgreSQL
 
 ```bash
-STUBIDP_DATABASE_DIALECT=postgresql \
+STUBIDP_DATABASE_DIALECT=postgres \
 STUBIDP_DATABASE_URL=postgresql://user:pass@localhost:5432/stubidp \
 stubidp \
   --redirect-uri http://localhost:8080/callback
@@ -259,7 +303,7 @@ from `login_hint`), alongside standard OAuth claims (`scope`, `client_id`, `iss`
 
 ## Signing keys
 
-By default StubIdP generates a new RS256 key pair on every start, so ID tokens issued before a restart no longer validate (for example, `/session/end` fails with `could not validate id_token_hint`). To keep the key stable, generate a JWKS document once:
+By default StubIdP generates a new RS256 key pair on every start (ES256 with a [FAPI profile](/docs/stubidp/guides/fapi/)), so ID tokens issued before a restart no longer validate (for example, `/session/end` fails with `could not validate id_token_hint`). To keep the key stable, generate a JWKS document once:
 
 ```bash
 stubidp-jwks --out jwks.json          # or: npm run jwks:generate -- --out jwks.json
@@ -276,6 +320,37 @@ STUBIDP_JWKS="$(cat jwks.json)" stubidp --redirect-uri http://localhost:3000/cal
 ```
 
 `--jwks-file` takes precedence over `STUBIDP_JWKS`. On Cloudflare Workers, store the JSON as the `STUBIDP_JWKS` secret; see [Cloudflare Workers](/docs/stubidp/deployment/cloudflare-workers/#persistent-signing-key).
+
+The secrets behind attestation challenges, DPoP nonces and credential nonces are derived from the signing keys, so instances that must accept each other's values need the same keys.
+
+### External signing
+
+When you embed StubIdP as a library, the private key does not have to live in the process. Put an `ExternalSigningKey` in `jwks.keys` instead of a private JWK, and every JWT StubIdP signs goes through your code: a KMS, an HSM or a remote signer. The public key is still published on the JWKS endpoint. External signing is switched on when such a key is present, and there is no CLI flag for it.
+
+```ts
+import { createApp, ExternalSigningKey } from '@cerberauth/stubidp'
+
+class KmsKey extends ExternalSigningKey {
+  keyObject() {
+    return publicKeyObject // the public key, as a node:crypto KeyObject
+  }
+  async sign(data: Uint8Array) {
+    return await kms.sign(data) // signature of `data` for the algorithm of the key
+  }
+}
+
+const key = new KmsKey()
+key.alg = 'RS256'
+
+const app = await createApp({
+  issuer: 'http://localhost:8484',
+  clientId: 'web-app',
+  clientSecret: 'web-app-secret',
+  redirectUri: 'http://localhost:8080/callback',
+  jwks: { keys: [key] },
+})
+app.listen(8484)
+```
 
 ## Token and session lifetimes
 

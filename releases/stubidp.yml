@@ -7,4 +7,22 @@ since: 2026-12-16
 releases:
   v0.8.0:
     published: 2026-12-19T22:44:10Z
-    status: pending
+    status: documented
+    docs:
+      - stubidp/configuration.mdx
+      - stubidp/deployment/_meta.yml
+      - stubidp/deployment/cloudflare-workers.mdx
+      - stubidp/deployment/docker.mdx
+      - stubidp/getting-started.mdx
+      - stubidp/guides/_meta.yml
+      - stubidp/guides/agent-skills.mdx
+      - stubidp/guides/client-authentication.mdx
+      - stubidp/guides/dynamic-client-registration.mdx
+      - stubidp/guides/fapi.mdx
+      - stubidp/guides/github-actions.mdx
+      - stubidp/guides/verifiable-credentials.mdx
+      - stubidp/index.mdx
+      - stubidp/installation.mdx
+      - stubidp/reference/_meta.yml
+      - stubidp/reference/endpoints.mdx
+    pr: 18

@@ -32,11 +32,26 @@ Initiates the authorization code flow. Standard OIDC query parameters:
 | --------------- | ----------- | ---------------------------------------------------- |
 | `client_id`     | Yes         | Must match the configured client ID                  |
 | `redirect_uri`  | Yes         | Must match the configured redirect URI               |
-| `response_type` | Yes         | `code`                                               |
+| `response_type` | Yes         | `code`, or `code id_token` with FAPI 1.0 Advanced    |
 | `scope`         | Yes         | Space-separated scopes (e.g. `openid profile email`) |
 | `state`         | Recommended | Opaque value for CSRF protection                     |
 | `nonce`         | Recommended | Value for replay attack prevention                   |
 | `request`       | Optional    | JWT-Secured Authorization Request (JAR, RFC 9101)    |
+| `response_mode` | Optional    | `query`, `fragment`, `form_post`, or an opt-in mode  |
+
+`--enable-jarm` adds the `jwt`, `query.jwt`, `fragment.jwt` and `form_post.jwt` response modes, and `--enable-web-message` adds `web_message`. A [FAPI profile](/docs/stubidp/guides/fapi/) restricts the accepted requests.
+
+### Web Message Response Mode
+
+With `--enable-web-message`, `response_mode=web_message` delivers the authorization response to the window that opened the page, or to its parent, with `postMessage` instead of a redirect ([draft-sakimura-oauth-wmrm](https://datatracker.ietf.org/doc/draft-sakimura-oauth-wmrm/) 01, simple mode). The message is `{ type: 'authorization_response', response }`, and its target is the origin of the `redirect_uri` of the request. Relay mode is not supported. When security headers are on, StubIdP drops the `Cross-Origin-Opener-Policy` header so the popup keeps a reference to its opener.
+
+## Pushed Authorization Request
+
+```
+POST {base}/request
+```
+
+Takes the authorization parameters in a form-encoded request authenticated as the client ([RFC 9126](https://www.rfc-editor.org/rfc/rfc9126)), and returns a `request_uri` to pass to `/auth` with `client_id`. The FAPI 2.0 profile only accepts authorization requests that were pushed.
 
 ## Token
 
@@ -44,7 +59,9 @@ Initiates the authorization code flow. Standard OIDC query parameters:
 POST {base}/token
 ```
 
-Exchanges a grant for tokens. Supports the `authorization_code`, `refresh_token`, `client_credentials`, and `urn:ietf:params:oauth:grant-type:device_code` grant types.
+Exchanges a grant for tokens. Supports the `authorization_code`, `refresh_token`, `client_credentials`, and `urn:ietf:params:oauth:grant-type:device_code` grant types. `--enable-ciba` adds `urn:openid:params:grant-type:ciba`, and `--enable-openid4vci` adds `urn:ietf:params:oauth:grant-type:pre-authorized_code`. With a [FAPI profile](/docs/stubidp/guides/fapi/), the device flow is off and the static client does not get the `client_credentials` grant.
+
+The static client authenticates with `client_secret_basic` by default. See [client authentication](/docs/stubidp/guides/client-authentication/) for the other methods, including mutual TLS and attestation.
 
 Request body (form-encoded), for `authorization_code`:
 
@@ -60,7 +77,7 @@ The response includes `access_token`, `id_token`, and optionally `refresh_token`
 `access_token` is opaque by default; set [`--access-token-format jwt`](/docs/stubidp/configuration/#access-token-format) to issue it as a signed JWT carrying identity claims.
 `id_token` only carries `sub` by default (spec-compliant); set [`--id-token-includes-userinfo-claims`](/docs/stubidp/configuration/#id-token-claims) to include `email`/`profile`/etc. claims directly in it.
 
-Any grant may include a `resource` parameter (a URI) to request a token audience. The value is echoed back as the `aud` claim of the issued access token (visible via [Token Introspection](#token-introspection) or when decoding a JWT access token). Defaults to the issuer URL when omitted.
+With `--access-token-format jwt`, `--rar-types` or `--enable-openid4vci`, a grant may include a `resource` parameter (a URI) to request a token audience. The value is echoed back as the `aud` claim of the issued access token (visible via [Token Introspection](#token-introspection) or when decoding a JWT access token). With JWT access tokens or RAR, the audience defaults to the issuer URL.
 
 ### Client Credentials Grant
 
@@ -85,7 +102,7 @@ Returns an `access_token` scoped to the client (no `id_token` or `refresh_token`
 POST {base}/device/auth
 ```
 
-Starts the OAuth 2.0 Device Authorization Grant ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) for input-constrained devices. Request body (form-encoded):
+Starts the OAuth 2.0 Device Authorization Grant ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) for input-constrained devices. It is off with a [FAPI profile](/docs/stubidp/guides/fapi/). Request body (form-encoded):
 
 | Field       | Description            |
 | ----------- | ---------------------- |
@@ -93,6 +110,44 @@ Starts the OAuth 2.0 Device Authorization Grant ([RFC 8628](https://www.rfc-edit
 | `scope`     | Space-separated scopes |
 
 Returns `device_code`, `user_code`, `verification_uri`, `verification_uri_complete`, and `expires_in`. The end user visits `verification_uri` (or `verification_uri_complete`) to approve the request using StubIdP's login/consent screens, while the device polls `POST {base}/token` with `grant_type=urn:ietf:params:oauth:grant-type:device_code` and the `device_code` until it receives tokens.
+
+## Backchannel Authentication (CIBA)
+
+```
+POST {base}/backchannel
+```
+
+Available with `--enable-ciba`. A client asks for the authentication of a user ([OpenID Connect CIBA](https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html), poll mode), then polls `/token` with the returned `auth_req_id`. The `login_hint` or `login_hint_token` of the request names the user. There is no real authentication device: StubIdP approves the request on its own, so the next poll returns the tokens.
+
+```bash
+curl -u "$CLIENT_ID:$CLIENT_SECRET" http://localhost:8484/backchannel \
+  -d scope=openid -d login_hint=jane@example.com
+
+curl -u "$CLIENT_ID:$CLIENT_SECRET" http://localhost:8484/token \
+  -d grant_type=urn:openid:params:grant-type:ciba -d auth_req_id=<auth_req_id>
+```
+
+To test how your client handles `authorization_pending`, make the stub device wait with `--ciba-approval-delay 10` (seconds). The delay runs on a timer, so it is meant for the Node.js server rather than the Cloudflare Worker.
+
+The static client gets the CIBA grant type and the `poll` delivery mode when it has a client secret; a public client cannot use CIBA. Dynamically registered clients ask for both in their metadata. Ping and push modes are not supported.
+
+## Challenge
+
+```
+POST {base}/challenge
+```
+
+Available with [attestation-based client authentication](/docs/stubidp/guides/client-authentication/#attestation-based-client-authentication) or [OpenID4VCI](/docs/stubidp/guides/verifiable-credentials/). Returns the challenge a client attestation proof of possession must carry, or the `c_nonce` a wallet puts in its credential proof.
+
+## Verifiable credentials
+
+Available with `--enable-openid4vci`. See [Verifiable Credentials](/docs/stubidp/guides/verifiable-credentials/).
+
+| Endpoint                                          | Description                                      |
+| ------------------------------------------------- | ------------------------------------------------ |
+| `GET {base}/.well-known/openid-credential-issuer` | Credential issuer metadata                       |
+| `POST {base}/credential`                          | Issues the credentials the access token allows   |
+| `POST {base}/credential-offer`                    | Creates a Credential Offer (Pre-Authorized Code) |
 
 ## Token Revocation
 

@@ -1,0 +1,93 @@
+---
+title: Mutual TLS and Attestation
+description: Test clients that authenticate with a certificate or a client attestation instead of a secret, and certificate-bound access tokens.
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@/components/docs'
+
+By default, the static client authenticates at the token endpoint with `client_secret_basic`, or with `none` when it has no secret. Choose another method with `--client-auth-method` or `STUBIDP_CLIENT_AUTH_METHOD`:
+
+- `none`, `client_secret_basic`, `client_secret_post`, `client_secret_jwt` and `private_key_jwt`
+- `tls_client_auth` and `self_signed_tls_client_auth`, with [Mutual TLS](#mutual-tls)
+- `attest_jwt_client_auth` and `attest_jwt_client_auth_dpop`, with [attestation](#attestation-based-client-authentication)
+
+The client secret of the static client is only used by the `client_secret_*` methods. Methods based on keys need them: pass `--client-jwks`, `--client-jwks-file` or `--client-jwks-uri`.
+
+## Mutual TLS
+
+StubIdP supports [OAuth 2.0 Mutual TLS](https://www.rfc-editor.org/rfc/rfc8705) (RFC 8705): the `tls_client_auth` and `self_signed_tls_client_auth` methods, and access tokens bound to the client certificate (`cnf` → `x5t#S256`).
+
+StubIdP does not terminate TLS. Put a reverse proxy in front of it that requests the client certificate and forwards it in a header, `x-ssl-client-cert` by default (`--mtls-cert-header` to change it).
+
+```bash
+npx @cerberauth/stubidp --enable-mtls --enable-registration
+```
+
+With nginx, forward the certificate like this:
+
+```nginx
+proxy_set_header X-SSL-Client-Cert $ssl_client_escaped_cert;
+```
+
+StubIdP reads URL-encoded PEM, PEM with folded newlines and base64 DER.
+
+<Aside type="caution">
+  StubIdP trusts the header and does not check the certificate chain. The proxy must verify the certificate, and must
+  overwrite any such header sent by the client.
+</Aside>
+
+### Registered clients
+
+A client registered through [dynamic client registration](/docs/stubidp/guides/dynamic-client-registration/) sets `token_endpoint_auth_method` to one of:
+
+- `tls_client_auth`, with one of `tls_client_auth_subject_dn`, `tls_client_auth_san_dns`, `tls_client_auth_san_uri`, `tls_client_auth_san_ip` or `tls_client_auth_san_email`
+- `self_signed_tls_client_auth`, with the certificate in the `x5c` of a `jwks` key
+
+It also sets `tls_client_certificate_bound_access_tokens` to `true` to get bound access tokens.
+
+```bash
+curl -X POST http://localhost:8484/reg \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "redirect_uris": ["http://localhost:3000/callback"],
+    "token_endpoint_auth_method": "tls_client_auth",
+    "tls_client_auth_subject_dn": "CN=my-service",
+    "tls_client_certificate_bound_access_tokens": true
+  }'
+```
+
+### Static client
+
+`--mtls-bound-access-tokens` binds the access tokens of the static client to the certificate presented at the token endpoint, whatever its authentication method. It implies `--enable-mtls`, and a token request without a certificate is then rejected.
+
+To make the static client authenticate with its certificate, use `self_signed_tls_client_auth` and put the certificate in the `x5c` of its keys:
+
+```bash
+npx @cerberauth/stubidp \
+  --enable-mtls \
+  --client-auth-method self_signed_tls_client_auth \
+  --client-jwks-file ./client-jwks.json \
+  --redirect-uri http://localhost:3000/callback
+```
+
+`tls_client_auth` needs a registered client: there is no option to set the expected subject of the static client.
+
+## Attestation-Based Client Authentication
+
+StubIdP supports [OAuth 2.0 Attestation-Based Client Authentication](https://datatracker.ietf.org/doc/draft-ietf-oauth-attestation-based-client-auth/) (draft-12), the way wallets of OpenID4VC and EUDI authenticate. The client sends an `OAuth-Client-Attestation` JWT signed by its attester, and an `OAuth-Client-Attestation-PoP` JWT signed with the key the attestation binds it to.
+
+```bash
+npx @cerberauth/stubidp \
+  --enable-attest-client-auth \
+  --client-auth-method attest_jwt_client_auth \
+  --redirect-uri http://localhost:3000/callback
+```
+
+- **Trust**: by default, StubIdP accepts any well-formed attestation whose signature checks out with the key it carries (`x5c` leaf certificate or `jwk` header), so a test wallet needs no real attester. To check attestations against a known attester, pass its keys with `--attester-jwks` (JSON) or `--attester-jwks-uri`. The signing key is then selected by `kid`, and attestations signed by anyone else are rejected.
+- **Challenges**: the proof of possession must carry a `challenge` issued by StubIdP. Fetch one with `POST /challenge` (`attestation_challenge` in the body, `OAuth-Client-Attestation-Challenge` in the headers), or read it from the `use_attestation_challenge` error of a first attempt and retry. Each proof `jti` can be used once. Challenges are derived from the signing keys: on Cloudflare Workers, set the `STUBIDP_JWKS` secret, or isolates will not agree on them.
+- **Endpoints**: the method works at the token, pushed authorization request, introspection and revocation endpoints. CORS exposes the `OAuth-Client-Attestation-Challenge` and `DPoP-Nonce` headers.
+- **Registered clients**: set `token_endpoint_auth_method` to `attest_jwt_client_auth` (the attestation `sub` is the `client_id`) or to `attest_jwt_client_auth_dpop`, where a single DPoP proof acts as the proof of possession and needs a DPoP nonce.
+
+Attestation-based client authentication cannot be combined with a [FAPI profile](/docs/stubidp/guides/fapi/). Key attestations in OpenID4VCI credential proofs are not supported.

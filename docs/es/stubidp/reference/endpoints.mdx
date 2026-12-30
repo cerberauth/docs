@@ -32,11 +32,26 @@ Inicia el flujo de código de autorización. Parámetros de consulta estándar d
 | --------------- | ----------- | ---------------------------------------------------- |
 | `client_id`     | Sí          | Debe coincidir con el client ID configurado          |
 | `redirect_uri`  | Sí          | Debe coincidir con la URI de redirección configurada |
-| `response_type` | Sí          | `code`                                               |
+| `response_type` | Sí          | `code`, o `code id_token` con FAPI 1.0 Advanced      |
 | `scope`         | Sí          | Scopes separados por espacios (por ejemplo, `openid profile email`) |
 | `state`         | Recomendado | Valor opaco para la protección contra CSRF           |
 | `nonce`         | Recomendado | Valor para evitar ataques de repetición              |
 | `request`       | Opcional    | JWT-Secured Authorization Request (JAR, RFC 9101)    |
+| `response_mode` | Opcional    | `query`, `fragment`, `form_post` o un modo opcional  |
+
+`--enable-jarm` añade los modos de respuesta `jwt`, `query.jwt`, `fragment.jwt` y `form_post.jwt`, y `--enable-web-message` añade `web_message`. Un [perfil FAPI](/es/docs/stubidp/guides/fapi/) restringe las solicitudes que se aceptan.
+
+### Modo de respuesta Web Message
+
+Con `--enable-web-message`, `response_mode=web_message` entrega la respuesta de autorización a la ventana que abrió la página, o a su ventana padre, con `postMessage` en lugar de una redirección ([draft-sakimura-oauth-wmrm](https://datatracker.ietf.org/doc/draft-sakimura-oauth-wmrm/) 01, modo simple). El mensaje es `{ type: 'authorization_response', response }` y su destino es el origen de la `redirect_uri` de la solicitud. El modo relay no está admitido. Cuando las cabeceras de seguridad están activadas, StubIdP quita la cabecera `Cross-Origin-Opener-Policy` para que la ventana emergente conserve la referencia a la ventana que la abrió.
+
+## Solicitud de autorización enviada (PAR)
+
+```
+POST {base}/request
+```
+
+Recibe los parámetros de autorización en una solicitud codificada como formulario y autenticada como el cliente ([RFC 9126](https://www.rfc-editor.org/rfc/rfc9126)), y devuelve un `request_uri` que se pasa a `/auth` junto con `client_id`. El perfil FAPI 2.0 solo acepta solicitudes de autorización enviadas de esta forma.
 
 ## Token
 
@@ -44,7 +59,9 @@ Inicia el flujo de código de autorización. Parámetros de consulta estándar d
 POST {base}/token
 ```
 
-Intercambia una concesión por tokens. Admite los tipos de concesión `authorization_code`, `refresh_token`, `client_credentials` y `urn:ietf:params:oauth:grant-type:device_code`.
+Intercambia una concesión por tokens. Admite los tipos de concesión `authorization_code`, `refresh_token`, `client_credentials` y `urn:ietf:params:oauth:grant-type:device_code`. `--enable-ciba` añade `urn:openid:params:grant-type:ciba`, y `--enable-openid4vci` añade `urn:ietf:params:oauth:grant-type:pre-authorized_code`. Con un [perfil FAPI](/es/docs/stubidp/guides/fapi/), el flujo de dispositivo está desactivado y el cliente estático no recibe la concesión `client_credentials`.
+
+El cliente estático se autentica con `client_secret_basic` de forma predeterminada. Consulta [autenticación de clientes](/es/docs/stubidp/guides/client-authentication/) para los demás métodos, incluidos TLS mutuo y atestación.
 
 Cuerpo de la solicitud (codificado como formulario), para `authorization_code`:
 
@@ -60,7 +77,7 @@ La respuesta incluye `access_token`, `id_token` y, opcionalmente, `refresh_token
 `access_token` es opaco de forma predeterminada; define [`--access-token-format jwt`](/es/docs/stubidp/configuration/#formato-del-token-de-acceso) para emitirlo como un JWT firmado con claims de identidad.
 `id_token` solo contiene `sub` de forma predeterminada (conforme a la especificación); define [`--id-token-includes-userinfo-claims`](/es/docs/stubidp/configuration/#claims-del-id-token) para incluir directamente en él los claims de `email`, `profile`, etc.
 
-Cualquier concesión puede incluir un parámetro `resource` (una URI) para solicitar una audiencia del token. Ese valor se devuelve como claim `aud` del token de acceso emitido (visible con la [introspección de tokens](#introspección-de-tokens) o al decodificar un token de acceso JWT). Si se omite, es la URL del emisor.
+Con `--access-token-format jwt`, `--rar-types` o `--enable-openid4vci`, una concesión puede incluir un parámetro `resource` (una URI) para solicitar una audiencia del token. Ese valor se devuelve como claim `aud` del token de acceso emitido (visible con la [introspección de tokens](#introspección-de-tokens) o al decodificar un token de acceso JWT). Con tokens de acceso JWT o con RAR, la audiencia predeterminada es la URL del emisor.
 
 ### Concesión de credenciales de cliente
 
@@ -85,7 +102,7 @@ Devuelve un `access_token` limitado al cliente (sin `id_token` ni `refresh_token
 POST {base}/device/auth
 ```
 
-Inicia la concesión OAuth 2.0 Device Authorization Grant ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) para dispositivos con capacidades de entrada limitadas. Cuerpo de la solicitud (codificado como formulario):
+Inicia la concesión OAuth 2.0 Device Authorization Grant ([RFC 8628](https://www.rfc-editor.org/rfc/rfc8628)) para dispositivos con capacidades de entrada limitadas. Está desactivada con un [perfil FAPI](/es/docs/stubidp/guides/fapi/). Cuerpo de la solicitud (codificado como formulario):
 
 | Campo       | Descripción                   |
 | ----------- | ----------------------------- |
@@ -93,6 +110,44 @@ Inicia la concesión OAuth 2.0 Device Authorization Grant ([RFC 8628](https://ww
 | `scope`     | Scopes separados por espacios |
 
 Devuelve `device_code`, `user_code`, `verification_uri`, `verification_uri_complete` y `expires_in`. El usuario final visita `verification_uri` (o `verification_uri_complete`) para aprobar la solicitud con las pantallas de inicio de sesión y consentimiento de StubIdP, mientras el dispositivo consulta `POST {base}/token` con `grant_type=urn:ietf:params:oauth:grant-type:device_code` y el `device_code` hasta recibir los tokens.
+
+## Autenticación backchannel (CIBA)
+
+```
+POST {base}/backchannel
+```
+
+Disponible con `--enable-ciba`. Un cliente pide la autenticación de un usuario ([OpenID Connect CIBA](https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html), modo poll) y después consulta `/token` con el `auth_req_id` devuelto. El `login_hint` o `login_hint_token` de la solicitud indica el usuario. No hay un dispositivo de autenticación real: StubIdP aprueba la solicitud por sí mismo, así que la siguiente consulta devuelve los tokens.
+
+```bash
+curl -u "$CLIENT_ID:$CLIENT_SECRET" http://localhost:8484/backchannel \
+  -d scope=openid -d login_hint=jane@example.com
+
+curl -u "$CLIENT_ID:$CLIENT_SECRET" http://localhost:8484/token \
+  -d grant_type=urn:openid:params:grant-type:ciba -d auth_req_id=<auth_req_id>
+```
+
+Para probar cómo gestiona tu cliente `authorization_pending`, haz que el dispositivo simulado espere con `--ciba-approval-delay 10` (segundos). La espera usa un temporizador, así que está pensada para el servidor Node.js y no para el Worker de Cloudflare.
+
+El cliente estático recibe el tipo de concesión CIBA y el modo de entrega `poll` cuando tiene un secreto de cliente; un cliente público no puede usar CIBA. Los clientes registrados dinámicamente piden ambos en sus metadatos. Los modos ping y push no están admitidos.
+
+## Challenge
+
+```
+POST {base}/challenge
+```
+
+Disponible con la [autenticación de clientes basada en atestación](/es/docs/stubidp/guides/client-authentication/#autenticación-de-clientes-basada-en-atestación) u [OpenID4VCI](/es/docs/stubidp/guides/verifiable-credentials/). Devuelve el challenge que debe llevar la prueba de posesión de una atestación de cliente, o el `c_nonce` que un wallet pone en su prueba de credencial.
+
+## Credenciales verificables
+
+Disponible con `--enable-openid4vci`. Consulta [Credenciales verificables](/es/docs/stubidp/guides/verifiable-credentials/).
+
+| Endpoint                                          | Descripción                                        |
+| ------------------------------------------------- | -------------------------------------------------- |
+| `GET {base}/.well-known/openid-credential-issuer` | Metadatos del emisor de credenciales               |
+| `POST {base}/credential`                          | Emite las credenciales que permite el token de acceso |
+| `POST {base}/credential-offer`                    | Crea una Credential Offer (código preautorizado)   |
 
 ## Revocación de tokens
 

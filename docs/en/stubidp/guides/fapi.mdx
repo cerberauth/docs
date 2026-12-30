@@ -1,0 +1,57 @@
+---
+title: FAPI Profiles
+description: Enforce FAPI 2.0 or FAPI 1.0 Advanced in StubIdP to test financial-grade clients without a bank or the conformance suite.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@/components/docs'
+
+StubIdP can enforce a [Financial-grade API](https://openid.net/wg/fapi/) profile, and rejects the requests that do not follow it. Pass `--fapi-profile 2.0` for the [FAPI 2.0 Security Profile](https://openid.net/specs/fapi-security-profile-2_0-final.html), or `--fapi-profile 1.0-advanced` for [FAPI 1.0 Advanced](https://openid.net/specs/openid-financial-api-part-2-1_0-final.html). `STUBIDP_FAPI_PROFILE` does the same.
+
+```bash
+npx @cerberauth/stubidp \
+  --fapi-profile 2.0 \
+  --client-jwks-file ./client-jwks.json \
+  --redirect-uri http://localhost:3000/callback
+```
+
+## What each profile requires
+
+The rules apply to every client, static or registered through `--enable-registration`.
+
+|                         | `2.0`                                                       | `1.0-advanced`                                                           |
+| ----------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Authorization requests  | pushed (PAR) only                                           | signed request object (JAR) required, `nonce` or `state` required        |
+| Authorization responses | `code`, with `iss`                                          | `code` with JARM (`response_mode=jwt`), or `code id_token` with `s_hash` |
+| PKCE                    | `S256` required                                             | `S256` required on pushed requests                                       |
+| Client authentication   | `private_key_jwt`, or mutual TLS with `--enable-mtls`       | `private_key_jwt` or mutual TLS                                          |
+| Access tokens           | DPoP-bound by default, or certificate-bound with mutual TLS | bound to the client certificate                                          |
+| Signatures              | PS256, ES256 or EdDSA                                       | PS256, ES256 or EdDSA                                                    |
+
+With `1.0-advanced`, JAR, JARM and [mutual TLS](/docs/stubidp/guides/client-authentication/#mutual-tls) are switched on, so a proxy has to forward the client certificate.
+
+The device flow is off. Clients registering with a client secret, no authentication or another signing algorithm get `invalid_client_metadata`. Clients that do not say get `private_key_jwt` and sender-constrained access tokens.
+
+## Static client
+
+The static client cannot use a secret or `none`: it authenticates with `private_key_jwt` and needs its public keys, from `--client-jwks`, `--client-jwks-file` or `--client-jwks-uri`. StubIdP does not start without them. A client secret is ignored, even though the startup table still prints one.
+
+To authenticate with a certificate instead, set `--client-auth-method self_signed_tls_client_auth`, put the certificate in the `x5c` of the keys, and enable mutual TLS.
+
+## Signing keys
+
+StubIdP generates an ES256 key when you do not provide one. Keys from `--jwks-file` or `STUBIDP_JWKS` must use PS256, ES256 or EdDSA, otherwise StubIdP does not start.
+
+<Aside type="caution">
+  `stubidp-jwks` generates RS256 keys, which the profiles reject. To keep the signing key stable with a FAPI profile,
+  provide a PS256, ES256 or EdDSA key of your own.
+</Aside>
+
+## DPoP nonces
+
+`--dpop-nonce` (`STUBIDP_DPOP_NONCE`) makes StubIdP require a server-provided nonce in DPoP proofs, which FAPI 2.0 allows. A request without it gets the `use_dpop_nonce` error and the nonce in the `DPoP-Nonce` header. The option also works without a profile.
+
+## Not covered
+
+FAPI 1.0 Message Signing is not implemented, and neither are the checks of the conformance suite that concern the client or TLS, such as cipher suites and certificate chains. A FAPI profile cannot be combined with attestation-based client authentication.
