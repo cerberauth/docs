@@ -1,0 +1,57 @@
+---
+title: "Noms des upstreams résolus par un serveur DNS public"
+description: "Le proxy résout les noms des upstreams avec un serveur DNS public, dont les réponses usurpées ou empoisonnées redirigent les requêtes relayées."
+vulnerability:
+  finding: "untrusted-dns-resolver"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-350: Reliance on Reverse DNS Resolution for a Security-Critical Action","href":"https://cwe.mitre.org/data/definitions/350.html"}]
+  checks: {"proxyaudit":["proxy.lint.gixy","proxy.lint.nginx"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["configuration"]
+---
+Un reverse proxy qui résout ses upstreams à l'exécution fait confiance à ce que répond le serveur DNS. Avec un résolveur public, cette réponse vient d'un serveur extérieur au réseau, par un chemin non authentifié.
+
+## Exemple
+
+nginx résout le backend avec un serveur public :
+
+```nginx
+resolver 8.8.8.8;
+
+server {
+    location / {
+        set $backend "backend.internal.example.com";
+        proxy_pass http://$backend;
+    }
+}
+```
+
+## Comment le détecter ?
+
+### Avec ProxyAudit
+
+`proxyaudit lint` lit une configuration nginx et signale une directive `resolver` qui pointe vers une adresse IP publique. Il ne contacte pas le proxy : voir [Analyse de la configuration](/fr/docs/proxyaudit/configuration-lint/).
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+## Quel est l'impact ?
+
+Un attaquant qui usurpe ou empoisonne une réponse choisit où le proxy envoie les requêtes, et reçoit leurs en-têtes, leurs cookies et leurs identifiants. Les requêtes portant sur des noms internes les divulguent aussi à l'opérateur du résolveur.
+
+## Comment corriger ?
+
+Faites pointer `resolver` vers un serveur DNS que vous contrôlez, sur un réseau privé ou en loopback :
+
+```nginx
+resolver 10.0.0.2 valid=300s;
+```
+
+Vérifiez aussi le certificat des upstreams TLS, pour qu'une réponse usurpée ne suffise pas à se faire passer pour un backend : voir [Certificat TLS des upstreams non vérifié](/fr/docs/security-testing/vulnerabilities/cwe-310-cryptographic-issues/upstream-certificate-not-verified/).
+
+## Références
+
+- [nginx: `resolver`](https://nginx.org/en/docs/http/ngx_http_core_module.html#resolver)

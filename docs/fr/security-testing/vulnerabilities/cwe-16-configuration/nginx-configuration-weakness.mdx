@@ -1,0 +1,53 @@
+---
+title: "Faiblesse de configuration nginx"
+description: "Une faiblesse de sévérité moyenne ou élevée signalée par l'analyseur de configuration nginx Gixy."
+vulnerability:
+  finding: "nginx-configuration-weakness"
+  severity: "Medium"
+  tools: ["proxyaudit"]
+  owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
+  cwe: [{"text":"CWE-16: Configuration","href":"https://cwe.mitre.org/data/definitions/16.html"}]
+  checks: {"proxyaudit":["proxy.lint.gixy"]}
+  cvss: {"score":"6.3","vector":"CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["configuration"]
+---
+Certaines directives nginx sont valides mais dangereuses. [Gixy](https://gixy.io/) les recherche dans une configuration, et `proxyaudit lint` signale les problèmes qui n'ont pas leur propre page de vulnérabilité.
+
+## Exemple
+
+`$uri` est décodé : un saut de ligne encodé dans le chemin se retrouve dans l'en-tête `Location` (HTTP splitting) :
+
+```nginx
+location /redirect {
+    return 302 https://$host$uri;
+}
+```
+
+## Comment le détecter ?
+
+### Avec ProxyAudit
+
+Quand [Gixy-Next](https://github.com/MegaManSec/Gixy-Next) ou Gixy est dans votre `PATH`, `proxyaudit lint` exécute ses règles sur une configuration nginx. Ses problèmes de sévérité moyenne ou élevée sont des vulnérabilités, ses conseils de faible sévérité sont informatifs. L'image Docker de ProxyAudit n'inclut pas Gixy : voir [Analyse de la configuration](/fr/docs/proxyaudit/configuration-lint/).
+
+```bash
+proxyaudit lint /etc/nginx/nginx.conf
+```
+
+## Quel est l'impact ?
+
+L'impact dépend de la règle : en-têtes de réponse injectés, requêtes forgées par le serveur ou contrôle d'accès affaibli. Chaque résultat nomme le plugin Gixy et renvoie à sa description.
+
+## Comment corriger ?
+
+Suivez les recommandations du plugin Gixy nommé par le résultat. Ici, envoyez `$request_uri`, qui reste encodé :
+
+```nginx
+location /redirect {
+    return 302 https://$host$request_uri;
+}
+```
+
+## Références
+
+- [Gixy-Next](https://github.com/MegaManSec/Gixy-Next)
+- [Gixy rules](https://gixy.io/)

@@ -4,10 +4,10 @@ description: "Los métodos HTTP TRACE y TRACK devuelven la petición recibida, l
 vulnerability:
   finding: "http-trace-track"
   severity: "Info"
-  tools: ["vulnapi"]
+  tools: ["vulnapi","proxyaudit"]
   owasp: [{"text":"OWASP API8:2023 Security Misconfiguration","href":"https://owasp.org/API-Security/editions/2023/en/0xa8-security-misconfiguration/"}]
   cwe: [{"text":"CWE-489: Active Debug Code","href":"https://cwe.mitre.org/data/definitions/489.html"}]
-  checks: {"vulnapi":["misconfiguration.http_trace","misconfiguration.http_track"]}
+  checks: {"vulnapi":["misconfiguration.http_trace","misconfiguration.http_track"],"proxyaudit":["proxy.methods.trace"]}
   cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:A/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
   tags: ["http-methods","information-disclosure"]
 ---
@@ -38,6 +38,8 @@ La petición completa — incluida `Authorization` — se refleja en el cuerpo d
 
 ## ¿Cómo detectarla?
 
+### Con VulnAPI
+
 <Tabs>
   <TabItem label="cURL">
 ```bash
@@ -57,6 +59,14 @@ vulnapi scan graphql -H "Authorization: Bearer eyJhbGciOiJSUzUxMiI..." --scans m
 </Tabs>
 
 VulnAPI también permite escanear en busca de otros tipos de [vulnerabilidades](/es/docs/vulnapi/vulnerabilities/).
+
+### Con ProxyAudit
+
+Envía una petición `TRACE` y otra `TRACK` con una cabecera marcadora, y señala cada método cuya respuesta devuelve la petición.
+
+```bash
+proxyaudit scan https://proxy.example.com
+```
 
 ## ¿Cuál es el impacto?
 

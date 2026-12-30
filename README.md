@@ -33,14 +33,16 @@ Metadata (severity, tools, check IDs, CWE, CAPEC, OWASP, CVEs, CVSS, tags) is in
 
 #### Keeping the catalog in step with the tools
 
-The findings of the tools are the source of truth. Each tool defines its findings in `findings/<id>.yaml` (name, description, CVSS 4.0 vector and score, CWE, CAPEC, OWASP category and `link`), and each `check.yaml` lists the findings the check reports; a check without findings is reconnaissance. A finding is defined once, in the tool the others import (jwtop for the `jwt-*` findings, cache-detective for the caching ones, proxyaudit for TLS and headers). A finding has exactly one page, whose file name is the finding ID, and `scripts/vulnerability-sync.mjs` derives its `vulnerability` block:
+The findings of the tools are the source of truth. Each tool defines its findings in `findings/<id>.yaml` (name, description, CVSS 4.0 vector and score, CWE, CAPEC, OWASP category and `link`), and each `check.yaml` lists the findings the check reports; a check without findings is reconnaissance. A finding is defined once, in the tool the others import (jwtop for the `jwt-*` findings, cache-detective for the caching ones, proxyaudit for TLS and headers). A finding has exactly one page, found through its `link`, and `scripts/vulnerability-sync.mjs` derives the page's `vulnerability` block:
 
 | Field                   | Derived as                                                                                                         |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `finding`               | The finding ID, the page file name                                                                                 |
+| `finding`               | The finding ID                                                                                                     |
 | `severity`, `cvss`      | The CVSS score and vector of the finding (Info for 0, Low below 4, Medium below 7, High below 9, Critical from 9)  |
 | `tools`, `checks`       | The tools and checks that report the finding. VulnAPI runs the `jwt.*` checks of jwtop (`embeds`)                  |
 | `cwe`, `capec`, `owasp` | The classification of the finding, with the name and link of each. Entries only the page has are kept and reported |
+
+Variants of a vulnerability (`cors-wildcard-origin` and `cors-origin-reflection` next to `cors-misconfiguration`) share a page: their `link` points to it, and they only add their tools and checks to the `finding` the page declares. When a `link` points elsewhere than the catalog, `pages` in `vulnerability-sources.json` gives the page of the finding. A tool that has released no `findings/` yet keeps the checks the pages list for it, with a warning for the ones it does not have.
 
 A vulnerability that no tool detects yet has no finding, `checks: {}`, and keeps its metadata by hand. `vulnerability-sources.json` lists the tools, the checks a tool embeds from another, and the name and example command used to scaffold pages.
 
