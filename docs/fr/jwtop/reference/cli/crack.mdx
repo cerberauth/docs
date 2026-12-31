@@ -63,6 +63,7 @@ echo <token> | jwtop crack --url <url>
 | `--report-url` | Point de terminaison HTTP vers lequel envoyer le rapport (`POST`) |
 | `--short-circuit` | Ignore les vérifications dont les résultats sont déjà trouvés : `off`, `shadow` (exécute tout et enregistre ce qui serait ignoré) ou `on`, voir [Court-circuit et budget de requêtes](#court-circuit-et-budget-de-requêtes) (par défaut `off`) |
 | `--show-all-findings` | Afficher tous les résultats sur la sortie standard, pas seulement les vulnérables. `--output` et `--report-url` incluent toujours tous les résultats |
+| `--min-confidence` | Niveau de confiance minimal des résultats affichés dans le terminal et faisant échouer la commande : `tentative`, `firm` ou `confirmed`. Voir [niveau de confiance](/fr/docs/jwtop/reference/output-formats/#niveau-de-confiance) (par défaut `firm`) |
 | `--x5u-server-addr` | Adresse d'écoute d'un serveur de certificats local utilisé par le contrôle x5uinjection, ex. `0.0.0.0:8090` (doit être joignable par la cible ; le contrôle est ignoré si absente) |
 
 ## Outils de cracking externes
@@ -260,3 +261,5 @@ jwtop crack $TOKEN --url https://api.example.com/protected --fuzz
 |---|---|
 | `0` | Au moins une vulnérabilité trouvée |
 | `1` | Aucune vulnérabilité trouvée |
+
+Les résultats sous [`--min-confidence`](/fr/docs/jwtop/reference/output-formats/#niveau-de-confiance) (`firm` par défaut) ne comptent pas.

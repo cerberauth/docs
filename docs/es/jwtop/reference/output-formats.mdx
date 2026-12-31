@@ -74,6 +74,26 @@ jwtop crack "$TOKEN" --url https://api.example.com/protected \
   --report-header "Authorization=Bearer $REPORT_TOKEN"
 ```
 
+## Nivel de confianza
+
+Cada hallazgo observado indica hasta qué punto está seguro el escáner, en el campo `confidence` del informe:
+
+| Nivel | Significado |
+|---|---|
+| `confirmed` | Observado y verificado (frente a una referencia o una llamada de retorno, con un secreto descifrado), o un hecho simple de la respuesta, como una cabecera ausente |
+| `firm` | Señal fuerte de una sola respuesta, sin verificar |
+| `tentative` | Heurística, o un objetivo legítimo podría responder igual |
+
+Un hallazgo sin nivel de confianza supera todos los niveles. Las entradas mitigadas no tienen ninguno.
+
+`--min-confidence` es `firm` de forma predeterminada: los hallazgos `tentative` aparecen en el informe pero ya no hacen fallar el comando, y el terminal los omite e indica cuántos son. Los archivos escritos con `--output` y los informes enviados a `--report-url` siempre incluyen todos los hallazgos. Usa `--min-confidence tentative` para fallar ante cualquier hallazgo, como antes.
+
+## Pruebas
+
+Un hallazgo observado por HTTP incluye la petición y la respuesta que lo demuestran en el campo `evidence` del informe y, cuando el veredicto procede de una comparación, aquellas con las que se comparó en `evidence.baseline`. Las credenciales se ocultan.
+
+En un hallazgo basado en una comparación, la petición decisiva se envía una segunda vez para no notificar una respuesta pasajera. Cuando no puede repetirse, el hallazgo es como máximo `firm`. Los tokens enviados se ocultan: un token falsificado que se acepta es una credencial válida.
+
 ## Códigos de salida e integración con CI/CD
 
 `jwtop crack` termina con `0` cuando encuentra al menos una vulnerabilidad y con `1` cuando no encuentra ninguna. Para hacer fallar un paso de CI/CD ante una vulnerabilidad, invierte el código de salida:

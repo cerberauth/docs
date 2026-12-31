@@ -80,6 +80,26 @@ cache-detective scan --url https://example.com/ \
   --report-header "Authorization=Bearer $REPORT_TOKEN"
 ```
 
+## Nivel de confianza
+
+Cada hallazgo observado indica hasta qué punto está seguro el escáner, en el campo `confidence` del informe:
+
+| Nivel | Significado |
+|---|---|
+| `confirmed` | Observado y verificado (frente a una referencia o una llamada de retorno, con un secreto descifrado), o un hecho simple de la respuesta, como una cabecera ausente |
+| `firm` | Señal fuerte de una sola respuesta, sin verificar |
+| `tentative` | Heurística, o un objetivo legítimo podría responder igual |
+
+Un hallazgo sin nivel de confianza supera todos los niveles. Las entradas mitigadas no tienen ninguno.
+
+`--min-confidence` es `firm` de forma predeterminada: el terminal omite los hallazgos `tentative` e indica cuántos son. Los archivos escritos con `--output` y los informes enviados a `--report-url` siempre incluyen todos los hallazgos. `scan` sigue terminando con `1` solo cuando una comprobación no puede ejecutarse, mientras que [`diff`](/es/docs/cache-detective/reference/cli/diff/) ya no falla ante un hallazgo `tentative`.
+
+## Pruebas
+
+Un hallazgo observado por HTTP incluye la petición y la respuesta que lo demuestran en el campo `evidence` del informe y, cuando el veredicto procede de una comparación, aquellas con las que se comparó en `evidence.baseline`. Las credenciales se ocultan.
+
+En un hallazgo basado en una comparación, la petición decisiva se envía una segunda vez para no notificar una respuesta pasajera. Cuando no puede repetirse, el hallazgo es como máximo `firm`. Los valores de `--header` y `--cookie` se ocultan, y se omiten los cuerpos de respuesta que contienen datos de otro usuario.
+
 ## Códigos de salida e integración con CI/CD
 
 `cache-detective scan` termina con `1` cuando una comprobación no se puede ejecutar (error de red, tiempo de espera agotado, ...) y con `0` en los demás casos: los hallazgos se notifican, pero no cambian el código de salida. Para hacer fallar un paso de CI/CD ante hallazgos, evalúa los hallazgos activos del informe JSON, dejando fuera las notas `info`, como la falta de una cabecera de estado de la caché:

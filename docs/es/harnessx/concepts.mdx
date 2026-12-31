@@ -129,6 +129,25 @@ Las comprobaciones de un nivel de dependencias que comparten hallazgos se ejecut
 
 `WithBudget(requests)` limita las peticiones de una ejecución. Al inicio de cada nivel, las comprobaciones se ordenan por hallazgos no cubiertos por petición estimada (`Cost.Requests` multiplicado por recursos, variantes y ejecuciones por identidad) y se mantienen mientras el presupuesto restante lo permita. Las comprobaciones de las que dependen otras y las comprobaciones sin hallazgos se ejecutan siempre. El resto se omiten con `SkipReasonOverBudget` y sus hallazgos se notifican como `not_tested: over_budget`.
 
+## Nivel de confianza
+
+`Check.Confidence` (`confidence` en una definición de comprobación) indica hasta qué punto son seguras las observaciones de la comprobación:
+
+| Nivel | Significado |
+|---|---|
+| `confirmed` | Observado y verificado (frente a una referencia, una llamada de retorno, un secreto descifrado), o un hecho simple de la respuesta, como una cabecera ausente |
+| `firm` | Señal fuerte de una sola respuesta, sin verificar |
+| `tentative` | Heurística, o un objetivo legítimo podría responder igual |
+| vacío | Sin especificar, supera todos los filtros |
+
+El motor rellena el campo `Confidence` vacío de una observación con el de su comprobación, salvo en las observaciones informativas, y una comprobación puede fijarlo para subirlo o bajarlo en una observación. Pertenece a la comprobación y no al hallazgo, por lo que varias comprobaciones pueden notificar el mismo hallazgo con certezas distintas. Con el cortocircuito, o para una comprobación intrusiva, una observación menos segura que el nivel de una comprobación no la cubre.
+
+## Prueba y confirmación
+
+Una observación puede llevar su petición y respuesta decisivas en `Exchange`, y en `Baseline` aquellas con las que se compararon. `NewExchange` las registra, con los cuerpos truncados. Contienen las credenciales enviadas: ocúltalas antes de escribir un informe.
+
+Una comprobación cuyo veredicto procede de comparar respuestas repite la petición decisiva con `Confirm`: un veredicto que no se mantiene se descarta, y uno que no puede repetirse es como máximo `firm`.
+
 ## Ámbitos de ejecución
 
 <CardGrid>

@@ -167,6 +167,7 @@ cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-w
 | `--output-format` | `json` | Format pour `--output` |
 | `--short-circuit` | `off` | Ignore les contrôles dont les résultats sont déjà trouvés sur la ressource : `off`, `shadow` (exécute tout et enregistre ce qui serait ignoré) ou `on` |
 | `--show-all-findings` | `false` | Affiche tous les résultats sur stdout, pas seulement les actifs |
+| `--min-confidence` | `firm` | Niveau de confiance minimal des résultats affichés dans le terminal : `tentative`, `firm` ou `confirmed`. Voir [niveau de confiance](/fr/docs/cache-detective/reference/output-formats/#niveau-de-confiance) |
 | `--report-url` | *(aucun)* | Point de terminaison HTTP auquel envoyer le rapport en POST |
 | `--report-header` | *(aucun)* | En-têtes HTTP supplémentaires pour l'envoi du rapport (`key=value`) |
 | `--report-format` | `json` | Format pour `--report-url` |

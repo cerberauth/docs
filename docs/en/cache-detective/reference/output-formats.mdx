@@ -80,6 +80,26 @@ cache-detective scan --url https://example.com/ \
   --report-header "Authorization=Bearer $REPORT_TOKEN"
 ```
 
+## Confidence
+
+Every observed finding says how sure the scanner is, in the `confidence` field of the report:
+
+| Level | Meaning |
+|---|---|
+| `confirmed` | Observed and verified (against a baseline or a callback, with a cracked secret), or a plain fact of the response, such as a missing header |
+| `firm` | Strong signal from one response, not verified |
+| `tentative` | Heuristic, or a legitimate target could answer the same |
+
+A finding without a confidence passes every level. Mitigated entries have none.
+
+`--min-confidence` is `firm` by default: the terminal leaves `tentative` findings out and says how many. Files written with `--output` and reports sent to `--report-url` always get every finding. `scan` still exits `1` only when a check fails to run, while [`diff`](/docs/cache-detective/reference/cli/diff/) no longer fails on a `tentative` finding.
+
+## Evidence
+
+A finding observed over HTTP carries the request and response proving it in the `evidence` field of the report, and, when the verdict comes from a comparison, the ones it was compared to in `evidence.baseline`. Credentials are masked.
+
+A finding resting on a comparison has its decisive request sent a second time, so a transient response is not reported. When it cannot be repeated, the finding is at most `firm`. The values of `--header` and `--cookie` are masked, and response bodies holding another user's data are withheld.
+
 ## Exit Codes and CI/CD Integration
 
 `cache-detective scan` exits `1` when a check fails to run (network error, timeout, ...) and `0` otherwise: findings are reported but do not change the exit code. To fail a CI/CD step on findings, assert on the active findings of the JSON report, leaving out the `info` notes such as a missing cache-status header:

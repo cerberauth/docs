@@ -129,6 +129,25 @@ Les contrôles d’un niveau de dépendance qui partagent des constats s’exéc
 
 `WithBudget(requests)` plafonne le nombre de requêtes d’une exécution. Au début de chaque niveau, les contrôles sont classés par nombre de constats non couverts par requête estimée (`Cost.Requests` multiplié par les ressources, les variantes et les exécutions par identité), puis conservés tant que le budget restant le permet. Les contrôles dont d’autres dépendent, et ceux sans constats, s’exécutent toujours. Les autres sont ignorés avec `SkipReasonOverBudget` et leurs constats signalés `not_tested: over_budget`.
 
+## Niveau de confiance
+
+`Check.Confidence` (`confidence` dans une définition de contrôle) indique à quel point les observations du contrôle sont sûres :
+
+| Niveau | Signification |
+|---|---|
+| `confirmed` | Observé et vérifié (par rapport à une référence, un appel de retour, un secret cassé), ou simple fait de la réponse, comme un en-tête absent |
+| `firm` | Signal fort tiré d'une seule réponse, non vérifié |
+| `tentative` | Heuristique, ou une cible légitime pourrait répondre de la même façon |
+| vide | Non précisé, passe tous les filtres |
+
+Le moteur remplit le champ `Confidence` vide d'une observation avec celui de son contrôle, sauf pour les observations informatives, et un contrôle peut le définir pour l'augmenter ou le réduire sur une observation. Il appartient au contrôle et non au résultat, si bien que plusieurs contrôles peuvent signaler le même résultat avec des certitudes différentes. Avec le court-circuit, ou pour un contrôle intrusif, une observation moins sûre que le niveau d'un contrôle ne le couvre pas.
+
+## Preuve et confirmation
+
+Une observation peut porter sa requête et sa réponse décisives dans `Exchange`, et dans `Baseline` celles auxquelles elles ont été comparées. `NewExchange` les enregistre, avec des corps tronqués. Elles contiennent les identifiants envoyés : masquez-les avant d'écrire un rapport.
+
+Un contrôle dont le verdict vient d'une comparaison de réponses répète la requête décisive avec `Confirm` : un verdict qui ne tient pas est abandonné, et un verdict qui ne peut pas être répété est au plus `firm`.
+
 ## Portées d’exécution
 
 <CardGrid>

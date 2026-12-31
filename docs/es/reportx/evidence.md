@@ -16,6 +16,8 @@ import "github.com/cerberauth/reportx/evidence"
 
 ```go
 type HTTPEvidence struct {
+    Summary  string        // what the exchange shows
+    Baseline *HTTPEvidence // the exchange it was compared to
     // Raw strings — full HTTP message text
     RawRequest  string
     RawResponse string
@@ -61,6 +63,10 @@ func (e *HTTPEvidence) HasStructured() bool // true when any structured field is
 ```
 
 ---
+
+## Referencia y ocultación
+
+Usa `Summary` para resumir en una línea lo que muestra el intercambio, y `Baseline` cuando el hallazgo procede de comparar dos respuestas: todos los formateadores muestran ambos intercambios. `enrich.RedactCredentials` oculta las credenciales de los dos, en cabeceras, parámetros de consulta y campos del cuerpo; pasa `enrich.WithSecrets` para ocultar los valores que enviaste dondequiera que aparezcan.
 
 ## CustomEvidence
 

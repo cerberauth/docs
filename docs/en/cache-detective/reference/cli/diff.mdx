@@ -39,6 +39,7 @@ Findings are matched by their `id` (falling back to `title` when absent), `url`,
 | Flag | Default | Description |
 |---|---|---|
 | `--fail-on` | `info` | Exit `1` when a finding appears or rises in severity at or above this level: `none`, `info`, `low`, `medium`, `high` or `critical` |
+| `--min-confidence` | `firm` | Least confidence of a finding that fails the command: `tentative`, `firm` or `confirmed`. See [confidence](/docs/cache-detective/reference/output-formats/#confidence) |
 
 A finding without a CVSS score uses the severity its check reported.
 
@@ -51,3 +52,5 @@ cache-detective diff before.json after.json --fail-on high
 ## Exit codes
 
 `diff` exits `1` when a finding was **added** or **rose in severity** at or above the `--fail-on` level (`info` by default, so any finding), and `0` otherwise (including when findings were only removed). It also exits `1` when a report can't be read or the level is unknown. This makes it suitable as a CI gate for cache-config drift — see the [GitHub Actions guide](/docs/cache-detective/github-actions/#detect-cache-config-drift-between-deploys).
+
+Findings below [`--min-confidence`](/docs/cache-detective/reference/output-formats/#confidence) (`firm` by default) do not count.

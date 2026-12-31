@@ -39,6 +39,7 @@ Les résultats sont appariés par leur `id` (ou `title` en son absence), leur `u
 | Option | Par défaut | Description |
 |---|---|---|
 | `--fail-on` | `info` | Se termine avec le code `1` quand un résultat apparaît ou voit sa sévérité augmenter à ce niveau ou au-dessus : `none`, `info`, `low`, `medium`, `high` ou `critical` |
+| `--min-confidence` | `firm` | Niveau de confiance minimal d'un résultat qui fait échouer la commande : `tentative`, `firm` ou `confirmed`. Voir [niveau de confiance](/fr/docs/cache-detective/reference/output-formats/#niveau-de-confiance) |
 
 Un résultat sans score CVSS prend la sévérité indiquée par son contrôle.
 
@@ -51,3 +52,5 @@ cache-detective diff before.json after.json --fail-on high
 ## Codes de sortie
 
 `diff` se termine avec le code `1` quand un résultat a été **ajouté** ou a vu sa **sévérité augmenter** au niveau de `--fail-on` ou au-dessus (`info` par défaut, soit n'importe quel résultat), et `0` sinon (y compris quand des résultats ont seulement disparu). Il se termine aussi avec le code `1` quand un rapport ne peut pas être lu ou que le niveau est inconnu. Cela en fait un garde-fou adapté à la CI contre la dérive de la configuration du cache : voir le [guide GitHub Actions](/fr/docs/cache-detective/github-actions/#détecter-une-dérive-de-la-configuration-du-cache-entre-les-déploiements).
+
+Les résultats sous [`--min-confidence`](/fr/docs/cache-detective/reference/output-formats/#niveau-de-confiance) (`firm` par défaut) ne comptent pas.

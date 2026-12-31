@@ -129,6 +129,25 @@ Checks of a dependency level that share findings run one after the other, cheape
 
 `WithBudget(requests)` caps the requests of a run. At the start of each level, checks are ranked by uncovered findings per estimated request (`Cost.Requests` times resources, variants and identity runs) and kept while the remaining budget allows. Checks others depend on, and checks without findings, always run. The rest are skipped with `SkipReasonOverBudget` and their findings reported `not_tested: over_budget`.
 
+## Confidence
+
+`Check.Confidence` (`confidence` in a check definition) says how sure the check's observations are:
+
+| Level | Meaning |
+|---|---|
+| `confirmed` | Observed and verified (against a baseline, a callback, a cracked secret), or a plain fact of the response, such as a missing header |
+| `firm` | Strong signal from one response, not verified |
+| `tentative` | Heuristic, or a legitimate target could answer the same |
+| empty | Unspecified, passes every filter |
+
+The engine fills an observation's empty `Confidence` with its check's, except on informational observations, and a check can set it to raise or lower it for one observation. It belongs to the check rather than the finding, so several checks can report the same finding with different certainty. With short-circuit, or for an intrusive check, an observation less certain than a check's confidence does not cover it.
+
+## Proof and confirmation
+
+An observation can carry its decisive request and response in `Exchange`, and in `Baseline` the one it was compared to. `NewExchange` records them, with bodies capped. They hold the credentials sent: redact them before writing a report.
+
+A check whose verdict comes from comparing responses repeats the decisive request with `Confirm`: a verdict which does not hold is dropped, and one which cannot be repeated is at most `firm`.
+
 ## Execution Scopes
 
 <CardGrid>

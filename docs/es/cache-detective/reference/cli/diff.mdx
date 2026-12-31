@@ -39,6 +39,7 @@ Los hallazgos se emparejan por su `id` (o por `title` cuando falta), `url` y `pa
 | Opción | Predeterminado | Descripción |
 |---|---|---|
 | `--fail-on` | `info` | Termina con `1` cuando un hallazgo aparece o sube de severidad hasta este nivel o por encima: `none`, `info`, `low`, `medium`, `high` o `critical` |
+| `--min-confidence` | `firm` | Nivel de confianza mínimo de un hallazgo que hace fallar el comando: `tentative`, `firm` o `confirmed`. Consulta [nivel de confianza](/es/docs/cache-detective/reference/output-formats/#nivel-de-confianza) |
 
 Un hallazgo sin puntuación CVSS usa la severidad que ha indicado su comprobación.
 
@@ -51,3 +52,5 @@ cache-detective diff before.json after.json --fail-on high
 ## Códigos de salida
 
 `diff` termina con `1` cuando un hallazgo se ha **añadido** o **ha subido de severidad** hasta el nivel de `--fail-on` o por encima (`info` de forma predeterminada, es decir, cualquier hallazgo), y con `0` en los demás casos (incluido cuando solo se han eliminado hallazgos). También termina con `1` cuando no se puede leer un informe o el nivel es desconocido. Esto lo hace adecuado como barrera en CI contra las desviaciones en la configuración de caché; consulta la [guía de GitHub Actions](/es/docs/cache-detective/github-actions/#detectar-desviaciones-en-la-configuración-de-caché-entre-despliegues).
+
+Los hallazgos por debajo de [`--min-confidence`](/es/docs/cache-detective/reference/output-formats/#nivel-de-confianza) (`firm` de forma predeterminada) no cuentan.

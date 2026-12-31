@@ -33,6 +33,7 @@ proxyaudit scan <url> [flags]
 | `--output <path>` | | Ruta de un archivo en el que escribir además el informe |
 | `--output-format <format>` | `json` | Formato para `--output` |
 | `--show-all-findings` | `false` | Muestra en stdout todos los hallazgos, no solo los vulnerables. Las demás salidas (`--output`, `--report-url`) siempre incluyen todos los hallazgos |
+| `--min-confidence <level>` | `firm` | Nivel de confianza mínimo de los hallazgos que se muestran en el terminal y hacen fallar el comando: `tentative`, `firm` o `confirmed`. Consulta [nivel de confianza](/es/docs/proxyaudit/reference/output-formats/#nivel-de-confianza) |
 | `--report-url <url>` | | Endpoint HTTP al que se envía el informe por POST |
 | `--report-header <key=value>` | | Cabeceras HTTP adicionales para el envío del informe (repetible) |
 | `--report-format <format>` | `json` | Formato para `--report-url` |
@@ -119,3 +120,5 @@ Algunas entradas son informativas y no cambian el código de salida, por ejemplo
 - una API que no devuelve ninguna cabecera CORS, o un certificado sin OCSP stapling.
 
 Los hallazgos con una puntuación CVSS de 0.0, como la falta de la cabecera `Strict-Transport-Security`, se cuentan en el `Total` del informe de la terminal pero no se enumeran en él, y terminan con `1`. Escribe el informe con `--output` para verlos.
+
+Los hallazgos por debajo de [`--min-confidence`](/es/docs/proxyaudit/reference/output-formats/#nivel-de-confianza) (`firm` de forma predeterminada) no cuentan.

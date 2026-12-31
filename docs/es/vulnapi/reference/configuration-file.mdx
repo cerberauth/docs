@@ -74,6 +74,7 @@ Las opciones tienen prioridad sobre las variables de entorno, estas sobre el ent
 | `scan.allowUnsafeMethods` | `--allow-unsafe-methods` |
 | `scan.rate`, `scan.timeout` | `--rate` y el tiempo de espera de la solicitud (`--max-time`), por ejemplo `10/s` y `30s` |
 | `report.failOn` | `info`, `low`, `medium`, `high`, `critical` o una puntuación CVSS; sustituye a `--severity-threshold` |
+| `report.minConfidence` | `tentative`, `firm` o `confirmed`; igual que `--min-confidence` |
 | `report.outputs` | Archivos de informe, cada uno con un `format` y un `path` |
 | `report.url`, `report.format`, `report.headers` | `--report-url`, `--report-format` y `--report-header` |
 | `suppressions` | Hallazgos que se aceptan: `check`, ID de `operation` opcional, y `reason` y `expires` (`YYYY-MM-DD`) obligatorios. Pasada la fecha de `expires`, el hallazgo se vuelve a notificar |

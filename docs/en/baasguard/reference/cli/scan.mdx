@@ -47,6 +47,7 @@ At least one of `--project-id`, `--database-url`, `--storage-bucket`, `--api-key
 | `--no-cleanup` | Keep the canary data BaaSGuard writes instead of deleting it |
 | `--rate-limit` | Minimum delay between probe requests, e.g. `200ms` |
 | `--severity-threshold` | Exit with code `1` when a vulnerability's CVSS score is at least this value (default `1`) |
+| `--min-confidence` | Least confidence of the findings shown in the terminal and failing the command: `tentative`, `firm` or `confirmed`. See [confidence](/docs/baasguard/reference/output-formats/#confidence) (default `firm`) |
 | `--wordlist` | File of extra collection/object/function names, one per line |
 | `--allow-account-creation` | Permit creating (and deleting) test accounts |
 | `--allow-sms` | Permit a single SMS verification code to an operator-owned number |
@@ -103,6 +104,8 @@ The Realtime Database and Hosting are already addressed by `--database-url` and 
 | `1` | At least one vulnerability reached `--severity-threshold`, or the scan failed |
 
 Informational checks have no CVSS score and never fail a scan. Raise the threshold to gate CI on severe findings only, e.g. `--severity-threshold 7` for High and Critical.
+
+Findings below [`--min-confidence`](/docs/baasguard/reference/output-formats/#confidence) (`firm` by default) do not count.
 
 ## Safety
 

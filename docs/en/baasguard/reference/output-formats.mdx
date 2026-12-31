@@ -70,6 +70,26 @@ baasguard scan --project-id my-app --api-key AIza... \
   --report-header "Authorization=Bearer $REPORT_TOKEN"
 ```
 
+## Confidence
+
+Every observed finding says how sure the scanner is, in the `confidence` field of the report:
+
+| Level | Meaning |
+|---|---|
+| `confirmed` | Observed and verified (against a baseline or a callback, with a cracked secret), or a plain fact of the response, such as a missing header |
+| `firm` | Strong signal from one response, not verified |
+| `tentative` | Heuristic, or a legitimate target could answer the same |
+
+A finding without a confidence passes every level. Mitigated entries have none.
+
+`--min-confidence` is `firm` by default: `tentative` findings are reported but no longer fail the command, and the terminal leaves them out and says how many. Files written with `--output` and reports sent to `--report-url` always get every finding. Use `--min-confidence tentative` to fail on every finding, as before.
+
+## Evidence
+
+A finding observed over HTTP carries the request and response proving it in the `evidence` field of the report, and, when the verdict comes from a comparison, the ones it was compared to in `evidence.baseline`. Credentials are masked.
+
+A finding resting on a comparison has its decisive request sent a second time, so a transient response is not reported. When it cannot be repeated, the finding is at most `firm`. Response bodies are always withheld, as they hold the data or the secret the check is after. Writes are not repeated.
+
 ## Exit Codes and CI/CD Integration
 
 `baasguard scan` exits `1` when a vulnerability's CVSS score is at or above `--severity-threshold` (default `1`), or when the scan fails, and `0` otherwise. Informational checks have no CVSS score and never fail a scan. This fails a CI/CD pipeline without a wrapper script:

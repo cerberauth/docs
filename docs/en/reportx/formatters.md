@@ -56,7 +56,7 @@ Output carries a `$schema` field pointing at the published [JSON Schema](https:/
 
 When the report has scan errors or coverage, top-level `errors` (`check_id`, `resource`, `message`) and `coverage` (`run`, `skipped`, `errored`) objects are added; they are omitted otherwise.
 
-A finding's `confidence` (`confirmed`, `firm` or `tentative`) is emitted when set, and omitted otherwise. The same applies to YAML and JSONL, and the terminal, Markdown and HTML formatters show it as a "Confidence" field.
+A finding's `confidence` (`confirmed`, `firm` or `tentative`) is emitted when set, and omitted otherwise. The same applies to YAML and JSONL, and the terminal, Markdown and HTML formatters show it as a "Confidence" field. Those three order findings by severity, then confidence.
 
 Best for: REST APIs, dashboards, programmatic processing.
 

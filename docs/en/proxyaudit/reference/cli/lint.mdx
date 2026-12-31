@@ -25,6 +25,7 @@ proxyaudit lint <config> [flags]
 | `--output <path>` | | File path to additionally write the report to |
 | `--output-format <format>` | `json` | Format for `--output` |
 | `--show-all-findings` | `false` | Show every finding on stdout, not just vulnerable ones. Other outputs (`--output`, `--report-url`) always include every finding |
+| `--min-confidence <level>` | `firm` | Least confidence of the findings shown in the terminal and failing the command: `tentative`, `firm` or `confirmed`. See [confidence](/docs/proxyaudit/reference/output-formats/#confidence) |
 | `--report-url <url>` | | HTTP endpoint to POST the report to |
 | `--report-header <key=value>` | | Additional HTTP headers for the report transport (repeatable) |
 | `--report-format <format>` | `json` | Format for `--report-url` |

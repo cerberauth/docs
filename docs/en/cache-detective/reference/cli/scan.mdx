@@ -167,6 +167,7 @@ cache-detective scan --url https://staging.example.com/ --aggressive --unkeyed-w
 | `--output-format` | `json` | Format for `--output` |
 | `--short-circuit` | `off` | Skip checks whose findings are already found on the resource: `off`, `shadow` (run everything and record what would be skipped) or `on` |
 | `--show-all-findings` | `false` | Show every finding on stdout, not just active ones |
+| `--min-confidence` | `firm` | Least confidence of the findings shown in the terminal: `tentative`, `firm` or `confirmed`. See [confidence](/docs/cache-detective/reference/output-formats/#confidence) |
 | `--report-url` | *(none)* | HTTP endpoint to POST the report to |
 | `--report-header` | *(none)* | Additional HTTP headers for the report transport (`key=value`) |
 | `--report-format` | `json` | Format for `--report-url` |
