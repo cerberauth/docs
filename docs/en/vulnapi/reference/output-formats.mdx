@@ -67,15 +67,15 @@ The YAML format contains the same data as the JSON format in YAML syntax.
 
 ## Severity Threshold and CI/CD Integration
 
-The `--severity-threshold` flag (default `1.0`) sets the CVSS score at or above which a finding fails the scan: VulnAPI then exits with code `1` and writes the report to **stderr** instead of stdout.
+The `--fail-on` flag sets the severity from which a finding fails the scan: VulnAPI then exits with code `1`. By default, findings with a CVSS score of 1 or higher do.
 
 This fails a CI/CD pipeline without a wrapper script:
 
 ```bash
-# Fail the pipeline if any finding has CVSS >= 5.0
+# Fail the pipeline if any finding has medium
 vulnapi scan curl https://api.example.com/endpoint \
   -H "Authorization: Bearer <token>" \
-  --severity-threshold 5.0
+  --fail-on medium
 ```
 
 ```yaml
@@ -83,24 +83,24 @@ vulnapi scan curl https://api.example.com/endpoint \
 - name: VulnAPI Scan
   run: |
     vulnapi scan openapi ./openapi.json \
-      --severity-threshold 7.0 \
+      --fail-on high \
       --output-format json \
       --output vulnapi-report.json
-  # The step fails when a finding has CVSS >= 7.0
+  # The step fails when a finding has high
 ```
 
-Set `--severity-threshold 0` to fail on any finding, whatever its CVSS score.
+Set `--fail-on low` to fail on any finding rated low or higher.
 
 ## Only Running Checks That Could Reach the Threshold
 
-By default, `--severity-threshold` only changes exit behavior — every check still runs, and findings below the threshold are still reported (on stdout). Pass `--only-scans-above-threshold` to instead skip any check whose maximum possible CVSS score is below `--severity-threshold` before the scan even starts. Since every check that does run can reach the threshold, VulnAPI exits non-zero on any finding at all, not just ones above the threshold:
+By default, `--fail-on` only changes the exit code: every check still runs, and findings below the level are still reported. Pass `--only-scans-above-threshold` to instead skip, before the scan starts, any check which cannot reach the level. Since every check that runs can reach it, VulnAPI then exits `1` on any finding:
 
 ```bash
-# Only run checks that could report CVSS >= 7.0, and fail on any of their findings
+# Only run checks that could report high, and fail on any of their findings
 vulnapi scan curl https://api.example.com/endpoint \
   -H "Authorization: Bearer <token>" \
-  --severity-threshold 7.0 \
+  --fail-on high \
   --only-scans-above-threshold
 ```
 
-A check that a kept check depends on still runs regardless of its own score — dependency chains are never broken by this filter.
+A check that a kept check depends on still runs regardless of its own score.

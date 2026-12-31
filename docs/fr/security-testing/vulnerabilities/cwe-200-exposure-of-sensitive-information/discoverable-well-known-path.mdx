@@ -1,0 +1,41 @@
+---
+title: "Chemin well-known découvrable"
+description: "L'API répond sur un chemin sous /.well-known/, qui peut décrire sa configuration."
+vulnerability:
+  finding: "discoverable-well-known-path"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.well_known"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Les chemins sous `/.well-known/` publient des métadonnées sur un serveur. Beaucoup sont faites pour être publiques, comme `security.txt` ou la découverte OpenID Connect, mais elles décrivent le service à quiconque les demande.
+
+## Exemple
+
+Le document est servi sans authentification :
+
+```bash
+$ curl -s https://api.example.com/.well-known/openid-configuration
+{ "issuer": "https://api.example.com", "token_endpoint": "https://api.example.com/oauth/token" }
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans discover.well_known
+```
+
+## Quel est l'impact ?
+
+Le document aide un attaquant à cartographier les points d'authentification et les fonctions de l'API. Il est sans conséquence lorsqu'il est publié volontairement.
+
+## Comment corriger ?
+
+Gardez les documents dont les clients ont besoin, supprimez les autres et vérifiez qu'aucun ne liste d'hôtes ou de points d'accès internes.

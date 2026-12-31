@@ -73,7 +73,7 @@ Les options de la ligne de commande l'emportent sur les variables d'environnemen
 | `scan.operations` | Filtres d'opérations : `paths`, `excludePaths` (`*` correspond à un segment, `**` à plusieurs), `tags`, `operationIds`, `methods` |
 | `scan.allowUnsafeMethods` | `--allow-unsafe-methods` |
 | `scan.rate`, `scan.timeout` | `--rate` et le délai des requêtes (`--max-time`), par exemple `10/s` et `30s` |
-| `report.failOn` | `info`, `low`, `medium`, `high`, `critical` ou un score CVSS ; remplace `--severity-threshold` |
+| `report.failOn` | `info`, `low`, `medium`, `high`, `critical` ou un score CVSS ; remplace `--fail-on` |
 | `report.outputs` | Fichiers de rapport, chacun avec un `format` et un `path` |
 | `report.url`, `report.format`, `report.headers` | `--report-url`, `--report-format` et `--report-header` |
 | `suppressions` | Résultats acceptés : `check`, `operation` optionnelle, `reason` et `expires` (`AAAA-MM-JJ`) obligatoires. Après `expires`, le résultat est de nouveau signalé |

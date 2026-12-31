@@ -1,0 +1,41 @@
+---
+title: "Discoverable Well-Known Path"
+description: "The API answers at a path under /.well-known/, which can describe its configuration."
+vulnerability:
+  finding: "discoverable-well-known-path"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.well_known"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Paths under `/.well-known/` publish metadata about a server. Much of it is meant to be public, such as `security.txt` or OpenID Connect discovery, but it describes the service to anyone who asks.
+
+## Example
+
+The document is served without authentication:
+
+```bash
+$ curl -s https://api.example.com/.well-known/openid-configuration
+{ "issuer": "https://api.example.com", "token_endpoint": "https://api.example.com/oauth/token" }
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans discover.well_known
+```
+
+## What is the impact?
+
+The document helps an attacker map the authentication endpoints and features of the API. It is harmless when it is published on purpose.
+
+## How to remediate?
+
+Keep the documents clients need, remove the others, and check that none lists internal hosts or endpoints.

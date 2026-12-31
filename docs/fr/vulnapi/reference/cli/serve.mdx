@@ -1,16 +1,54 @@
 ---
 title: serve
-description: Obsolète — le serveur HTTP VulnAPI a été supprimé.
+description: Exécuter des analyses VulnAPI demandées en HTTP.
 ---
 
-:::caution
-**Obsolète.** La commande `serve` a été supprimée. Le serveur HTTP n'était pas correctement conçu et a été retiré en attendant une refonte. Suivez l'avancement et partagez vos retours sur [https://github.com/cerberauth/vulnapi/issues/303](https://github.com/cerberauth/vulnapi/issues/303).
-:::
+Exécute des analyses demandées en HTTP, pour les pipelines CI et d'autres outils : soumettez une tâche, suivez son état, puis téléchargez son rapport.
 
 ## Usage
 
 ```sh
-vulnapi serve
+vulnapi serve --allow-target <host> [flags]
 ```
 
-Cette commande affiche un avertissement d'obsolescence puis se termine ; elle ne démarre plus de serveur.
+## Options
+
+| Option | Défaut | Description |
+|---|---|---|
+| `--allow-target <host>` | `` | Hôte auquel les analyses peuvent envoyer des requêtes : `host`, `host:port` ou `*.domaine` (répétable, obligatoire) |
+| `--listen <address>` | `127.0.0.1:8080` | Adresse d'écoute |
+| `--credential <name=VARIABLE>` | `` | Identifiant que les tâches désignent par son nom, lu dans une variable d'environnement (répétable) |
+| `--jwt-issuer <issuer>` | `` | Émetteur des JWT avec lesquels les clients s'authentifient |
+| `--jwt-audience <audience>` | `` | Audience de ces JWT |
+| `--jwt-jwks-url <url>` | `` | Clés de l'émetteur, trouvées par la découverte OpenID Connect si vide |
+| `--workers <n>` | `2` | Nombre d'analyses simultanées |
+| `--queue <n>` | `16` | Nombre d'analyses pouvant attendre |
+| `--budget <n>` | `2000` | Nombre maximal de requêtes d'une analyse |
+| `--rate <rate>` | `10/s` | Débit maximal d'une analyse |
+| `--job-timeout <duration>` | `30m0s` | Durée maximale d'une analyse |
+| `--ttl <duration>` | `1h0m0s` | Durée de conservation des analyses terminées |
+
+## Authentification
+
+Les clients envoient un jeton porteur : celui de la variable `VULNAPI_SERVER_TOKEN`, ou un JWT avec `--jwt-issuer` et `--jwt-audience`. Sans authentification, le serveur n'écoute que sur l'interface de bouclage. Il ne sert pas TLS : placez-le derrière un proxy inverse pour l'exposer.
+
+## Exemples
+
+```sh
+export VULNAPI_SERVER_TOKEN=$(openssl rand -hex 32)
+vulnapi serve --allow-target api.example.com --credential staging=API_TOKEN
+
+curl -H "Authorization: Bearer $VULNAPI_SERVER_TOKEN" -H "Content-Type: application/json" \
+  -d '{"type": "curl", "target": "https://api.example.com/users", "credential": "staging"}' \
+  http://127.0.0.1:8080/scans
+curl -H "Authorization: Bearer $VULNAPI_SERVER_TOKEN" "http://127.0.0.1:8080/scans/<id>/report?format=sarif"
+```
+
+L'API est décrite par [openapi.yaml](https://github.com/cerberauth/vulnapi/blob/main/server/openapi.yaml).
+
+## Codes de sortie
+
+| Code | Signification |
+|---|---|
+| `0` | Le serveur a été arrêté |
+| `1` | Le serveur n'a pas pu démarrer |

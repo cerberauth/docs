@@ -67,15 +67,15 @@ Le format YAML contient les mêmes données que le format JSON, en syntaxe YAML.
 
 ## Seuil de gravité et intégration CI/CD
 
-L'option `--severity-threshold` (par défaut `1.0`) définit le score CVSS à partir duquel un résultat fait échouer l'analyse : VulnAPI se termine alors avec le code `1` et écrit le rapport sur **stderr** au lieu de stdout.
+L'option `--fail-on` définit la gravité à partir de laquelle un résultat fait échouer l'analyse : VulnAPI se termine alors avec le code `1`. Par défaut, les résultats avec un score CVSS de 1 ou plus le font.
 
 Cela fait échouer un pipeline CI/CD sans script intermédiaire :
 
 ```bash
-# Faire échouer le pipeline si un résultat a un CVSS >= 5.0
+# Faire échouer le pipeline si un résultat a un medium
 vulnapi scan curl https://api.example.com/endpoint \
   -H "Authorization: Bearer <token>" \
-  --severity-threshold 5.0
+  --fail-on medium
 ```
 
 ```yaml
@@ -83,24 +83,24 @@ vulnapi scan curl https://api.example.com/endpoint \
 - name: VulnAPI Scan
   run: |
     vulnapi scan openapi ./openapi.json \
-      --severity-threshold 7.0 \
+      --fail-on high \
       --output-format json \
       --output vulnapi-report.json
-  # L'étape échoue quand un résultat a un CVSS >= 7.0
+  # L'étape échoue quand un résultat a un high
 ```
 
-Définissez `--severity-threshold 0` pour échouer sur n'importe quel résultat, quel que soit son score CVSS.
+Définissez `--fail-on low` pour échouer sur tout résultat de gravité faible ou plus.
 
 ## N'exécuter que les contrôles pouvant atteindre le seuil
 
-Par défaut, `--severity-threshold` ne change que le code de sortie : tous les contrôles s'exécutent et les résultats sous le seuil restent dans le rapport. Ajoutez `--only-scans-above-threshold` pour ignorer, avant le début de l'analyse, tout contrôle dont le score CVSS maximal est inférieur à `--severity-threshold`. Comme tous les contrôles exécutés peuvent alors atteindre le seuil, VulnAPI échoue sur n'importe quel résultat :
+Par défaut, `--fail-on` ne change que le code de sortie : tous les contrôles s'exécutent et les résultats sous le niveau restent dans le rapport. Ajoutez `--only-scans-above-threshold` pour ignorer, avant l'analyse, tout contrôle qui ne peut pas atteindre ce niveau. VulnAPI échoue alors sur n'importe quel résultat :
 
 ```bash
-# N'exécuter que les contrôles pouvant atteindre un CVSS >= 7.0, et échouer sur n'importe lequel de leurs résultats
+# N'exécuter que les contrôles pouvant atteindre un high, et échouer sur n'importe lequel de leurs résultats
 vulnapi scan curl https://api.example.com/endpoint \
   -H "Authorization: Bearer <token>" \
-  --severity-threshold 7.0 \
+  --fail-on high \
   --only-scans-above-threshold
 ```
 
-Un contrôle dont dépend un contrôle conservé s'exécute quel que soit son propre score : ce filtre ne casse jamais une chaîne de dépendances.
+Un contrôle dont dépend un contrôle conservé s'exécute quel que soit son propre score.

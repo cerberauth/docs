@@ -18,6 +18,17 @@ vulnapi scan openapi <PATH_OR_URL> [flags]
 | `--security-schemes <name=value>` | `` | Sustituye el valor de un esquema de seguridad con nombre: un token, una clave de API o `user:password` para HTTP Basic (repetible) |
 | `--token-stdin` | `false` | Lee el token predeterminado desde stdin |
 | `--server-url <url>` | `` | URL base de la API, que sustituye a los `servers` de la especificación |
+| `--include-path <glob>` | `` | Escanea solo las operaciones cuya ruta coincide con este patrón, p. ej. `/users/**` (repetible) |
+| `--exclude-path <glob>` | `` | No escanea las operaciones cuya ruta coincide con este patrón (repetible) |
+| `--tag <name>` | `` | Escanea solo las operaciones con esta etiqueta (repetible) |
+| `--operation-id <id>` | `` | Escanea solo la operación con este identificador (repetible) |
+| `--method <verb>` | `` | Escanea solo las operaciones con este método (repetible) |
+| `--server-index <n>` | `` | Índice del servidor de la especificación que se escanea, desde 0 |
+| `--strict-spec` | `` | Falla cuando la especificación no es válida |
+| `--include-optional-params` | `` | Envía también los parámetros opcionales |
+| `--seed <n>` | `` | Semilla de los valores generados, para repetir las mismas peticiones (aleatoria si es `0`, se muestra con `--verbose`) |
+| `--allow-external-refs` | `` | Resuelve `$ref` a otros archivos y URL, para documentos de confianza |
+| `--prefer-media-type <type>` | `` | Tipo de contenido del cuerpo que se envía cuando una operación lo ofrece |
 
 También acepta todas las [opciones comunes](/es/docs/vulnapi/reference/cli/#opciones-comunes).
 
@@ -57,9 +68,4 @@ vulnapi scan openapi ./openapi.json \
 
 ## Códigos de salida
 
-| Código | Significado |
-|---|---|
-| `0` | El escaneo terminó sin ningún hallazgo igual o superior a `--severity-threshold` |
-| `1` | Al menos un hallazgo alcanzó `--severity-threshold`, o hubo un error fatal (especificación no válida, fallo de red, etc.) |
-
-El informe también se escribe en stderr cuando un hallazgo alcanza `--severity-threshold`. Consulta el [comportamiento de salida](/es/docs/vulnapi/reference/cli/#comportamiento-de-salida).
+Consulta el [comportamiento de salida](/es/docs/vulnapi/reference/cli/#comportamiento-de-salida).

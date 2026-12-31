@@ -1,0 +1,41 @@
+---
+title: "Endpoint de estado descubrible"
+description: "Un endpoint de estado responde en una ruta conocida como /health."
+vulnerability:
+  finding: "discoverable-healthcheck-endpoint"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.healthcheck"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Un endpoint de estado indica a cualquiera si el servicio y, a veces, los componentes de los que depende están en funcionamiento. Está pensado para balanceadores de carga y monitorización, no para el público.
+
+## Ejemplo
+
+El endpoint responde sin autenticación:
+
+```bash
+$ curl -s https://api.example.com/health
+{ "status": "UP", "components": { "db": { "status": "UP" } } }
+```
+
+## ¿Cómo detectarla?
+
+### Con VulnAPI
+
+Para probar solo esta vulnerabilidad, selecciona sus comprobaciones con `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans discover.healthcheck
+```
+
+## ¿Cuál es el impacto?
+
+Un atacante descubre de qué componentes depende la API y puede observar el efecto de sus peticiones sobre ellos. Una respuesta detallada también puede revelar versiones o nombres de host internos.
+
+## ¿Cómo remediarla?
+
+Expón el endpoint solo a la red que monitoriza el servicio, o exige autenticación. Si debe ser público, responde únicamente con el estado.

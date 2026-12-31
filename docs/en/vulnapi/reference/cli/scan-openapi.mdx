@@ -18,6 +18,17 @@ vulnapi scan openapi <PATH_OR_URL> [flags]
 | `--security-schemes <name=value>` | `` | Override the value for a named security scheme: a token, an API key, or `user:password` for HTTP Basic (repeatable) |
 | `--token-stdin` | `false` | Read the default token from stdin |
 | `--server-url <url>` | `` | Base URL of the API, overriding the `servers` of the specification |
+| `--include-path <glob>` | `` | Only scan the operations whose path matches this pattern, e.g. `/users/**` (repeatable) |
+| `--exclude-path <glob>` | `` | Do not scan the operations whose path matches this pattern (repeatable) |
+| `--tag <name>` | `` | Only scan the operations with this tag (repeatable) |
+| `--operation-id <id>` | `` | Only scan the operation with this ID (repeatable) |
+| `--method <verb>` | `` | Only scan the operations with this method (repeatable) |
+| `--server-index <n>` | `` | Index of the server of the specification to scan, from 0 |
+| `--strict-spec` | `` | Fail when the specification is not valid |
+| `--include-optional-params` | `` | Also send the optional parameters |
+| `--seed <n>` | `` | Seed of the generated values, to send the same requests again (random when `0`, shown with `--verbose`) |
+| `--allow-external-refs` | `` | Resolve `$ref` to other files and URLs, for trusted documents |
+| `--prefer-media-type <type>` | `` | Request body media type to send when an operation offers it |
 
 Also accepts all [common flags](/docs/vulnapi/reference/cli/#common-flags).
 
@@ -57,9 +68,4 @@ vulnapi scan openapi ./openapi.json \
 
 ## Exit codes
 
-| Code | Meaning |
-|---|---|
-| `0` | Scan completed with no finding at or above `--severity-threshold` |
-| `1` | At least one finding reached `--severity-threshold`, or a fatal error (invalid spec, network failure, etc.) |
-
-The report is also written to stderr when a finding reaches `--severity-threshold`. See [exit behaviour](/docs/vulnapi/reference/cli/#exit-behaviour).
+See [exit behaviour](/docs/vulnapi/reference/cli/#exit-behaviour).

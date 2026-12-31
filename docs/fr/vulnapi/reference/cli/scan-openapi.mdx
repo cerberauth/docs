@@ -18,6 +18,17 @@ vulnapi scan openapi <PATH_OR_URL> [flags]
 | `--security-schemes <name=value>` | `` | Remplace la valeur d'un schéma de sécurité nommé : un token, une API key, ou `utilisateur:mot-de-passe` pour HTTP Basic (répétable) |
 | `--token-stdin` | `false` | Lit le token par défaut depuis stdin |
 | `--server-url <url>` | `` | URL de base de l'API, qui remplace les `servers` de la spécification |
+| `--include-path <glob>` | `` | N'analyser que les opérations dont le chemin correspond à ce motif, p. ex. `/users/**` (répétable) |
+| `--exclude-path <glob>` | `` | Ne pas analyser les opérations dont le chemin correspond à ce motif (répétable) |
+| `--tag <name>` | `` | N'analyser que les opérations avec ce tag (répétable) |
+| `--operation-id <id>` | `` | N'analyser que l'opération avec cet identifiant (répétable) |
+| `--method <verb>` | `` | N'analyser que les opérations avec cette méthode (répétable) |
+| `--server-index <n>` | `` | Index du serveur de la spécification à analyser, à partir de 0 |
+| `--strict-spec` | `` | Échouer quand la spécification n'est pas valide |
+| `--include-optional-params` | `` | Envoyer aussi les paramètres facultatifs |
+| `--seed <n>` | `` | Graine des valeurs générées, pour renvoyer les mêmes requêtes (aléatoire si `0`, affichée avec `--verbose`) |
+| `--allow-external-refs` | `` | Résoudre les `$ref` vers d'autres fichiers et URL, pour les documents de confiance |
+| `--prefer-media-type <type>` | `` | Type de média du corps à envoyer quand une opération le propose |
 
 Accepte aussi toutes les [options communes](/fr/docs/vulnapi/reference/cli/#options-communes).
 
@@ -57,9 +68,4 @@ vulnapi scan openapi ./openapi.json \
 
 ## Codes de sortie
 
-| Code | Signification |
-|---|---|
-| `0` | Scan terminé sans résultat atteignant `--severity-threshold` |
-| `1` | Au moins un résultat a atteint `--severity-threshold`, ou erreur fatale (spécification invalide, échec réseau, etc.) |
-
-Le rapport est aussi écrit sur stderr quand un résultat atteint `--severity-threshold`. Voir [comportement de sortie](/fr/docs/vulnapi/reference/cli/#comportement-de-sortie).
+Voir [comportement de sortie](/fr/docs/vulnapi/reference/cli/#comportement-de-sortie).

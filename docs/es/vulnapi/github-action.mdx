@@ -91,14 +91,14 @@ Si necesitas más control, instala `vulnapi` en un paso y ejecuta cualquier coma
   run: go install github.com/cerberauth/vulnapi@latest
 
 - name: Scan
-  run: vulnapi scan openapi ./openapi.json --severity-threshold 7
+  run: vulnapi scan openapi ./openapi.json --fail-on high
 ```
 
 O con la imagen de Docker:
 
 ```yaml
 - name: Scan
-  run: docker run --rm -v "$PWD":/data cerberauth/vulnapi scan openapi /data/openapi.json --severity-threshold 7
+  run: docker run --rm -v "$PWD":/data cerberauth/vulnapi scan openapi /data/openapi.json --fail-on high
 ```
 
-`vulnapi scan` termina con `1` cuando un hallazgo alcanza `--severity-threshold` (`1.0` de forma predeterminada), lo que hace fallar el paso. Consulta el [comportamiento de salida](/es/docs/vulnapi/reference/cli/#comportamiento-de-salida).
+`vulnapi scan` termina con `1` cuando un hallazgo alcanza `--fail-on` (CVSS 1 de forma predeterminada), lo que hace fallar el paso. Consulta el [comportamiento de salida](/es/docs/vulnapi/reference/cli/#comportamiento-de-salida).

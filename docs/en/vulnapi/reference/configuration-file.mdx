@@ -73,7 +73,7 @@ Flags override environment variables, which override the environment selected wi
 | `scan.operations` | Operation filters: `paths`, `excludePaths` (`*` matches a segment, `**` any number), `tags`, `operationIds`, `methods` |
 | `scan.allowUnsafeMethods` | `--allow-unsafe-methods` |
 | `scan.rate`, `scan.timeout` | `--rate` and the request timeout (`--max-time`), e.g. `10/s` and `30s` |
-| `report.failOn` | `info`, `low`, `medium`, `high`, `critical` or a CVSS score; replaces `--severity-threshold` |
+| `report.failOn` | `info`, `low`, `medium`, `high`, `critical` or a CVSS score; replaces `--fail-on` |
 | `report.outputs` | Report files, each with a `format` and a `path` |
 | `report.url`, `report.format`, `report.headers` | `--report-url`, `--report-format` and `--report-header` |
 | `suppressions` | Findings to accept: `check`, optional `operation` ID, mandatory `reason` and `expires` (`YYYY-MM-DD`). After `expires`, the finding is reported again |

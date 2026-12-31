@@ -1,0 +1,41 @@
+---
+title: "Point de contrôle de santé découvrable"
+description: "Un point de contrôle de santé répond sur un chemin connu tel que /health."
+vulnerability:
+  finding: "discoverable-healthcheck-endpoint"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.healthcheck"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+Un point de contrôle de santé indique à tous si le service, et parfois les composants dont il dépend, fonctionnent. Il est destiné aux répartiteurs de charge et à la supervision, pas au public.
+
+## Exemple
+
+Le point de contrôle répond sans authentification :
+
+```bash
+$ curl -s https://api.example.com/health
+{ "status": "UP", "components": { "db": { "status": "UP" } } }
+```
+
+## Comment le détecter ?
+
+### Avec VulnAPI
+
+Pour ne tester que cette vulnérabilité, sélectionnez ses contrôles avec `--scans` :
+
+```bash
+vulnapi scan curl [url] --scans discover.healthcheck
+```
+
+## Quel est l'impact ?
+
+Un attaquant apprend de quels composants dépend l'API et peut observer l'effet de ses requêtes sur eux. Une réponse détaillée peut aussi révéler des versions ou des noms d'hôtes internes.
+
+## Comment corriger ?
+
+N'exposez ce point de contrôle qu'au réseau qui supervise le service, ou exigez une authentification. S'il doit être public, ne renvoyez que l'état.

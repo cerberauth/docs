@@ -17,7 +17,7 @@ La CLI `vulnapi` abarca el escaneo de seguridad de API, el descubrimiento y las 
   <LinkCard title="discover domain" description="Descubre endpoints de API en los subdominios habituales." href="/es/docs/vulnapi/reference/cli/discover-domain/" />
   <LinkCard title="jwt generate" description="Genera un nuevo JWT a partir de un token existente con otro algoritmo o clave." href="/es/docs/vulnapi/reference/cli/jwt-generate/" />
   <LinkCard title="config" description="Valida y muestra el archivo de configuración." href="/es/docs/vulnapi/reference/configuration-file/#comandos" />
-  <LinkCard title="serve" description="Obsoleto: el servidor HTTP de VulnAPI se ha eliminado." href="/es/docs/vulnapi/reference/cli/serve/" />
+  <LinkCard title="serve" description="Ejecuta escaneos solicitados por HTTP." href="/es/docs/vulnapi/reference/cli/serve/" />
 </CardGrid>
 
 ## Uso global
@@ -62,8 +62,16 @@ Todos los comandos `scan` y `discover` comparten estas opciones. Las opciones de
 | `--report-format <format>` | `json` | Formato para `--report-url`: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
 | `--report-url <url>` | `` | URL a la que se envía el informe (HTTP `POST`) |
 | `--no-progress` | `false` | Desactiva la barra de progreso |
-| `--severity-threshold <score>` | `1.0` | Puntuación CVSS a partir de la cual (inclusive) un hallazgo hace terminar con `1` y el informe va a stderr |
-| `--only-scans-above-threshold` | `false` | Ejecuta solo las comprobaciones que podrían alcanzar `--severity-threshold`; termina con error ante cualquier hallazgo, ya que todas pueden alcanzarlo |
+| `--fail-on <level>` | `` | Salir con el código `1` ante un hallazgo de esta severidad o superior: `none`, `low`, `medium`, `high` o `critical`. Por defecto CVSS 1; cualquier hallazgo con `--scans` o `--only-scans-above-threshold` |
+| `--min-severity <level>` | `` | Severidad mínima mostrada en el informe del terminal: `low`, `medium`, `high` o `critical`. Los archivos y `--report-url` reciben todos los hallazgos |
+| `--fail-on-error` | `false` | Salir con el código `2` cuando hay comprobaciones con error |
+| `--only-scans-above-threshold` | `false` | Ejecuta solo las comprobaciones que podrían alcanzar el nivel `--fail-on`; falla ante cualquier hallazgo, ya que todas pueden |
+| `--dry-run` | `false` | Muestra lo que haría el escaneo sin enviar ninguna petición al objetivo |
+| `--debug` | `false` | Registra además cada petición y respuesta, con las credenciales ocultas |
+| `--log-format <format>` | `text` | Formato de los registros escritos en stderr: `text` o `json` |
+| `--max-concurrency <n>` | `0` | Número máximo de peticiones simultáneas por host (`0` lo deduce de `--rate`, hasta 20) |
+| `--short-circuit <mode>` | `off` | Omite las comprobaciones cuyos hallazgos ya se han encontrado en la operación: `off`, `shadow` u `on` |
+| `--budget <n>` | `0` | Número máximo de peticiones que puede enviar el escaneo (`0` = sin límite) |
 | `--allow-unsafe-methods` | `false` | Permite que las comprobaciones envíen métodos HTTP no seguros (`POST`, `PUT`, `PATCH`, `DELETE`) con credenciales válidas |
 | `--format <format>` | `terminal` | Formato de visualización en la terminal: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
 | `--no-color` | `` | Desactiva los colores ANSI en la salida de la terminal |
@@ -95,11 +103,20 @@ Todos los comandos `scan` y `discover` comparten estas opciones. Las opciones de
 
 ## Comportamiento de salida
 
-Cuando al menos un hallazgo tiene una puntuación CVSS igual o superior a `--severity-threshold`, los comandos `scan` terminan con el código `1` y escriben el informe en **stderr** en lugar de stdout, de modo que los pasos de CI/CD fallan sin necesidad de un script envoltorio. El umbral predeterminado es `1.0`. Cuando `--scans` selecciona las comprobaciones, cualquier hallazgo hace terminar con `1`, sea cual sea su puntuación.
+Los comandos `scan` y `discover` usan los mismos códigos de salida:
 
 | Código | Significado |
 |---|---|
-| `0` | El escaneo terminó sin ningún hallazgo igual o superior a `--severity-threshold` |
-| `1` | Al menos un hallazgo alcanzó `--severity-threshold`, o el comando falló |
+| `0` | Ningún hallazgo alcanza el nivel de `--fail-on` |
+| `1` | Al menos un hallazgo alcanza el nivel de `--fail-on` |
+| `2` | El escaneo no pudo ejecutarse, o hubo comprobaciones con error y se definió `--fail-on-error` |
 
-Añade `--only-scans-above-threshold` para que, en su lugar, se omita antes del escaneo cualquier comprobación que no pueda alcanzar el umbral. Como todas las comprobaciones que se ejecutan pueden alcanzarlo, VulnAPI termina entonces con un valor distinto de cero ante cualquier hallazgo. Consulta [Ejecutar solo las comprobaciones que podrían alcanzar el umbral](/es/docs/vulnapi/reference/output-formats/#ejecutar-solo-las-comprobaciones-que-podrían-alcanzar-el-umbral).
+Sin `--fail-on`, un hallazgo con puntuación CVSS de 1 o más sale con el código `1`, igual que cualquier hallazgo cuando las comprobaciones se eligen con `--scans`. Las comprobaciones con error se resumen en stderr. `--severity-threshold <score>` está obsoleto pero se sigue aceptando.
+
+## Solución de problemas
+
+Los registros se escriben en stderr. `--verbose` (`-v`) registra cada comprobación y por qué se omitió, `--debug` registra además cada petición y respuesta con las credenciales ocultas, y `--log-format json` los escribe en JSON. `--dry-run` muestra lo que se escanearía sin enviar ninguna petición.
+
+## Identificadores de las comprobaciones
+
+`vulnapi checks` lista cada identificador con su severidad, CWE, categoría OWASP e identificadores anteriores, que `--scans` y `--exclude-scans` siguen aceptando. `vulnapi checks --format json` los ofrece a otras herramientas, y `vulnapi version --format json` hace lo mismo con la versión.

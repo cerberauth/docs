@@ -1,16 +1,54 @@
 ---
 title: serve
-description: Obsoleto. El servidor HTTP de VulnAPI se ha eliminado.
+description: Ejecuta escaneos de VulnAPI solicitados por HTTP.
 ---
 
-:::caution
-**Obsoleto.** El comando `serve` se ha eliminado. El servidor HTTP no estaba bien diseñado y se ha retirado a la espera de un rediseño. Sigue los avances y envía tus comentarios en [https://github.com/cerberauth/vulnapi/issues/303](https://github.com/cerberauth/vulnapi/issues/303).
-:::
+Ejecuta escaneos solicitados por HTTP, para pipelines de CI y otras herramientas: envía un trabajo, consulta su estado y descarga su informe.
 
 ## Uso
 
 ```sh
-vulnapi serve
+vulnapi serve --allow-target <host> [flags]
 ```
 
-Al ejecutar este comando se imprime un aviso de obsolescencia y termina; ya no inicia ningún servidor.
+## Opciones
+
+| Opción | Predeterminado | Descripción |
+|---|---|---|
+| `--allow-target <host>` | `` | Host al que los escaneos pueden enviar peticiones: `host`, `host:port` o `*.dominio` (repetible, obligatorio) |
+| `--listen <address>` | `127.0.0.1:8080` | Dirección de escucha |
+| `--credential <name=VARIABLE>` | `` | Credencial que los trabajos citan por su nombre, leída de una variable de entorno (repetible) |
+| `--jwt-issuer <issuer>` | `` | Emisor de los JWT con los que se autentican los clientes |
+| `--jwt-audience <audience>` | `` | Audiencia de esos JWT |
+| `--jwt-jwks-url <url>` | `` | Claves del emisor, obtenidas por descubrimiento OpenID Connect si está vacío |
+| `--workers <n>` | `2` | Número de escaneos simultáneos |
+| `--queue <n>` | `16` | Número de escaneos que pueden esperar |
+| `--budget <n>` | `2000` | Número máximo de peticiones de un escaneo |
+| `--rate <rate>` | `10/s` | Ritmo máximo de un escaneo |
+| `--job-timeout <duration>` | `30m0s` | Duración máxima de un escaneo |
+| `--ttl <duration>` | `1h0m0s` | Tiempo que se conservan los escaneos terminados |
+
+## Autenticación
+
+Los clientes envían un token portador: el de la variable `VULNAPI_SERVER_TOKEN`, o un JWT con `--jwt-issuer` y `--jwt-audience`. Sin autenticación, el servidor solo escucha en la interfaz de bucle local. No sirve TLS: colócalo detrás de un proxy inverso para exponerlo.
+
+## Ejemplos
+
+```sh
+export VULNAPI_SERVER_TOKEN=$(openssl rand -hex 32)
+vulnapi serve --allow-target api.example.com --credential staging=API_TOKEN
+
+curl -H "Authorization: Bearer $VULNAPI_SERVER_TOKEN" -H "Content-Type: application/json" \
+  -d '{"type": "curl", "target": "https://api.example.com/users", "credential": "staging"}' \
+  http://127.0.0.1:8080/scans
+curl -H "Authorization: Bearer $VULNAPI_SERVER_TOKEN" "http://127.0.0.1:8080/scans/<id>/report?format=sarif"
+```
+
+La API se describe en [openapi.yaml](https://github.com/cerberauth/vulnapi/blob/main/server/openapi.yaml).
+
+## Códigos de salida
+
+| Código | Significado |
+|---|---|
+| `0` | El servidor se detuvo |
+| `1` | El servidor no pudo arrancar |

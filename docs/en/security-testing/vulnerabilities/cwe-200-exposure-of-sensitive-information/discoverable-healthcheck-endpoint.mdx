@@ -1,0 +1,41 @@
+---
+title: "Discoverable Healthcheck Endpoint"
+description: "A healthcheck endpoint answers at a well-known path such as /health."
+vulnerability:
+  finding: "discoverable-healthcheck-endpoint"
+  severity: "Info"
+  tools: ["vulnapi"]
+  owasp: [{"text":"OWASP API7:2023 Server Side Request Forgery","href":"https://owasp.org/API-Security/editions/2023/en/0xa7-server-side-request-forgery/"}]
+  cwe: [{"text":"CWE-200: Exposure of Sensitive Information to an Unauthorized Actor","href":"https://cwe.mitre.org/data/definitions/200.html"}]
+  checks: {"vulnapi":["discover.healthcheck"]}
+  cvss: {"score":"0","vector":"CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N"}
+  tags: ["information-disclosure"]
+---
+A healthcheck endpoint tells anyone whether the service and, sometimes, the components it depends on are up. It is meant for load balancers and monitoring, not for the public.
+
+## Example
+
+The endpoint answers without authentication:
+
+```bash
+$ curl -s https://api.example.com/health
+{ "status": "UP", "components": { "db": { "status": "UP" } } }
+```
+
+## How to detect it?
+
+### With VulnAPI
+
+To test only this vulnerability, select its checks with `--scans`:
+
+```bash
+vulnapi scan curl [url] --scans discover.healthcheck
+```
+
+## What is the impact?
+
+An attacker learns which components the API relies on and can watch the effect of their requests on them. A detailed answer may also disclose versions or internal host names.
+
+## How to remediate?
+
+Only expose the healthcheck to the network which monitors the service, or require authentication. When it has to be public, answer with the status alone.

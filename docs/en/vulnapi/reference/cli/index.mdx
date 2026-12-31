@@ -17,7 +17,7 @@ The `vulnapi` CLI covers API security scanning, discovery, and JWT utilities.
   <LinkCard title="discover domain" description="Discover API endpoints across common subdomains." href="/docs/vulnapi/reference/cli/discover-domain/" />
   <LinkCard title="jwt generate" description="Generate a new JWT from an existing token with a different algorithm or key." href="/docs/vulnapi/reference/cli/jwt-generate/" />
   <LinkCard title="config" description="Validate and show the configuration file." href="/docs/vulnapi/reference/configuration-file/#commands" />
-  <LinkCard title="serve" description="Deprecated — the VulnAPI HTTP server has been removed." href="/docs/vulnapi/reference/cli/serve/" />
+  <LinkCard title="serve" description="Run scans requested over HTTP." href="/docs/vulnapi/reference/cli/serve/" />
 </CardGrid>
 
 ## Global usage
@@ -62,8 +62,16 @@ All `scan` and `discover` commands share these flags. HTTP client flags follow t
 | `--report-format <format>` | `json` | Format for `--report-url`: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
 | `--report-url <url>` | `` | URL to send the report to (HTTP `POST`) |
 | `--no-progress` | `false` | Disable the progress bar |
-| `--severity-threshold <score>` | `1.0` | CVSS score at or above which a finding exits `1` and the report goes to stderr |
-| `--only-scans-above-threshold` | `false` | Only run checks that could reach `--severity-threshold`; exits on any finding since all of them do |
+| `--fail-on <level>` | `` | Exit with status `1` on a finding of this severity or higher: `none`, `low`, `medium`, `high` or `critical`. By default, CVSS 1; any finding with `--scans` or `--only-scans-above-threshold` |
+| `--min-severity <level>` | `` | Lowest severity shown in the terminal report: `low`, `medium`, `high` or `critical`. Files and `--report-url` get every finding |
+| `--fail-on-error` | `false` | Exit with status `2` when checks errored |
+| `--only-scans-above-threshold` | `false` | Only run checks that could reach the `--fail-on` level; exits on any finding since all of them do |
+| `--dry-run` | `false` | Print what the scan would do, without sending any request to the target |
+| `--debug` | `false` | Also log every request and response, with credentials redacted |
+| `--log-format <format>` | `text` | Format of the logs written to stderr: `text` or `json` |
+| `--max-concurrency <n>` | `0` | Maximum number of requests in flight per host (`0` derives it from `--rate`, up to 20) |
+| `--short-circuit <mode>` | `off` | Skip checks whose findings are already found on the operation: `off`, `shadow` or `on` |
+| `--budget <n>` | `0` | Maximum number of requests the scan may send (`0` = unlimited) |
 | `--allow-unsafe-methods` | `false` | Allow checks to send unsafe HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) with valid credentials |
 | `--format <format>` | `terminal` | Terminal display format: `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
 | `--no-color` | `` | Disable ANSI colors in terminal output |
@@ -95,11 +103,20 @@ All `scan` and `discover` commands share these flags. HTTP client flags follow t
 
 ## Exit behaviour
 
-When at least one finding has a CVSS score at or above `--severity-threshold`, the `scan` commands exit with code `1` and write the report to **stderr** instead of stdout, so CI/CD steps fail without a wrapper script. The default threshold is `1.0`. When `--scans` selects the checks, any finding exits `1`, whatever its score.
+`scan` and `discover` commands follow the same exit codes:
 
 | Code | Meaning |
 |---|---|
-| `0` | The scan completed with no finding at or above `--severity-threshold` |
-| `1` | At least one finding reached `--severity-threshold`, or the command failed |
+| `0` | No finding at or above the `--fail-on` level |
+| `1` | At least one finding at or above the `--fail-on` level |
+| `2` | The scan could not run, or checks errored and `--fail-on-error` is set |
 
-Add `--only-scans-above-threshold` to instead skip any check that couldn't reach the threshold before the scan runs. Since every check that does run can reach it, VulnAPI then exits non-zero on any finding at all. See [Only Running Checks That Could Reach the Threshold](/docs/vulnapi/reference/output-formats/#only-running-checks-that-could-reach-the-threshold).
+Without `--fail-on`, findings with a CVSS score of 1 or higher exit `1`, and any finding does when the checks are selected with `--scans`. Errored checks are summarised on stderr. `--severity-threshold <score>` is deprecated but still accepted.
+
+## Troubleshooting
+
+Logs are written to stderr. `--verbose` (`-v`) logs each check and why it was skipped, `--debug` also logs every request and response with credentials redacted, and `--log-format json` prints them as JSON. `--dry-run` shows what would be scanned without sending any request.
+
+## Check IDs
+
+`vulnapi checks` lists every check ID with its severity, CWE, OWASP category and former IDs, which `--scans` and `--exclude-scans` still accept. `vulnapi checks --format json` prints it for tools, and `vulnapi version --format json` does the same for the version.

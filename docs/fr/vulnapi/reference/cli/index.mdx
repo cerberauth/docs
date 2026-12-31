@@ -17,7 +17,7 @@ Le CLI `vulnapi` couvre le scan de sécurité API, la découverte, et les utilit
   <LinkCard title="discover domain" description="Découvrir des endpoints API à travers des sous-domaines courants." href="/fr/docs/vulnapi/reference/cli/discover-domain/" />
   <LinkCard title="jwt generate" description="Générer un nouveau JWT à partir d'un token existant avec un algorithme ou une clé différente." href="/fr/docs/vulnapi/reference/cli/jwt-generate/" />
   <LinkCard title="config" description="Valider et afficher le fichier de configuration." href="/fr/docs/vulnapi/reference/configuration-file/#commandes" />
-  <LinkCard title="serve" description="Obsolète — le serveur HTTP VulnAPI a été supprimé." href="/fr/docs/vulnapi/reference/cli/serve/" />
+  <LinkCard title="serve" description="Exécuter des analyses demandées en HTTP." href="/fr/docs/vulnapi/reference/cli/serve/" />
 </CardGrid>
 
 ## Usage global
@@ -62,8 +62,16 @@ Toutes les commandes `scan` et `discover` partagent ces options. Les options du 
 | `--report-format <format>` | `json` | Format pour `--report-url` : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
 | `--report-url <url>` | `` | URL vers laquelle envoyer le rapport (`POST` HTTP) |
 | `--no-progress` | `false` | Désactiver la barre de progression |
-| `--severity-threshold <score>` | `1.0` | Score CVSS à partir duquel un résultat entraîne le code `1` et le rapport est écrit sur stderr |
-| `--only-scans-above-threshold` | `false` | N'exécute que les contrôles pouvant atteindre `--severity-threshold` ; échoue sur n'importe quel résultat puisque tous peuvent l'atteindre |
+| `--fail-on <level>` | `` | Sortir avec le code `1` pour un résultat de cette gravité ou plus : `none`, `low`, `medium`, `high` ou `critical`. Par défaut CVSS 1 ; tout résultat avec `--scans` ou `--only-scans-above-threshold` |
+| `--min-severity <level>` | `` | Gravité minimale affichée dans le rapport du terminal : `low`, `medium`, `high` ou `critical`. Les fichiers et `--report-url` reçoivent tous les résultats |
+| `--fail-on-error` | `false` | Sortir avec le code `2` quand des contrôles ont échoué en erreur |
+| `--only-scans-above-threshold` | `false` | N'exécute que les contrôles pouvant atteindre le niveau `--fail-on` ; échoue sur tout résultat puisque tous le peuvent |
+| `--dry-run` | `false` | Afficher ce que ferait l'analyse, sans envoyer de requête à la cible |
+| `--debug` | `false` | Journaliser aussi chaque requête et réponse, identifiants masqués |
+| `--log-format <format>` | `text` | Format des journaux écrits sur stderr : `text` ou `json` |
+| `--max-concurrency <n>` | `0` | Nombre maximal de requêtes simultanées par hôte (`0` le déduit de `--rate`, jusqu'à 20) |
+| `--short-circuit <mode>` | `off` | Ignorer les contrôles dont les résultats sont déjà trouvés sur l'opération : `off`, `shadow` ou `on` |
+| `--budget <n>` | `0` | Nombre maximal de requêtes que l'analyse peut envoyer (`0` = illimité) |
 | `--allow-unsafe-methods` | `false` | Autorise les contrôles à envoyer des méthodes HTTP non sûres (`POST`, `PUT`, `PATCH`, `DELETE`) avec des identifiants valides |
 | `--format <format>` | `terminal` | Format d'affichage dans le terminal : `json`, `yaml`, `jsonl`, `sarif`, `markdown`, `html`, `terminal`, `junit`, `gitlab` |
 | `--no-color` | `` | Désactiver les couleurs ANSI dans la sortie du terminal |
@@ -95,11 +103,20 @@ Toutes les commandes `scan` et `discover` partagent ces options. Les options du 
 
 ## Comportement de sortie
 
-Lorsqu'au moins un résultat a un score CVSS supérieur ou égal à `--severity-threshold`, les commandes `scan` se terminent avec le code `1` et écrivent le rapport sur **stderr** au lieu de stdout : les étapes CI/CD échouent sans script supplémentaire. Le seuil par défaut est `1.0`. Quand `--scans` sélectionne les contrôles, tout résultat entraîne le code `1`, quel que soit son score.
+Les commandes `scan` et `discover` utilisent les mêmes codes de sortie :
 
 | Code | Signification |
 |---|---|
-| `0` | Analyse terminée sans résultat atteignant `--severity-threshold` |
-| `1` | Au moins un résultat a atteint `--severity-threshold`, ou la commande a échoué |
+| `0` | Aucun résultat atteignant le niveau `--fail-on` |
+| `1` | Au moins un résultat atteint le niveau `--fail-on` |
+| `2` | L'analyse n'a pas pu s'exécuter, ou des contrôles sont en erreur et `--fail-on-error` est défini |
 
-Ajoutez `--only-scans-above-threshold` pour ignorer avant l'analyse tout contrôle qui ne pourrait pas atteindre ce seuil. Puisque tous les contrôles exécutés peuvent alors l'atteindre, VulnAPI échoue sur n'importe quel résultat.
+Sans `--fail-on`, un résultat avec un score CVSS de 1 ou plus sort avec le code `1`, comme tout résultat lorsque les contrôles sont choisis avec `--scans`. Les contrôles en erreur sont résumés sur stderr. `--severity-threshold <score>` est obsolète mais toujours accepté.
+
+## Dépannage
+
+Les journaux sont écrits sur stderr. `--verbose` (`-v`) journalise chaque contrôle et la raison pour laquelle il a été ignoré, `--debug` journalise aussi chaque requête et réponse avec les identifiants masqués, et `--log-format json` les écrit en JSON. `--dry-run` montre ce qui serait analysé sans envoyer de requête.
+
+## Identifiants des contrôles
+
+`vulnapi checks` liste chaque identifiant de contrôle avec sa gravité, son CWE, sa catégorie OWASP et ses anciens identifiants, toujours acceptés par `--scans` et `--exclude-scans`. `vulnapi checks --format json` les fournit aux outils, et `vulnapi version --format json` fait de même pour la version.

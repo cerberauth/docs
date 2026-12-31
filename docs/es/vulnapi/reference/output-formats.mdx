@@ -67,15 +67,15 @@ El formato YAML contiene los mismos datos que el formato JSON, con sintaxis YAML
 
 ## Umbral de severidad e integración con CI/CD
 
-La opción `--severity-threshold` (predeterminado `1.0`) establece la puntuación CVSS a partir de la cual (inclusive) un hallazgo hace fallar el escaneo: VulnAPI termina entonces con el código `1` y escribe el informe en **stderr** en lugar de stdout.
+La opción `--fail-on` establece la severidad a partir de la cual un hallazgo hace fallar el escaneo: VulnAPI termina entonces con el código `1`. Por defecto lo hacen los hallazgos con puntuación CVSS de 1 o más.
 
 Esto hace fallar un pipeline de CI/CD sin necesidad de un script envoltorio:
 
 ```bash
-# Fail the pipeline if any finding has CVSS >= 5.0
+# Fail the pipeline if any finding has medium
 vulnapi scan curl https://api.example.com/endpoint \
   -H "Authorization: Bearer <token>" \
-  --severity-threshold 5.0
+  --fail-on medium
 ```
 
 ```yaml
@@ -83,24 +83,24 @@ vulnapi scan curl https://api.example.com/endpoint \
 - name: VulnAPI Scan
   run: |
     vulnapi scan openapi ./openapi.json \
-      --severity-threshold 7.0 \
+      --fail-on high \
       --output-format json \
       --output vulnapi-report.json
-  # The step fails when a finding has CVSS >= 7.0
+  # The step fails when a finding has high
 ```
 
-Define `--severity-threshold 0` para fallar ante cualquier hallazgo, sea cual sea su puntuación CVSS.
+Define `--fail-on low` para fallar ante cualquier hallazgo de severidad baja o superior.
 
 ## Ejecutar solo las comprobaciones que podrían alcanzar el umbral
 
-De forma predeterminada, `--severity-threshold` solo cambia el comportamiento de salida: todas las comprobaciones se siguen ejecutando y los hallazgos por debajo del umbral se siguen notificando (en stdout). Pasa `--only-scans-above-threshold` para que, en su lugar, se omita antes incluso de empezar el escaneo cualquier comprobación cuya puntuación CVSS máxima posible sea inferior a `--severity-threshold`. Como todas las comprobaciones que se ejecutan pueden alcanzar el umbral, VulnAPI termina con un valor distinto de cero ante cualquier hallazgo, no solo ante los que superan el umbral:
+De forma predeterminada, `--fail-on` solo cambia el código de salida: todas las comprobaciones se ejecutan y los hallazgos por debajo del nivel se siguen notificando. Pasa `--only-scans-above-threshold` para omitir, antes del escaneo, las comprobaciones que no pueden alcanzar ese nivel. VulnAPI falla entonces ante cualquier hallazgo:
 
 ```bash
-# Only run checks that could report CVSS >= 7.0, and fail on any of their findings
+# Only run checks that could report high, and fail on any of their findings
 vulnapi scan curl https://api.example.com/endpoint \
   -H "Authorization: Bearer <token>" \
-  --severity-threshold 7.0 \
+  --fail-on high \
   --only-scans-above-threshold
 ```
 
-Una comprobación de la que depende otra que se conserva se ejecuta de todos modos, sea cual sea su puntuación: este filtro nunca rompe las cadenas de dependencias.
+Una comprobación de la que depende otra que se conserva se ejecuta de todos modos.
