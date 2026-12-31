@@ -78,6 +78,26 @@ proxyaudit scan https://proxy.example.com \
   --report-header "Authorization=Bearer $REPORT_TOKEN"
 ```
 
+## Confidence
+
+Every observed finding says how sure the scanner is, in the `confidence` field of the report:
+
+| Level | Meaning |
+|---|---|
+| `confirmed` | Observed and verified (against a baseline or a callback, with a cracked secret), or a plain fact of the response, such as a missing header |
+| `firm` | Strong signal from one response, not verified |
+| `tentative` | Heuristic, or a legitimate target could answer the same |
+
+A finding without a confidence passes every level. Mitigated entries have none.
+
+`--min-confidence` is `firm` by default: `tentative` findings are reported but no longer fail the command, and the terminal leaves them out and says how many. Files written with `--output` and reports sent to `--report-url` always get every finding. Use `--min-confidence tentative` to fail on every finding, as before.
+
+## Evidence
+
+A finding observed over HTTP carries the request and response proving it in the `evidence` field of the report, and, when the verdict comes from a comparison, the ones it was compared to in `evidence.baseline`. Credentials are masked.
+
+A finding resting on a comparison has its decisive request sent a second time, so a transient response is not reported. When it cannot be repeated, the finding is at most `firm`. Response bodies which would put an exposed file, a secret or an internal host's answer into the report are withheld.
+
 ## Exit Codes and CI/CD Integration
 
 `proxyaudit scan` exits `0` when there is no finding (informational entries aside), `1` when findings are present and `2` on a runtime or connection error (target unreachable, TLS handshake failure, reporting error). A non-zero exit fails a CI/CD step without a wrapper script:

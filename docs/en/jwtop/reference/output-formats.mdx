@@ -74,6 +74,26 @@ jwtop crack "$TOKEN" --url https://api.example.com/protected \
   --report-header "Authorization=Bearer $REPORT_TOKEN"
 ```
 
+## Confidence
+
+Every observed finding says how sure the scanner is, in the `confidence` field of the report:
+
+| Level | Meaning |
+|---|---|
+| `confirmed` | Observed and verified (against a baseline or a callback, with a cracked secret), or a plain fact of the response, such as a missing header |
+| `firm` | Strong signal from one response, not verified |
+| `tentative` | Heuristic, or a legitimate target could answer the same |
+
+A finding without a confidence passes every level. Mitigated entries have none.
+
+`--min-confidence` is `firm` by default: `tentative` findings are reported but no longer fail the command, and the terminal leaves them out and says how many. Files written with `--output` and reports sent to `--report-url` always get every finding. Use `--min-confidence tentative` to fail on every finding, as before.
+
+## Evidence
+
+A finding observed over HTTP carries the request and response proving it in the `evidence` field of the report, and, when the verdict comes from a comparison, the ones it was compared to in `evidence.baseline`. Credentials are masked.
+
+A finding resting on a comparison has its decisive request sent a second time, so a transient response is not reported. When it cannot be repeated, the finding is at most `firm`. The tokens sent are masked: a forged token which is accepted is a working credential.
+
 ## Exit Codes and CI/CD Integration
 
 `jwtop crack` exits `0` when it finds at least one vulnerability and `1` when it finds none. To fail a CI/CD step on a vulnerability, invert the exit code:

@@ -33,6 +33,7 @@ proxyaudit scan <url> [flags]
 | `--output <path>` | | File path to additionally write the report to |
 | `--output-format <format>` | `json` | Format for `--output` |
 | `--show-all-findings` | `false` | Show every finding on stdout, not just vulnerable ones. Other outputs (`--output`, `--report-url`) always include every finding |
+| `--min-confidence <level>` | `firm` | Least confidence of the findings shown in the terminal and failing the command: `tentative`, `firm` or `confirmed`. See [confidence](/docs/proxyaudit/reference/output-formats/#confidence) |
 | `--report-url <url>` | | HTTP endpoint to POST the report to |
 | `--report-header <key=value>` | | Additional HTTP headers for the report transport (repeatable) |
 | `--report-format <format>` | `json` | Format for `--report-url` |
@@ -119,3 +120,5 @@ Some entries are informational and do not change the exit code, for example:
 - an API that returns no CORS header, or a certificate without OCSP stapling.
 
 Findings with a CVSS score of 0.0, such as a missing `Strict-Transport-Security` header, are counted in the `Total` of the terminal report but not listed there, and they exit `1`. Write the report with `--output` to see them.
+
+Findings below [`--min-confidence`](/docs/proxyaudit/reference/output-formats/#confidence) (`firm` by default) do not count.

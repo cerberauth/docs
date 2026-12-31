@@ -63,6 +63,7 @@ echo <token> | jwtop crack --url <url>
 | `--report-url` | Endpoint HTTP al que se envía el informe por POST |
 | `--short-circuit` | Omite las comprobaciones cuyos hallazgos ya se han encontrado: `off`, `shadow` (ejecuta todo y registra lo que se omitiría) u `on`, consulta [Cortocircuito y presupuesto de solicitudes](#cortocircuito-y-presupuesto-de-solicitudes) (predeterminado `off`) |
 | `--show-all-findings` | Muestra en stdout todos los hallazgos, no solo los vulnerables (las demás salidas, como `--output`/`--report-url`, siempre incluyen todos) |
+| `--min-confidence` | Nivel de confianza mínimo de los hallazgos que se muestran en el terminal y hacen fallar el comando: `tentative`, `firm` o `confirmed`. Consulta [nivel de confianza](/es/docs/jwtop/reference/output-formats/#nivel-de-confianza) (predeterminado `firm`) |
 | `--x5u-server-addr` | Dirección de escucha de un servidor de certificados local que usa la comprobación x5uinjection, por ejemplo "0.0.0.0:8090" (el objetivo debe poder alcanzarla; si no se define, la comprobación se omite) |
 
 ## Herramientas externas de descifrado
@@ -259,3 +260,5 @@ jwtop crack $TOKEN --url https://api.example.com/protected --fuzz
 |---|---|
 | `0` | Se encontró al menos una vulnerabilidad |
 | `1` | No se encontraron vulnerabilidades |
+
+Los hallazgos por debajo de [`--min-confidence`](/es/docs/jwtop/reference/output-formats/#nivel-de-confianza) (`firm` de forma predeterminada) no cuentan.

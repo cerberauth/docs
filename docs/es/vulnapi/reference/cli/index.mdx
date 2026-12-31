@@ -72,6 +72,7 @@ Todos los comandos `scan` y `discover` comparten estas opciones. Las opciones de
 | `--quiet` | `` | No muestra el informe en la terminal |
 | `--report-header <key=value>` | `` | Cabecera HTTP adicional para la solicitud a `--report-url` (repetible) |
 | `--show-all-findings` | `` | Muestra en stdout todos los hallazgos, no solo los vulnerables. `--output` y `--report-url` siempre incluyen todos los hallazgos |
+| `--min-confidence <level>` | `firm` | Nivel de confianza mínimo de los hallazgos que se muestran en el terminal y hacen fallar el comando: `tentative`, `firm` o `confirmed`. Consulta [nivel de confianza](/es/docs/vulnapi/reference/output-formats/#nivel-de-confianza) |
 
 > **Obsoleto:** `--rate-limit` (`-r`) se ha sustituido por `--rate`. La opción antigua aún se acepta como alias.
 
@@ -103,3 +104,5 @@ Cuando al menos un hallazgo tiene una puntuación CVSS igual o superior a `--sev
 | `1` | Al menos un hallazgo alcanzó `--severity-threshold`, o el comando falló |
 
 Añade `--only-scans-above-threshold` para que, en su lugar, se omita antes del escaneo cualquier comprobación que no pueda alcanzar el umbral. Como todas las comprobaciones que se ejecutan pueden alcanzarlo, VulnAPI termina entonces con un valor distinto de cero ante cualquier hallazgo. Consulta [Ejecutar solo las comprobaciones que podrían alcanzar el umbral](/es/docs/vulnapi/reference/output-formats/#ejecutar-solo-las-comprobaciones-que-podrían-alcanzar-el-umbral).
+
+Los hallazgos por debajo de [`--min-confidence`](/es/docs/vulnapi/reference/output-formats/#nivel-de-confianza) (`firm` de forma predeterminada) no cuentan.

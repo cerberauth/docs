@@ -49,7 +49,7 @@ CWE-89 + https://api.example.com/login + password
 
 ## Orden de deduplicación
 
-Cuando hay duplicados, se conserva la **primera aparición** según el índice. Los duplicados posteriores se descartan.
+Se conserva un solo hallazgo, en la posición de la **primera aparición**: el de **mayor confianza**, con su propia severidad, por lo que un `low` confirmado sustituye a un `critical` tentativo. Entre duplicados con la misma confianza gana el más severo y, después, el primero. Un hallazgo sin nivel de confianza se sitúa entre `confirmed` y `firm`. Un duplicado cuyo estado difiere del conservado nunca lo sustituye.
 
 ## Calcular una huella sin deduplicar
 

@@ -74,6 +74,26 @@ jwtop crack "$TOKEN" --url https://api.example.com/protected \
   --report-header "Authorization=Bearer $REPORT_TOKEN"
 ```
 
+## Niveau de confiance
+
+Chaque résultat observé indique à quel point le scanner en est sûr, dans le champ `confidence` du rapport :
+
+| Niveau | Signification |
+|---|---|
+| `confirmed` | Observé et vérifié (par rapport à une référence ou un appel de retour, avec un secret cassé), ou simple fait de la réponse, comme un en-tête absent |
+| `firm` | Signal fort tiré d'une seule réponse, non vérifié |
+| `tentative` | Heuristique, ou une cible légitime pourrait répondre de la même façon |
+
+Un résultat sans niveau de confiance passe tous les niveaux. Les entrées atténuées n'en ont pas.
+
+`--min-confidence` vaut `firm` par défaut : les résultats `tentative` figurent dans le rapport mais ne font plus échouer la commande, et le terminal les omet en indiquant leur nombre. Les fichiers écrits avec `--output` et les rapports envoyés à `--report-url` contiennent toujours tous les résultats. Utilisez `--min-confidence tentative` pour échouer sur tous les résultats, comme auparavant.
+
+## Preuves
+
+Un résultat observé en HTTP porte la requête et la réponse qui le prouvent dans le champ `evidence` du rapport et, quand le verdict vient d'une comparaison, celles auxquelles il a été comparé dans `evidence.baseline`. Les identifiants sont masqués.
+
+Pour un résultat reposant sur une comparaison, la requête décisive est envoyée une seconde fois, afin qu'une réponse passagère ne soit pas signalée. Quand elle ne peut pas être répétée, le résultat est au plus `firm`. Les jetons envoyés sont masqués : un jeton forgé accepté est un identifiant valide.
+
 ## Codes de sortie et intégration CI/CD
 
 `jwtop crack` se termine avec le code `0` quand il trouve au moins une vulnérabilité et `1` quand il n'en trouve aucune. Pour faire échouer une étape CI/CD sur une vulnérabilité, inversez le code de sortie :

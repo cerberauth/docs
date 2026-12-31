@@ -47,6 +47,7 @@ Au moins une option parmi `--project-id`, `--database-url`, `--storage-bucket`, 
 | `--no-cleanup` | Conserver les données canari écrites par BaaSGuard au lieu de les supprimer |
 | `--rate-limit` | Délai minimal entre deux requêtes, par exemple `200ms` |
 | `--severity-threshold` | Se terminer avec le code `1` lorsque le score CVSS d'une vulnérabilité atteint cette valeur (`1` par défaut) |
+| `--min-confidence` | Niveau de confiance minimal des résultats affichés dans le terminal et faisant échouer la commande : `tentative`, `firm` ou `confirmed`. Voir [niveau de confiance](/fr/docs/baasguard/reference/output-formats/#niveau-de-confiance) (par défaut `firm`) |
 | `--wordlist` | Fichier de noms supplémentaires de collections, objets et fonctions, un par ligne |
 | `--allow-account-creation` | Autoriser la création (puis la suppression) de comptes de test |
 | `--allow-sms` | Autoriser l'envoi d'un unique code de vérification SMS vers un numéro appartenant à l'opérateur |
@@ -103,6 +104,8 @@ La Realtime Database et Hosting sont déjà désignés par `--database-url` et `
 | `1` | Au moins une vulnérabilité a atteint `--severity-threshold`, ou le scan a échoué |
 
 Les contrôles informatifs n'ont pas de score CVSS et ne font jamais échouer un scan. Relevez le seuil pour ne bloquer la CI que sur les résultats graves, par exemple `--severity-threshold 7` pour les gravités élevée et critique.
+
+Les résultats sous [`--min-confidence`](/fr/docs/baasguard/reference/output-formats/#niveau-de-confiance) (`firm` par défaut) ne comptent pas.
 
 ## Sécurité
 

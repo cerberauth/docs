@@ -56,7 +56,7 @@ La salida incluye un campo `$schema` que apunta al [JSON Schema](https://schemas
 
 Cuando el informe tiene errores de escaneo o cobertura, se añaden en el nivel superior los objetos `errors` (`check_id`, `resource`, `message`) y `coverage` (`run`, `skipped`, `errored`); en caso contrario se omiten.
 
-El campo `confidence` de un hallazgo (`confirmed`, `firm` o `tentative`) se emite cuando está definido y se omite en caso contrario. Lo mismo ocurre en YAML y JSONL, y los formateadores Terminal, Markdown y HTML lo muestran como un campo "Confidence".
+El campo `confidence` de un hallazgo (`confirmed`, `firm` o `tentative`) se emite cuando está definido y se omite en caso contrario. Lo mismo ocurre en YAML y JSONL, y los formateadores Terminal, Markdown y HTML lo muestran como un campo "Confidence". Esos tres ordenan los hallazgos por severidad y, después, por confianza.
 
 Ideal para: API REST, paneles, procesamiento programático.
 

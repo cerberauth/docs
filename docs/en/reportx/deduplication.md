@@ -49,7 +49,7 @@ CWE-89 + https://api.example.com/login + password
 
 ## Deduplication order
 
-When duplicates are found, the **first occurrence** by index is kept. Subsequent duplicates are dropped.
+One finding is kept, at the position of the **first occurrence**: the **most confident** one, with its own severity, so a confirmed `low` replaces a tentative `critical`. Among equally confident duplicates the most severe wins, then the first. A finding without a confidence ranks between `confirmed` and `firm`. A duplicate whose status differs from the one kept never replaces it.
 
 ## Computing a fingerprint without deduplicating
 

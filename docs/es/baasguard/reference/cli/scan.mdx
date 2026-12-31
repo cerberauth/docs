@@ -47,6 +47,7 @@ Se requiere al menos una de `--project-id`, `--database-url`, `--storage-bucket`
 | `--no-cleanup` | Conserva los datos canario que escribe BaaSGuard en lugar de eliminarlos |
 | `--rate-limit` | Pausa mínima entre solicitudes de prueba, por ejemplo `200ms` |
 | `--severity-threshold` | Termina con el código `1` cuando la puntuación CVSS de una vulnerabilidad es al menos este valor (predeterminado `1`) |
+| `--min-confidence` | Nivel de confianza mínimo de los hallazgos que se muestran en el terminal y hacen fallar el comando: `tentative`, `firm` o `confirmed`. Consulta [nivel de confianza](/es/docs/baasguard/reference/output-formats/#nivel-de-confianza) (predeterminado `firm`) |
 | `--wordlist` | Archivo con nombres adicionales de colecciones, objetos o funciones, uno por línea |
 | `--allow-account-creation` | Permite crear (y eliminar) cuentas de prueba |
 | `--allow-sms` | Permite un único código de verificación por SMS a un número propiedad del operador |
@@ -103,6 +104,8 @@ Realtime Database y Hosting ya se indican con `--database-url` y `--hosting-url`
 | `1` | Al menos una vulnerabilidad alcanzó `--severity-threshold`, o el escaneo falló |
 
 Las comprobaciones informativas no tienen puntuación CVSS y nunca hacen fallar un escaneo. Sube el umbral para que CI solo se bloquee con hallazgos graves, por ejemplo `--severity-threshold 7` para High y Critical.
+
+Los hallazgos por debajo de [`--min-confidence`](/es/docs/baasguard/reference/output-formats/#nivel-de-confianza) (`firm` de forma predeterminada) no cuentan.
 
 ## Seguridad de las pruebas
 

@@ -72,6 +72,7 @@ All `scan` and `discover` commands share these flags. HTTP client flags follow t
 | `--quiet` | `` | Suppress terminal display of the report |
 | `--report-header <key=value>` | `` | Additional HTTP header for the `--report-url` request (repeatable) |
 | `--show-all-findings` | `` | Show every finding on stdout, not just vulnerable ones. `--output` and `--report-url` always include every finding |
+| `--min-confidence <level>` | `firm` | Least confidence of the findings shown in the terminal and failing the command: `tentative`, `firm` or `confirmed`. See [confidence](/docs/vulnapi/reference/output-formats/#confidence) |
 
 > **Deprecated:** `--rate-limit` (`-r`) was replaced by `--rate`. The old flag is still accepted as an alias.
 
@@ -103,3 +104,5 @@ When at least one finding has a CVSS score at or above `--severity-threshold`, t
 | `1` | At least one finding reached `--severity-threshold`, or the command failed |
 
 Add `--only-scans-above-threshold` to instead skip any check that couldn't reach the threshold before the scan runs. Since every check that does run can reach it, VulnAPI then exits non-zero on any finding at all. See [Only Running Checks That Could Reach the Threshold](/docs/vulnapi/reference/output-formats/#only-running-checks-that-could-reach-the-threshold).
+
+Findings below [`--min-confidence`](/docs/vulnapi/reference/output-formats/#confidence) (`firm` by default) do not count.
