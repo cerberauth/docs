@@ -1,0 +1,157 @@
+---
+title: Bibliothèque Go
+description: Lancer des scans VulnAPI depuis un programme Go et ajouter ses propres vérifications sans fork.
+sidebar:
+  order: 4
+---
+
+VulnAPI peut être importé dans un programme Go pour lancer des scans, et étendu avec des vérifications situées dans un autre module.
+
+## Installer
+
+```bash
+go get github.com/cerberauth/vulnapi
+```
+
+## Packages
+
+| Package | Contenu |
+| --- | --- |
+| `request` | Client HTTP : limite de débit, nouvelles tentatives, en-têtes |
+| `operation` | Les requêtes à scanner |
+| `auth` | Schémas de sécurité et identifiants |
+| `finding` | Ce que les vérifications envoient, reçoivent et signalent |
+| `scan` | Scans, options et registre des vérifications |
+| `scan/checks` | Les vérifications de VulnAPI |
+| `scenario` | Scans prêts à l'emploi : URL, OpenAPI, GraphQL et découverte |
+
+## Ajouter une vérification
+
+Une vérification est un check [harnessx](/fr/docs/harnessx/) exécuté une fois par opération. Une fonction `Register` l'ajoute au registre :
+
+```go
+package main
+
+import (
+	"context"
+	"errors"
+
+	"github.com/cerberauth/harnessx"
+	"github.com/cerberauth/vulnapi/finding"
+	"github.com/cerberauth/vulnapi/operation"
+	"github.com/cerberauth/vulnapi/scan"
+)
+
+var debugHeaderCheck = harnessx.Check{
+	ID:    "example.debug_header",
+	Name:  "Debug Header",
+	Scope: harnessx.ScopePerResource,
+	Findings: []harnessx.Finding{{
+		ID:         "example-debug-header",
+		Name:       "Debug Header Exposed",
+		CVSSVector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N",
+		CVSSScore:  6.9,
+		CWEID:      "CWE-200",
+		OWASP:      "API8:2023",
+	}},
+	Cost: harnessx.Cost{Requests: 1},
+	RunResource: func(ctx context.Context, _ harnessx.Target, resource harnessx.Resource, _ harnessx.ResultStore) (harnessx.Result, error) {
+		op, ok := harnessx.ResourceDataAs[*operation.Operation](resource)
+		if !ok {
+			return harnessx.Result{}, errors.New("resource has no operation")
+		}
+		attempt, err := finding.Fetch(ctx, op, op.PrimarySecurityScheme())
+		if err != nil {
+			return harnessx.Result{}, err
+		}
+		if attempt.Response.GetHeader().Get("X-Debug") == "" {
+			return harnessx.Result{}, nil
+		}
+		return harnessx.DataResult(&finding.Finding{Parameter: "X-Debug", Attempt: attempt}), nil
+	},
+}
+
+func Register(r *scan.Registry) {
+	r.MustRegister(scan.Registration{Check: debugHeaderCheck, Targets: scan.KindAPI})
+}
+```
+
+L'enregistrement indique aux scans quand exécuter la vérification :
+
+| Champ | Description |
+| --- | --- |
+| `Check` | La vérification. Son champ `Internal` indique qu'elle récupère seulement des données pour les autres |
+| `Targets` | Types de scans qui l'exécutent : `KindREST`, `KindGraphQL`, `KindAPI` (les deux), `KindDiscovery`, `KindDomain` |
+| `Auth` | Authentification nécessaire à l'opération : `AuthAny` ou `AuthJWT`. La vérification est ignorée sur les autres |
+| `Aliases` | Anciens identifiants, toujours acceptés par `--scans`, `--exclude-scans` et les suppressions |
+| `Preparation` | Indique une vérification interne qui n'envoie aucune requête et peut donc s'exécuter lors d'un dry run |
+
+## Lancer un scan
+
+`checks.NewRegistry` contient les vérifications de VulnAPI et les vôtres. `scenario.AddChecks` ajoute celles qui correspondent au type de scan :
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+
+	"github.com/cerberauth/harnessx"
+	"github.com/cerberauth/reportx"
+	"github.com/cerberauth/vulnapi/operation"
+	"github.com/cerberauth/vulnapi/request"
+	"github.com/cerberauth/vulnapi/scan"
+	"github.com/cerberauth/vulnapi/scan/checks"
+	"github.com/cerberauth/vulnapi/scenario"
+)
+
+func main() {
+	client := request.NewClient(request.NewClientOptions{})
+	op, err := operation.NewOperation(http.MethodGet, "http://localhost:8080/", nil, client)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	s, err := scan.NewScan(harnessx.New(), operation.Operations{op}, &scan.ScanOptions{
+		Registry: checks.NewRegistry(Register),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	report, _, err := scenario.AddChecks(s, scan.KindREST).Execute(context.Background(), nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, f := range report.Findings {
+		if f.Status == reportx.StatusActive {
+			fmt.Println(f.Severity, f.ID, f.Title)
+		}
+	}
+}
+```
+
+Plusieurs scans peuvent s'exécuter en même temps dans un processus : chacun a son client, ses limites et ses options, et ils peuvent partager un registre.
+
+Le dépôt contient un [exemple exécutable](https://github.com/cerberauth/vulnapi/tree/main/examples/library).
+
+## Intégrer les vérifications d'une autre bibliothèque
+
+`scan.Pack` exécute les checks harnessx d'une bibliothèque sur chaque opération. `Context` construit à partir de l'opération les données qu'ils attendent, et `Expose` donne à chacun son identifiant VulnAPI, son lien de documentation et ses anciens identifiants. Enregistrez ce que renvoie sa méthode `Registrations`.
+
+## Étendre la commande
+
+`cmd.Execute` accepte les mêmes fonctions `Register`, pour construire un binaire `vulnapi` avec vos vérifications. Elles sont alors listées par `vulnapi checks` et sélectionnées avec `--scans` :
+
+```go
+package main
+
+import "github.com/cerberauth/vulnapi/cmd"
+
+func main() {
+	cmd.Execute("1.0.0", "none", "unknown", Register)
+}
+```
